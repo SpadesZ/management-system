@@ -1,6 +1,6 @@
 # File Path: backend/app/main.py
-# Timestamp: 2026-05-26T21:20:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.4
 
 from contextlib import asynccontextmanager
 
@@ -53,8 +53,9 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=settings.cors_origins,
+    # The frontend sends a Bearer token, not cookies, so credentials are never needed.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
