@@ -1,9 +1,13 @@
 # File Path: backend/tests/unit/test_config_security.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.1
-# Regression tests for MS-D05, MS-D06 and MS-D12 (production configuration validation).
+# Version: v0.2
+# Regression tests for MS-D05, MS-D06 and MS-D12 (production configuration validation),
+# plus the stricter value rules added in M0 repair cycle 1 (audit findings M-2, L-1, L-2).
 
+import base64
 import logging
+import secrets
+from types import SimpleNamespace
 
 import pytest
 from cryptography.fernet import Fernet
@@ -20,7 +24,8 @@ from app.core.config import (
 )
 from app.core.security import SecurityManager
 
-SECURE_JWT = "j" * 48
+# Generated per run so no fixed secret-looking value is committed.
+SECURE_JWT = secrets.token_urlsafe(48)
 SECURE_MASTER_KEY = Fernet.generate_key().decode("utf-8")
 SECURE_ADMIN_PASSWORD = "A-long-admin-passphrase-2026"
 SECURE_DB_URL = "postgresql+psycopg2://llm_finops:S3cure-db-pass@db:5432/llm_finops"
@@ -34,6 +39,7 @@ ENV_NAMES = [
     "DEFAULT_ADMIN_PASSWORD",
     "DATABASE_URL",
     "CORS_ALLOWED_ORIGINS",
+    "POSTGRES_PASSWORD",
 ]
 
 
@@ -184,3 +190,275 @@ def test_valid_master_key_is_used_as_is():
 def test_cors_origin_list_parsing():
     settings = Settings(cors_allowed_origins=" https://a.example.com ,https://b.example.com,, ")
     assert settings.cors_origins == ["https://a.example.com", "https://b.example.com"]
+
+
+# ---------------------------------------------------------------------------
+# Stricter value rules (audit M-2, L-1, L-2). Each rule has accepted and rejected boundary cases.
+# ---------------------------------------------------------------------------
+
+
+def _problems_for(**overrides) -> list[str]:
+    return find_insecure_settings(_secure_production(**overrides))
+
+
+def _fernet_key_from(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii")
+
+
+@pytest.mark.parametrize(
+    ("setting", "value", "name"),
+    [
+        ("jwt_secret_key", DEFAULT_JWT_SECRET_KEY.upper(), "JWT_SECRET_KEY"),
+        ("jwt_secret_key", f"  {DEFAULT_JWT_SECRET_KEY}  ", "JWT_SECRET_KEY"),
+        ("master_encryption_key", DEFAULT_MASTER_ENCRYPTION_KEY.title(), "MASTER_ENCRYPTION_KEY"),
+        ("master_encryption_key", f" {DEFAULT_MASTER_ENCRYPTION_KEY}\t", "MASTER_ENCRYPTION_KEY"),
+        ("default_admin_password", DEFAULT_ADMIN_PASSWORD.lower(), "DEFAULT_ADMIN_PASSWORD"),
+        ("default_admin_password", DEFAULT_ADMIN_PASSWORD.upper(), "DEFAULT_ADMIN_PASSWORD"),
+        ("default_admin_password", f" {DEFAULT_ADMIN_PASSWORD} ", "DEFAULT_ADMIN_PASSWORD"),
+    ],
+)
+def test_example_values_are_matched_without_case_or_whitespace(setting, value, name):
+    problems = _problems_for(**{setting: value})
+    assert len(problems) == 1
+    assert name in problems[0]
+    assert "example value" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("password", "accepted"),
+    [
+        ("Abcdefghij1!", True),  # 12 characters, 4 classes
+        ("abcdefghij1!", True),  # 12 characters, 3 classes (lower, digit, symbol)
+        ("ABCDEFGHIJ12", False),  # 2 classes
+        ("abcdefghijkl", False),  # 1 class
+        ("Abcdefgh1!x", False),  # 11 characters
+        ("aaaaaaaaaaaa", False),  # one repeated character
+        ("aaaaaaaaaA1!", False),  # 9 of 12 characters are the same
+        ("aaaaaaBc1!xy", True),  # exactly half is the same character: allowed
+        ("changethispassword!", False),  # example value, different case
+    ],
+)
+def test_admin_password_rules(password, accepted):
+    problems = _problems_for(default_admin_password=password)
+    if accepted:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and "DEFAULT_ADMIN_PASSWORD" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("jwt_secret", "accepted"),
+    [
+        ("abcdefgh" * 4, True),  # 32 characters, 8 distinct
+        ("abcdefg" * 5, False),  # 35 characters, only 7 distinct
+        ("abcdefgh" * 3 + "abcdefg", False),  # 31 characters
+        ("a" * 32, False),  # one repeated character
+        ("a" * 64, False),
+        ("a" * 20 + "bcdefghijklm", False),  # 32 characters, 13 distinct, but 20 are "a"
+        ("a" * 16 + "bcdefghijklmnopq", True),  # exactly half is "a": allowed
+    ],
+)
+def test_jwt_secret_rules(jwt_secret, accepted):
+    problems = _problems_for(jwt_secret_key=jwt_secret)
+    if accepted:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and "JWT_SECRET_KEY" in problems[0]
+
+
+def test_generated_jwt_secrets_are_accepted():
+    for _ in range(20):
+        assert _problems_for(jwt_secret_key=secrets.token_urlsafe(32)) == []
+        assert _problems_for(jwt_secret_key=secrets.token_hex(32)) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "accepted"),
+    [
+        (_fernet_key_from(bytes(range(8)) * 4), True),  # 8 distinct bytes
+        (_fernet_key_from(bytes(range(7)) * 4 + bytes(range(4))), False),  # 7 distinct bytes
+        (_fernet_key_from(bytes(32)), False),  # all zero
+        (_fernet_key_from(b"\xff" * 32), False),  # all identical
+        (_fernet_key_from(bytes(31)), False),  # 31 bytes
+        (_fernet_key_from(bytes(range(33))), False),  # 33 bytes
+        ("!" + Fernet.generate_key().decode("ascii"), False),  # loose base64 accepted it, Fernet does not (L-1)
+        (Fernet.generate_key().decode("ascii") + "!", False),
+    ],
+)
+def test_master_key_rules(key, accepted):
+    problems = _problems_for(master_encryption_key=key)
+    if accepted:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and "MASTER_ENCRYPTION_KEY" in problems[0]
+
+
+def test_master_key_check_agrees_with_fernet():
+    for _ in range(20):
+        key = Fernet.generate_key().decode("ascii")
+        assert _problems_for(master_encryption_key=key) == []
+        Fernet(key)
+    for bad in ("!" + Fernet.generate_key().decode("ascii"), "not-a-valid-key", ""):
+        assert not config.is_valid_fernet_key(bad)
+        with pytest.raises(ValueError):
+            Fernet(bad)
+
+
+def _db_url(password: str) -> str:
+    return f"postgresql+psycopg2://llm_finops:{password}@db:5432/llm_finops"
+
+
+@pytest.mark.parametrize(
+    ("password", "accepted"),
+    [
+        ("Xq7-pL2_mZ9w", True),  # 12 characters
+        ("Xq7-pL2_mZ9", False),  # 11 characters
+        ("1", False),
+        ("llm_finops", False),
+        ("LLM_FINOPS", False),
+        ("llm_finops1", False),
+        ("llm_finops2026", False),  # long enough, but a well-known password with trailing digits
+        ("Postgres12345", False),
+        ("PASSWORD123456", False),
+        ("changeme2026", False),
+        ("admin1234567", False),
+        ("changeme2026x", True),  # not a well-known password followed only by digits
+        ("postgres%31%32%33%34%35", False),  # percent-encoded in the URL: decodes to postgres12345
+    ],
+)
+def test_database_password_rules_in_database_url(password, accepted):
+    problems = _problems_for(database_url=_db_url(password))
+    if accepted:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and "DATABASE_URL" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("password", "accepted"),
+    [
+        ("Xq7-pL2_mZ9w", True),
+        ("llm_finops", False),
+        ("Postgres2026", False),
+        ("short", False),
+        ("", False),
+    ],
+)
+def test_database_password_rules_for_postgres_password(password, accepted):
+    problems = _problems_for(postgres_password=password)
+    if accepted:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and "POSTGRES_PASSWORD" in problems[0]
+
+
+def test_postgres_password_is_read_from_the_environment(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("DEBUG", "false")
+    monkeypatch.setenv("JWT_SECRET_KEY", SECURE_JWT)
+    monkeypatch.setenv("MASTER_ENCRYPTION_KEY", SECURE_MASTER_KEY)
+    monkeypatch.setenv("DEFAULT_ADMIN_PASSWORD", SECURE_ADMIN_PASSWORD)
+    monkeypatch.setenv("DATABASE_URL", SECURE_DB_URL)
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", SECURE_CORS)
+    monkeypatch.setenv("POSTGRES_PASSWORD", "llm_finops")
+    with pytest.raises(InsecureConfigurationError) as excinfo:
+        config.get_settings()
+    assert excinfo.value.problems == [
+        "POSTGRES_PASSWORD is empty, short (under 12 characters) or well-known."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("origins", "accepted"),
+    [
+        ("https://finops.example.com", True),
+        ("https://finops.example.com:8443", True),
+        ("https://a.example.com, https://b.example.com", True),
+        ("https://10.0.0.5:443", True),
+        ("", True),  # no cross-origin browser access at all
+        ("*", False),
+        ("null", False),
+        ("https://a.example.com,null", False),
+        ("http://finops.example.com", False),
+        ("https://*.example.com", False),
+        ("http://*.example.com", False),
+        ("https://finops.example.com/", False),
+        ("https://finops.example.com/app", False),
+        ("https://finops.example.com:99999", False),
+        ("https://finops.example.com:123456", False),
+        ("https://user@finops.example.com", False),
+    ],
+)
+def test_cors_origin_rules(origins, accepted):
+    problems = _problems_for(cors_allowed_origins=origins)
+    if accepted:
+        assert problems == []
+    else:
+        assert len(problems) == 1 and "CORS_ALLOWED_ORIGINS" in problems[0]
+
+
+def test_development_accepts_any_cors_origin_list():
+    settings = validate_runtime_settings(Settings(app_env="development", cors_allowed_origins="*"))
+    assert settings.cors_origins == ["*"]
+
+
+def test_new_rule_messages_never_contain_values():
+    weak = {
+        "jwt_secret_key": "Q" * 40,
+        "master_encryption_key": _fernet_key_from(bytes(32)),
+        "default_admin_password": "zzzzzzzzzzzzzzzz",
+        "database_url": _db_url("Postgres98765"),
+        "postgres_password": "llm_finops4242",
+        "cors_allowed_origins": "https://*.leaky-origin.example",
+    }
+    with pytest.raises(InsecureConfigurationError) as excinfo:
+        validate_runtime_settings(_secure_production(**weak))
+    message = str(excinfo.value)
+    assert len(excinfo.value.problems) == 6
+    for value in ("Q" * 8, weak["master_encryption_key"], "zzzz", "Postgres98765", "llm_finops4242", "leaky-origin"):
+        assert value not in message
+
+    # Example values in another case are rejected without echoing them either.
+    text = _problem_text(
+        _secure_production(
+            jwt_secret_key=DEFAULT_JWT_SECRET_KEY.upper(),
+            master_encryption_key=DEFAULT_MASTER_ENCRYPTION_KEY.upper(),
+            default_admin_password=DEFAULT_ADMIN_PASSWORD.upper(),
+        )
+    )
+    assert text.count("example value") == 3
+    for example in (DEFAULT_JWT_SECRET_KEY, DEFAULT_MASTER_ENCRYPTION_KEY, DEFAULT_ADMIN_PASSWORD):
+        assert example.upper() not in text and example not in text
+
+
+def test_development_still_starts_with_the_env_example_values(caplog):
+    settings = Settings(
+        app_env="development",
+        debug=True,
+        jwt_secret_key=DEFAULT_JWT_SECRET_KEY,
+        master_encryption_key=DEFAULT_MASTER_ENCRYPTION_KEY,
+        default_admin_password=DEFAULT_ADMIN_PASSWORD,
+        database_url=_db_url("llm_finops"),
+        postgres_password="llm_finops",
+        cors_allowed_origins="http://localhost:5173,http://127.0.0.1:5173",
+    )
+    with caplog.at_level(logging.WARNING):
+        assert validate_runtime_settings(settings) is settings
+    assert "example secrets" in caplog.text
+
+
+def test_master_cipher_error_names_the_actual_environment():
+    with pytest.raises(InsecureConfigurationError) as excinfo:
+        SecurityManager._build_master_cipher("not-a-valid-key", app_env="staging")
+    assert excinfo.value.app_env == "staging"
+    assert "APP_ENV='staging'" in str(excinfo.value)
+    assert "production" not in str(excinfo.value)
+
+
+def test_master_cipher_error_defaults_to_the_configured_environment(monkeypatch):
+    from app.core import security
+
+    monkeypatch.setattr(security, "get_settings", lambda: SimpleNamespace(app_env="staging"))
+    with pytest.raises(InsecureConfigurationError) as excinfo:
+        SecurityManager._build_master_cipher("not-a-valid-key")
+    assert excinfo.value.app_env == "staging"
