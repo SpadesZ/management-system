@@ -108,14 +108,16 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 此測試會驗證 `healthz`、註冊選項、註冊與登入流程。
 
 ### 正式環境設定檢查
-`APP_ENV` 不是 `development`、`dev`、`local`、`test` 時，後端啟動會檢查設定，有任何一項不安全就拒絕啟動，並列出要修的設定名稱：
+`APP_ENV` 不是 `development`、`dev`、`local`、`test` 時，後端啟動會檢查設定，有任何一項不安全就拒絕啟動，並列出要修的設定名稱（不印出設定值）。範例值的比對不分大小寫、忽略前後空白：
 - `DEBUG` 必須是 `false`
-- `JWT_SECRET_KEY` 不能是範例值，至少 32 字元
-- `MASTER_ENCRYPTION_KEY` 必須是有效的 Fernet 金鑰（32-byte URL-safe base64）
-- `DEFAULT_ADMIN_PASSWORD` 不能是範例值，至少 12 字元
-- `DATABASE_URL` 不能用空白或常見的資料庫密碼
-- `CORS_ALLOWED_ORIGINS` 必須列出明確來源，不能是 `*`
+- `JWT_SECRET_KEY` 不能是範例值；至少 32 字元、至少 8 種不同字元，且不能有超過一半是同一個字元（建議 `python -c "import secrets; print(secrets.token_urlsafe(48))"`）
+- `MASTER_ENCRYPTION_KEY` 不能是範例值；必須能直接建立 `cryptography` 的 `Fernet(key)`（32-byte URL-safe base64），且不能是全零或幾乎全同的位元組
+- `DEFAULT_ADMIN_PASSWORD` 不能是範例值；至少 12 字元，小寫、大寫、數字、符號 4 類中至少 3 類，且不能有超過一半是同一個字元
+- 資料庫密碼：`DATABASE_URL` 內的密碼，以及有設定時的 `POSTGRES_PASSWORD`，都必須至少 12 字元，且不是常見密碼（`llm_finops`、`postgres`、`password`、`changeme`、`admin`，不分大小寫，後面加數字也算）
+- `CORS_ALLOWED_ORIGINS` 每個來源都必須是 `https://host[:port]`；不接受 `*`、`null`、萬用字元、路徑或 `http://`（留空 = 不開放跨來源）
 - 不認得的 `APP_ENV` 也會被拒絕
+
+API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic upgrade` 都會做這個檢查；被拒絕時只印出說明（沒有 Python traceback），結束碼 1。Alembic 即使直接用環境變數 `DATABASE_URL` 也會檢查。開發環境用 `.env.example` 的範例值仍可啟動，只會記警告。
 
 ### 測試與 CI
 支援環境矩陣：Python 3.11／3.12／3.13 × PostgreSQL 15／16／17（原生安裝），Docker Compose 全套，前端 Node 20／22。CI 設定在 `.github/workflows/ci.yml`。
@@ -130,7 +132,13 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 - 原生：`scripts/ci/native_install_check.sh`（需要 PostgreSQL、Redis 與環境變數，見腳本開頭）
 - Compose：`scripts/ci/compose_check.sh`
 
-前端：`cd frontend`，然後 `npm ci`、`npm run type-check`、`npm test`、`npm run build`。
+前端：`cd frontend`，然後 `npm ci`、`npm run type-check`、`npm test`、`npm run build`，再用 `node ../scripts/ci/check_frontend_dist.mjs dist` 檢查 build 產物：在 jsdom 載入 `dist/index.html` 與它引用的 JS，打開 `/` 時要導到 `/login` 並出現 Email、密碼欄位（不需要後端）。
+
+依賴漏洞掃描（CI `security` job，會擋）：
+- Python：`scripts/ci/pip_audit_gate.sh`（需先 `pip install pip-audit==2.9.0`）掃 `backend/requirements.lock` 與 `backend/requirements-dev.lock`。已登記在 `docs/Known_Defects.md` 的公告 ID 列在 `backend/security/pip-audit-allowlist.txt`；清單以外的新公告會讓 CI 失敗。
+- 前端：在 `frontend` 執行 `node ../scripts/ci/npm_audit_gate.mjs security/npm-audit-allowlist.txt`，掃正式依賴（`npm audit --omit=dev`），不在 `frontend/security/npm-audit-allowlist.txt` 的 high／critical 公告會讓 CI 失敗；moderate 以下只列出。
+- 新公告出現時：升級套件，或先登記到 `docs/Known_Defects.md` 再把 ID 加進對應的允許清單。
+- 最近一次掃描輸出：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-audit-2026-12-11.txt`。
 
 ### 備份與還原（營運）
 1. 建立 15 分鐘備份排程（Windows Task Scheduler）
