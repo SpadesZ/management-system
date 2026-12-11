@@ -1,19 +1,24 @@
 # File Path: backend/app/worker.py
-# Timestamp: 2026-05-26T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.3
 
-from datetime import UTC, datetime, timedelta
+# Validate settings first (see app/main.py): a refused production start prints only the explanation.
+from app.core.config import load_settings_or_exit
 
-from sqlalchemy import select
+load_settings_or_exit()
 
-from app.db.session import SessionLocal
-from app.db.init_db import init_db
-from app.models.entities import AggregationJob, ExportJob
-from app.models.enums import JobStatus
-from app.services.assistant import cleanup_expired_assistant_messages
-from app.services.export_service import process_export_job
-from app.services.resource_limits import rebuild_resource_limit_states
-from app.services.summary import rebuild_daily_summary
+from datetime import UTC, datetime, timedelta  # noqa: E402
+
+from sqlalchemy import select  # noqa: E402
+
+from app.db.session import SessionLocal  # noqa: E402
+from app.db.init_db import init_db  # noqa: E402
+from app.models.entities import AggregationJob, ExportJob  # noqa: E402
+from app.models.enums import JobStatus  # noqa: E402
+from app.services.assistant import cleanup_expired_assistant_messages  # noqa: E402
+from app.services.export_service import process_export_job  # noqa: E402
+from app.services.resource_limits import rebuild_resource_limit_states  # noqa: E402
+from app.services.summary import rebuild_daily_summary  # noqa: E402
 
 
 _last_limit_rebuild_at: datetime | None = None
