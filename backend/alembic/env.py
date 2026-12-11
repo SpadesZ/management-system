@@ -1,3 +1,7 @@
+# File Path: backend/alembic/env.py
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.2
+
 from __future__ import annotations
 
 import os
@@ -7,9 +11,13 @@ from alembic import context
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 
-from app.core.config import get_settings
+from app.core.config import load_settings_or_exit
 from app.db.base import Base
 from app.models import *  # noqa: F403
+
+# Production-like APP_ENV: refuse to migrate with unsafe settings, exactly like the API and the worker,
+# even when DATABASE_URL comes straight from the environment. Development only logs a warning.
+_settings = load_settings_or_exit()
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -31,7 +39,7 @@ def _database_url() -> str:
     value = os.getenv("DATABASE_URL")
     if value:
         return value
-    return get_settings().database_url
+    return _settings.database_url
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
