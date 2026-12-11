@@ -31,7 +31,7 @@ but this screenshot does not demonstrate provider billing or cost savings.
 
 ## Run locally
 
-Use Docker Compose and Python 3.10+ on a machine with ports 5432, 6380, 18001, and 5173 available. The Compose file uses fixed container names, so run one copy at a time.
+Use Docker Compose and Python 3.11+ on a machine with ports 5432, 6380, 18001, and 5173 available. The Compose file uses fixed container names, so run one copy at a time.
 
 ```powershell
 git clone https://github.com/SpadesZ/management-system.git
@@ -82,8 +82,12 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 - Deployment：Docker Compose
 
 ### 建置來源說明
-- Backend/Worker 的 Docker build 只使用 `backend/Dockerfile` 與 `backend/requirements.txt`。
-- Frontend 的 Docker build 使用 `frontend/Dockerfile`。
+- Backend/Worker 的 Docker build 只使用 `backend/Dockerfile` 與 `backend/requirements.lock`（每個套件都有雜湊，以 `--require-hashes` 安裝）。
+- `backend/requirements.txt` 是直接依賴清單；改了它之後要重新產生鎖定檔：
+  - `pip-compile --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url --output-file requirements.lock requirements.txt`
+  - `pip-compile --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url --output-file requirements-dev.lock requirements-dev.txt`
+  - 請用支援矩陣中最低的 Python（3.11）產生。
+- Frontend 的 Docker build 使用 `frontend/Dockerfile`，以 `package-lock.json` 和 `npm ci` 安裝。
 
 ### 快速啟動
 1. 複製環境變數
@@ -102,6 +106,31 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
    - `python -m unittest discover -s backend/tests -p "test_smoke_live.py" -v`
 
 此測試會驗證 `healthz`、註冊選項、註冊與登入流程。
+
+### 正式環境設定檢查
+`APP_ENV` 不是 `development`、`dev`、`local`、`test` 時，後端啟動會檢查設定，有任何一項不安全就拒絕啟動，並列出要修的設定名稱：
+- `DEBUG` 必須是 `false`
+- `JWT_SECRET_KEY` 不能是範例值，至少 32 字元
+- `MASTER_ENCRYPTION_KEY` 必須是有效的 Fernet 金鑰（32-byte URL-safe base64）
+- `DEFAULT_ADMIN_PASSWORD` 不能是範例值，至少 12 字元
+- `DATABASE_URL` 不能用空白或常見的資料庫密碼
+- `CORS_ALLOWED_ORIGINS` 必須列出明確來源，不能是 `*`
+- 不認得的 `APP_ENV` 也會被拒絕
+
+### 測試與 CI
+支援環境矩陣：Python 3.11／3.12／3.13 × PostgreSQL 15／16／17（原生安裝），Docker Compose 全套，前端 Node 20／22。CI 設定在 `.github/workflows/ci.yml`。
+
+後端測試分組（在 `backend` 目錄執行，先安裝 `requirements-dev.lock`）：
+- 不需服務：`python -m pytest tests/unit tests/contract tests/known_defects/test_kd_unit.py`
+- 需要整套服務在跑：`python -m pytest tests/test_*_live.py tests/known_defects/test_kd_live.py`
+
+`tests/known_defects/` 的測試證明已知缺陷「仍然存在」，說明見該資料夾的 README 與 `docs/Known_Defects.md`。
+
+一次完整的乾淨安裝檢查（空資料庫、migration 兩次、啟動、全部測試）：
+- 原生：`scripts/ci/native_install_check.sh`（需要 PostgreSQL、Redis 與環境變數，見腳本開頭）
+- Compose：`scripts/ci/compose_check.sh`
+
+前端：`cd frontend`，然後 `npm ci`、`npm run type-check`、`npm test`、`npm run build`。
 
 ### 備份與還原（營運）
 1. 建立 15 分鐘備份排程（Windows Task Scheduler）
