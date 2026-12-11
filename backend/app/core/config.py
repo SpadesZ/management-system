@@ -326,6 +326,15 @@ def find_insecure_settings(settings: Settings) -> list[str]:
 
 
 def validate_runtime_settings(settings: Settings) -> Settings:
+    if "app_env" not in settings.model_fields_set:
+        # APP_ENV came from neither the environment, .env nor an argument (known defect MS-D37). Development
+        # stays the default so local runs and CI keep working, but say loudly that no check ran. The backend
+        # container image sets APP_ENV=production, so an image started without APP_ENV is checked.
+        logger.warning(
+            "APP_ENV is not set; using the default 'development', which skips the production checks of "
+            "secrets, DEBUG, database password and CORS. Set APP_ENV explicitly (production or staging for "
+            "any deployment; development, dev, local or test only on a developer machine or in CI)."
+        )
     if not settings.is_production_like:
         if _same_text(settings.jwt_secret_key, DEFAULT_JWT_SECRET_KEY) or not is_valid_fernet_key(
             settings.master_encryption_key
