@@ -1,6 +1,6 @@
 # File Path: docker-compose.yml
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Version: v0.3
 
 services:
   postgres:
@@ -10,8 +10,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-llm_finops}
       POSTGRES_USER: ${POSTGRES_USER:-llm_finops}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-llm_finops}
+    # Published on the loopback interface only: reachable from this machine (tests, psql), not from the network.
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres-init:/docker-entrypoint-initdb.d
@@ -24,8 +25,9 @@ services:
   redis:
     image: redis:7-alpine
     container_name: llm-finops-redis
+    # Loopback only: this Redis has no password (known defect MS-D36).
     ports:
-      - "6380:6379"
+      - "127.0.0.1:6380:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
