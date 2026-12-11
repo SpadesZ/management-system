@@ -1,0 +1,146 @@
+# File Path: .github/workflows/ci.yml
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.1
+#
+# M0 CI. Every job is required. Profiles:
+#   unit, contract, known-defects (offline + live), integration (existing live tests),
+#   frontend (type-check, tests, build), clean installs over the supported matrix, security scans.
+
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-install:
+    name: native install (py ${{ matrix.python }}, pg ${{ matrix.postgres }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+        postgres: ["15", "16", "17"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}-alpine
+        env:
+          POSTGRES_DB: llm_finops
+          POSTGRES_USER: llm_finops
+          POSTGRES_PASSWORD: llm_finops
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U llm_finops"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Clean install, migrations, all backend profiles
+        env:
+          PYTHON: python
+          POSTGRES_HOST: 127.0.0.1
+          POSTGRES_PORT: "5432"
+          POSTGRES_DB: llm_finops
+          POSTGRES_USER: llm_finops
+          POSTGRES_PASSWORD: llm_finops
+          REDIS_URL: redis://127.0.0.1:6379/0
+          WORK_DIR: ${{ runner.temp }}/native
+        run: scripts/ci/native_install_check.sh
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-py${{ matrix.python }}-pg${{ matrix.postgres }}
+          path: |
+            ${{ runner.temp }}/native/pip-freeze.txt
+            ${{ runner.temp }}/native/api.log
+          if-no-files-found: ignore
+
+  compose-install:
+    name: docker compose install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install locked test dependencies
+        run: python -m pip install --require-hashes --only-binary=:all: -r backend/requirements-dev.lock
+      - name: Build, start, live profiles, production refusal
+        env:
+          PY: python
+          LOG_DIR: ${{ runner.temp }}
+        run: scripts/ci/compose_check.sh
+      - name: Keep logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-logs
+          path: ${{ runner.temp }}/compose-backend.log
+          if-no-files-found: ignore
+
+  frontend:
+    name: frontend (node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["20", "22"]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run type-check
+      - run: npm test
+      - run: npm run build
+
+  security:
+    name: security scans
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan of the full git history (blocking)
+        run: |
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 \
+            git /repo --redact --verbose --log-opts="--all"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python dependency audit (report only; findings go to docs/Known_Defects.md)
+        working-directory: backend
+        run: |
+          python -m pip install pip-audit==2.9.0
+          pip-audit --no-deps --disable-pip -r requirements.lock --format columns || echo "pip-audit reported findings (see above)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: npm audit (report only; findings go to docs/Known_Defects.md)
+        working-directory: frontend
+        run: npm audit --omit=dev || echo "npm audit reported findings (see above)"
