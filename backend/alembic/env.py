@@ -1,10 +1,9 @@
 # File Path: backend/alembic/env.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Version: v0.3
 
 from __future__ import annotations
 
-import os
 from logging.config import fileConfig
 
 from alembic import context
@@ -17,6 +16,9 @@ from app.models import *  # noqa: F403
 
 # Production-like APP_ENV: refuse to migrate with unsafe settings, exactly like the API and the worker,
 # even when DATABASE_URL comes straight from the environment. Development only logs a warning.
+# The validated Settings object is the single source of the database URL: pydantic-settings reads
+# DATABASE_URL without regard to case (and from .env), so a second, case-sensitive os.getenv() lookup could
+# pick a different, unvalidated URL (audit D L-1).
 _settings = load_settings_or_exit()
 
 # this is the Alembic Config object, which provides
@@ -36,9 +38,6 @@ target_metadata = Base.metadata
 
 
 def _database_url() -> str:
-    value = os.getenv("DATABASE_URL")
-    if value:
-        return value
     return _settings.database_url
 
 # other values from the config, defined by the needs of env.py,
