@@ -1,0 +1,32 @@
+# File Path: backend/security/pip-audit-allowlist.txt
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.1
+#
+# Python advisories that are already registered in docs/Known_Defects.md and therefore do not fail CI.
+# The CI security job runs pip-audit on backend/requirements.lock and backend/requirements-dev.lock with
+# --ignore-vuln for each ID below (scripts/ci/pip_audit_gate.sh). Any other advisory fails the job.
+# One ID per line; text after "#" is a comment. Remove an ID when its package is upgraded.
+# Evidence: docs/evidence/pip-audit-2026-12-11.txt
+
+# MS-D27: production lock (backend/requirements.lock)
+PYSEC-2026-161    # starlette 0.47.3
+PYSEC-2026-249    # starlette 0.47.3
+PYSEC-2026-248    # starlette 0.47.3
+PYSEC-2026-1942   # starlette 0.47.3
+PYSEC-2026-2281   # starlette 0.47.3
+PYSEC-2026-2280   # starlette 0.47.3
+PYSEC-2026-1852   # python-multipart 0.0.20
+PYSEC-2026-3038   # python-multipart 0.0.20
+PYSEC-2026-3037   # python-multipart 0.0.20
+PYSEC-2026-3036   # python-multipart 0.0.20
+PYSEC-2026-3040   # python-multipart 0.0.20
+PYSEC-2026-3039   # python-multipart 0.0.20
+PYSEC-2026-107    # orjson 3.11.1
+PYSEC-2026-4405   # orjson 3.11.1
+PYSEC-2026-4403   # orjson 3.11.1
+PYSEC-2026-4406   # orjson 3.11.1
+PYSEC-2026-4298   # python-jose 3.5.0 (no fixed version; replace the library)
+PYSEC-2026-1325   # ecdsa 0.19.2 (python-jose dependency; no fixed version)
+
+# MS-D33: development lock only (backend/requirements-dev.lock)
+PYSEC-2026-1845   # pytest 8.4.2, fixed in 9.0.3

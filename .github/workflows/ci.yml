@@ -1,10 +1,11 @@
 # File Path: .github/workflows/ci.yml
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.1
+# Version: v0.2
 #
 # M0 CI. Every job is required. Profiles:
 #   unit, contract, known-defects (offline + live), integration (existing live tests),
-#   frontend (type-check, tests, build), clean installs over the supported matrix, security scans.
+#   frontend (type-check, tests, build, built-bundle login check), clean installs over the supported matrix,
+#   security scans (secret scan and dependency audits are blocking; registered advisories are allowlisted).
 
 name: ci
 
@@ -118,6 +119,8 @@ jobs:
       - run: npm run type-check
       - run: npm test
       - run: npm run build
+      - name: Built bundle loads and shows the login page (offline, jsdom)
+        run: node ../scripts/ci/check_frontend_dist.mjs dist
 
   security:
     name: security scans
@@ -134,14 +137,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Python dependency audit (report only; findings go to docs/Known_Defects.md)
-        working-directory: backend
+      - name: Python dependency audit, production and dev locks (blocking; allowlist = registered defects)
         run: |
           python -m pip install pip-audit==2.9.0
-          pip-audit --no-deps --disable-pip -r requirements.lock --format columns || echo "pip-audit reported findings (see above)"
+          scripts/ci/pip_audit_gate.sh
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: npm audit (report only; findings go to docs/Known_Defects.md)
+      - name: npm audit of production dependencies (high/critical blocking; allowlist = registered defects)
         working-directory: frontend
-        run: npm audit --omit=dev || echo "npm audit reported findings (see above)"
+        run: node ../scripts/ci/npm_audit_gate.mjs security/npm-audit-allowlist.txt
