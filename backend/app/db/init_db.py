@@ -1,6 +1,6 @@
 # File Path: backend/app/db/init_db.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.2
 
 from pathlib import Path
 
@@ -27,12 +27,12 @@ def _build_alembic_config() -> Config:
 
 
 def _run_migrations() -> None:
+    """Upgrade (or stamp a legacy schema) in one transaction that is committed before returning."""
     cfg = _build_alembic_config()
 
     with engine.begin() as connection:
-        connection.execute(text("SELECT pg_advisory_lock(:lock_key)"), {"lock_key": _MIGRATION_LOCK_KEY})
+        cfg.attributes["connection"] = connection
         try:
-            cfg.attributes["connection"] = connection
             inspector = inspect(connection)
             has_version_table = inspector.has_table("alembic_version")
             has_legacy_schema = any(
@@ -51,13 +51,9 @@ def _run_migrations() -> None:
             command.upgrade(cfg, "head")
         finally:
             cfg.attributes.pop("connection", None)
-            connection.execute(text("SELECT pg_advisory_unlock(:lock_key)"), {"lock_key": _MIGRATION_LOCK_KEY})
 
 
-def init_db() -> None:
-    _run_migrations()
-    ensure_usage_event_partitions(engine=engine, future_months=3)
-    drop_expired_usage_partitions(engine=engine, retention_months=12)
+def _seed() -> None:
     session = SessionLocal()
     try:
         seed_base_data(session)
@@ -66,3 +62,22 @@ def init_db() -> None:
         raise
     finally:
         session.close()
+
+
+def init_db() -> None:
+    """Migrate, maintain partitions and seed, one process at a time (MS-D34).
+
+    The API and the worker both call this at startup. The advisory lock is held on its own autocommit
+    connection for the whole sequence, so a second process waits until the first has committed the schema
+    and the seed data instead of inserting the same seed rows concurrently (unique violation, exit 3).
+    """
+    with engine.connect() as lock_connection:
+        lock_connection.execution_options(isolation_level="AUTOCOMMIT")
+        lock_connection.execute(text("SELECT pg_advisory_lock(:lock_key)"), {"lock_key": _MIGRATION_LOCK_KEY})
+        try:
+            _run_migrations()
+            ensure_usage_event_partitions(engine=engine, future_months=3)
+            drop_expired_usage_partitions(engine=engine, retention_months=12)
+            _seed()
+        finally:
+            lock_connection.execute(text("SELECT pg_advisory_unlock(:lock_key)"), {"lock_key": _MIGRATION_LOCK_KEY})
