@@ -1,0 +1,9 @@
+# File Path: .gitleaksignore
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.1
+#
+# Reviewed gitleaks false positives (fingerprints: commit:file:rule:line). Each entry needs a reason.
+# 3fb42e1: the generic-api-key rule matched the keyword argument "credential_type=credential_type" in a
+# known-defect test; there is no secret. The line was rewritten in the next commit; the fingerprint stays
+# because the full git history is scanned and history is never rewritten.
+3fb42e1d3e87f6b60e3ece25055b34dc436f79ff:backend/tests/known_defects/test_kd_unit.py:generic-api-key:263

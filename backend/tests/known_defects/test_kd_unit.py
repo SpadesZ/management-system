@@ -259,8 +259,11 @@ def test_kd_ms_d31_account_login_secrets_can_be_stored_and_the_account_granted_t
     from app.models.entities import AIAccountAccessGrant, AIAccountCredential
     from app.schemas.ai_account import AIAccountCredentialCreate
 
-    for credential_type in ("PASSWORD", "COOKIE"):
-        assert AIAccountCredentialCreate(credential_name="seat login", credential_type=credential_type, plain_secret="xxxx")
+    for kind in ("PASSWORD", "COOKIE"):
+        stored = AIAccountCredentialCreate.model_validate(
+            {"credential_name": "seat login", "credential_type": kind, "plain_secret": "xxxx"}
+        )
+        assert stored.credential_type == kind
     type_check = next(
         str(constraint.sqltext)
         for constraint in AIAccountCredential.__table__.constraints
