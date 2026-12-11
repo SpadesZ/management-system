@@ -2,7 +2,7 @@
 
 > 2026-12-11 建立於 M0，基準 commit `3b9fc18f99b7c588e9cbfd935abe8dd7e6541a4b`。
 > MS-D01～D24 在實作前凍結；MS-D25～D29 是 M0 實作中新發現的項目；MS-D30～D32 來自架構審查（2026-12-11），
-> MS-D33 來自 M0 獨立審核（審核者 A 第 1 輪，L-3）。2026-12-11 修正循環 1 更新了 MS-D12、D27、D29 的說明。
+> MS-D33 來自 M0 獨立審核（審核者 A 第 1 輪，L-3）；MS-D34 是修正循環 1 在 CI 發現並修正的項目。2026-12-11 修正循環 1 更新了 MS-D12、D27、D29 的說明。
 > 每一項都有固定 ID、重現證據、嚴重度、受影響的信任邊界、修正 phase、是否擋上線。
 > 「擋上線」= 修好之前不得把系統用於正式環境或付費客戶。
 > 未修的缺陷只以「phase 範圍例外」保留，不代表允許正式使用。
@@ -47,3 +47,4 @@
 | MS-D31 | `ai_account_credentials` 可以存登入密碼與 cookie（`credential_type` 允許 `PASSWORD`、`COOKIE`），同一個 AI 帳號又可授權給多位使用者；合起來等於支援共用帳號憑證，產品不得支援 | High | 密鑰／授權（供應商條款） | M1（需 Owner 決定：移除 PASSWORD／COOKIE、限定單一保管人，或禁止多人授權） | 是 | known-defect 測試 `test_kd_unit.py::test_kd_ms_d31_account_login_secrets_can_be_stored_and_the_account_granted_to_many_users`；位置 `backend/app/models/entities.py:221-249`（型別限制在 `:227`）、`backend/app/schemas/ai_account.py:52`、`backend/app/api/routers/ai_accounts.py:375`（建立憑證）、`:587`（`access-grants`）、`:730`（`assign`），兩個授權端點都經 `_create_access_grant`（`:109`），只檢查同一人不重複，沒有人數或單一保管人限制。目前沒有回傳解密憑證的端點 |
 | MS-D32 | 所有成本加總都不看幣別：`settled_cost`、`estimated_cost_usd` 直接加總並標成 USD，沒有匯率表 | Medium | 財務 | M2 | 否（全部用 USD 時不觸發）；啟用第二種幣別前必須修 | known-defect 測試 `test_kd_unit.py::test_kd_ms_d32_cost_aggregates_ignore_currency`；位置 `backend/app/services/budget.py:55`（預算檢查的花費）、`backend/app/api/routers/costs.py:38,67,106,145`、`dashboard.py:29,34`、`analytics.py:65`、`ops.py:70,83,93`、`backend/app/services/summary.py:32`、`assistant.py:380`；`cost_ledger.currency`（`entities.py:509`）沒有用在任何篩選或分組；資料模型沒有 FX／匯率表 |
 | MS-D33 | 開發依賴 pytest 8.4.2 有公告 PYSEC-2026-1845（CVE-2025-71176／GHSA-6w46-j5rx-g56g：UNIX 上使用可預測的 `/tmp/pytest-of-{user}` 目錄，本機其他使用者可造成 DoS 或更多影響），修正版 9.0.3 | Low | 供應鏈（開發／CI） | M1（升級測試依賴時） | 否 | 掃描輸出 `docs/evidence/pip-audit-2026-12-11.txt`（`pip-audit -r backend/requirements-dev.lock`）；只在 `requirements-dev.lock`，正式映像不安裝。ID 已列入 `backend/security/pip-audit-allowlist.txt`。嚴重度理由：只在測試執行時、且需本機其他帳號 |
+| MS-D34 | API 與 worker 啟動時都執行 `init_db()`；advisory lock 只包住 migration，分區維護與種子資料（Platform 部門、管理員）在鎖外執行，而且解鎖發生在 migration 交易 commit 之前。兩個程序同時啟動時會重複插入種子資料（`departments_name_key` 重複）或重複建立分區表，API 以結束碼 3 退出 | Medium | 部署 | M0（已修，修正循環 1） | 否 | 重現：空資料庫上同時跑 4 個舊版 `init_db()`，3 個失敗（`UniqueViolation departments_name_key`、`DuplicateTable usage_events_2026_12`）；CI compose job 在 `7696fe8` 因此失敗（後端未起來）。M0 修正：`backend/app/db/init_db.py` 在獨立的 autocommit 連線上持有 advisory lock，涵蓋 migration（自己的交易、先 commit）、分區與種子資料；回歸測試 `tests/unit/test_init_db_lock.py`；修正後同時跑 4 個 `init_db()` 全部成功、只有 1 筆 Platform 部門 |
