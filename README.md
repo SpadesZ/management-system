@@ -88,6 +88,8 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
   - `pip-compile --generate-hashes --allow-unsafe --strip-extras --no-emit-index-url --output-file requirements-dev.lock requirements-dev.txt`
   - 請用支援矩陣中最低的 Python（3.11）產生。
 - Frontend 的 Docker build 使用 `frontend/Dockerfile`，以 `package-lock.json` 和 `npm ci` 安裝。
+- repo 根目錄原本有一份舊的 `Dockerfile` 與 `requirements.txt`（`backend/` 的早期複本：沒有雜湊鎖定，而且在根目錄建置會因沒有 `app/` 而失敗）。compose、CI 與文件都不使用，2026-12-11 已刪除，避免有人誤用。
+- `backend/Dockerfile` 設定 `ENV APP_ENV=production`：沒給 `APP_ENV` 就啟動的容器會做正式環境檢查、拒絕範例值。compose 由 `.env` 傳入 `APP_ENV`（`.env.example` 是 `development`），會覆蓋這個預設。
 
 ### 快速啟動
 1. 複製環境變數
