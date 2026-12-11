@@ -31,7 +31,7 @@ but this screenshot does not demonstrate provider billing or cost savings.
 
 ## Run locally
 
-Use Docker Compose and Python 3.11+ on a machine with ports 5432, 6380, 18001, and 5173 available. The Compose file uses fixed container names, so run one copy at a time.
+Use Docker Compose and Python 3.11+ on a machine with ports 5432, 6380, 18001, and 5173 available. The Compose file uses fixed container names, so run one copy at a time. PostgreSQL (5432) and Redis (6380) are published on 127.0.0.1 only, so they are reachable from this machine but not from the network.
 
 ```powershell
 git clone https://github.com/SpadesZ/management-system.git
@@ -112,14 +112,20 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 ### 正式環境設定檢查
 `APP_ENV` 不是 `development`、`dev`、`local`、`test` 時，後端啟動會檢查設定，有任何一項不安全就拒絕啟動，並列出要修的設定名稱（不印出設定值）。範例值的比對不分大小寫、忽略前後空白：
 - `DEBUG` 必須是 `false`
-- `JWT_SECRET_KEY` 不能是範例值；至少 32 字元、至少 8 種不同字元，且不能有超過一半是同一個字元（建議 `python -c "import secrets; print(secrets.token_urlsafe(48))"`）
+- `JWT_SECRET_KEY` 不能是範例值；至少 32 字元、至少 8 種不同字元，不能有超過一半是同一個字元，也不能是一小段重複組成（例如 `abcdefgh` 重複 4 次）。建議 `python -c "import secrets; print(secrets.token_urlsafe(48))"`
 - `MASTER_ENCRYPTION_KEY` 不能是範例值；必須能直接建立 `cryptography` 的 `Fernet(key)`（32-byte URL-safe base64），且不能是全零或幾乎全同的位元組
-- `DEFAULT_ADMIN_PASSWORD` 不能是範例值；至少 12 字元，小寫、大寫、數字、符號 4 類中至少 3 類，且不能有超過一半是同一個字元
-- 資料庫密碼：`DATABASE_URL` 內的密碼，以及有設定時的 `POSTGRES_PASSWORD`，都必須至少 12 字元，且不是常見密碼（`llm_finops`、`postgres`、`password`、`changeme`、`admin`，不分大小寫，後面加數字也算）
-- `CORS_ALLOWED_ORIGINS` 每個來源都必須是 `https://host[:port]`；不接受 `*`、`null`、萬用字元、路徑或 `http://`（留空 = 不開放跨來源）
+- `DEFAULT_ADMIN_PASSWORD` 不能是範例值，也不能包含範例值（例如 `ChangeThisPassword!1`）；至少 12 字元，小寫、大寫、數字、符號 4 類中至少 3 類，不能有超過一半是同一個字元，也不能只是常見字加數字或符號（見下）
+- 資料庫密碼：`DATABASE_URL` 內的密碼，以及有設定時的 `POSTGRES_PASSWORD`，都必須至少 12 字元，不能包含範例值 `llm_finops`，也不能只是常見字加數字或符號
+- 常見字清單（`backend/app/core/config.py` 的 `COMMON_PASSWORD_BASE_WORDS`）：`password`、`admin`、`changeme`、`welcome`、`qwerty`、`letmein`、`llm_finops`、`postgres`、`root`、`secret`。比對方式：密碼轉小寫、去掉所有數字與符號後，**整個**等於清單中的字就拒絕（`Password2024!`、`Welcome#2026` 拒絕；`MyPassword-is-long!7` 接受）。清單刻意很短，只擋最常見的選擇，不是字典檢查
+- `CORS_ALLOWED_ORIGINS` 每個來源都必須是 `https://host[:port]`，主機名稱的每一段都要是合法標籤（英數字與連字號、1～63 字元、不以連字號開頭或結尾，所以 `https://.`、`https://..`、`https://a..b` 都拒絕）；不接受 `*`、`null`、萬用字元、路徑或 `http://`（留空 = 不開放跨來源）
 - 不認得的 `APP_ENV` 也會被拒絕
 
-API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic upgrade` 都會做這個檢查；被拒絕時只印出說明（沒有 Python traceback），結束碼 1。Alembic 即使直接用環境變數 `DATABASE_URL` 也會檢查。開發環境用 `.env.example` 的範例值仍可啟動，只會記警告。
+API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic upgrade` 都會做這個檢查；被拒絕時只印出說明（沒有 Python traceback），結束碼 1。設定值格式錯誤（例如 `DEBUG=' true'`）也一樣：只列出設定名稱與錯誤類型、不印出值、結束碼 1。Alembic 連線用的就是通過檢查的那個設定物件的 `database_url`（`DATABASE_URL` 不分大小寫、也可來自 `.env`），不會另外讀環境變數。開發環境用 `.env.example` 的範例值仍可啟動，只會記警告。
+
+`APP_ENV` 的預設與 `test`：
+- 沒有設定 `APP_ENV`（環境變數、`.env` 都沒有）時，預設是 `development`，**不做任何正式環境檢查**；啟動時會記一筆 warning「APP_ENV is not set」。這是為了讓本機開發與 CI 不用多設變數；要求一定要設 `APP_ENV` 會改變現有行為，登記為已知缺陷 MS-D37（M1 處理）。
+- 部署時一定要明確設 `APP_ENV=production`（或 `staging`）。後端容器映像已預設 `APP_ENV=production`，所以容器沒給 `APP_ENV` 時會做檢查。
+- `test` 只有在明確設定時才會出現（預設永遠是 `development`），與 `development`、`dev`、`local` 一樣不做檢查，只能用在開發機或 CI，不能用在任何部署。
 
 ### 測試與 CI
 支援環境矩陣：Python 3.11／3.12／3.13 × PostgreSQL 15／16／17（原生安裝），Docker Compose 全套，前端 Node 20／22。CI 設定在 `.github/workflows/ci.yml`。
@@ -132,13 +138,14 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 
 一次完整的乾淨安裝檢查（空資料庫、migration 兩次、啟動、全部測試）：
 - 原生：`scripts/ci/native_install_check.sh`（需要 PostgreSQL、Redis 與環境變數，見腳本開頭）
-- Compose：`scripts/ci/compose_check.sh`
+- Compose：`scripts/ci/compose_check.sh`（每一步失敗都會讓腳本失敗，包括前端沒有回應 `index.html`）。若用 compose override 把服務開在其他埠，設定 `BACKEND_PORT`、`FRONTEND_PORT`、`POSTGRES_HOST_PORT`
 
 前端：`cd frontend`，然後 `npm ci`、`npm run type-check`、`npm test`、`npm run build`，再用 `node ../scripts/ci/check_frontend_dist.mjs dist` 檢查 build 產物：在 jsdom 載入 `dist/index.html` 與它引用的 JS，打開 `/` 時要導到 `/login` 並出現 Email、密碼欄位（不需要後端）。
 
 依賴漏洞掃描（CI `security` job，會擋）：
 - Python：`scripts/ci/pip_audit_gate.sh`（需先 `pip install pip-audit==2.9.0`）掃 `backend/requirements.lock` 與 `backend/requirements-dev.lock`。已登記在 `docs/Known_Defects.md` 的公告 ID 列在 `backend/security/pip-audit-allowlist.txt`；清單以外的新公告會讓 CI 失敗。
-- 前端：在 `frontend` 執行 `node ../scripts/ci/npm_audit_gate.mjs security/npm-audit-allowlist.txt`，掃正式依賴（`npm audit --omit=dev`），不在 `frontend/security/npm-audit-allowlist.txt` 的 high／critical 公告會讓 CI 失敗；moderate 以下只列出。
+- 前端：在 `frontend` 執行 `node ../scripts/ci/npm_audit_gate.mjs security/npm-audit-allowlist.txt`，掃正式依賴（`npm audit --omit=dev`），不在 `frontend/security/npm-audit-allowlist.txt` 的 high／critical 公告會讓 CI 失敗；moderate 以下只列出。開發依賴不掃、moderate 不擋，但 compose 的前端映像目前安裝了開發依賴（MS-D13），這個缺口登記為 MS-D38。
+- 秘密掃描：CI 的 gitleaks 映像以 digest 固定（`ghcr.io/gitleaks/gitleaks:v8.28.0@sha256:cdbb7c95…`）。
 - 新公告出現時：升級套件，或先登記到 `docs/Known_Defects.md` 再把 ID 加進對應的允許清單。
 - 最近一次掃描輸出：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-audit-2026-12-11.txt`。
 
