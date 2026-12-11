@@ -1,8 +1,10 @@
 # File Path: backend/tests/unit/test_config_security.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Version: v0.3
 # Regression tests for MS-D05, MS-D06 and MS-D12 (production configuration validation),
-# plus the stricter value rules added in M0 repair cycle 1 (audit findings M-2, L-1, L-2).
+# plus the stricter value rules added in M0 repair cycle 1 (audit findings M-2, L-1, L-2)
+# and repair cycle 2 (common base words, example value inside a password, repeating JWT secrets,
+# CORS host labels, warning when APP_ENV is not set).
 
 import base64
 import logging
@@ -236,6 +238,24 @@ def test_example_values_are_matched_without_case_or_whitespace(setting, value, n
         ("aaaaaaaaaA1!", False),  # 9 of 12 characters are the same
         ("aaaaaaBc1!xy", True),  # exactly half is the same character: allowed
         ("changethispassword!", False),  # example value, different case
+        # Repair cycle 2: the example value inside a longer password, and common base words.
+        ("ChangeThisPassword!1", False),
+        ("2026-ChangeThisPassword!", False),
+        ("changethispassword2026", False),  # example letters without the "!"
+        ("Password1234", False),
+        ("Password2024!", False),
+        ("Pass-Word-2026!", False),  # symbols and digits stripped: "password"
+        ("Welcome#2026", False),
+        ("Qwerty!12345", False),
+        ("LetMeIn-2026!", False),
+        ("Admin!2026_01", False),
+        ("Secret--2026", False),
+        ("Root#12345678", False),
+        ("Llm_Finops!2026", False),
+        ("Postgres!2026", False),
+        ("Changeme!2026", False),
+        ("Tr4il-Mix-Orbit-91", True),  # strong values still pass
+        ("MyPassword-is-long!7", True),  # a base word inside a longer passphrase is not rejected
     ],
 )
 def test_admin_password_rules(password, accepted):
@@ -249,7 +269,11 @@ def test_admin_password_rules(password, accepted):
 @pytest.mark.parametrize(
     ("jwt_secret", "accepted"),
     [
-        ("abcdefgh" * 4, True),  # 32 characters, 8 distinct
+        ("abcdefgh" * 4, False),  # 32 characters, 8 distinct, but "abcdefgh" repeated (repair cycle 2)
+        ("abcdefgh" * 4 + "abc", False),  # a repeated block with a partial repeat at the end
+        ("0123456789abcdef" * 3, False),
+        ("Kx9-Qm2_Lp7!Zr4" * 3, False),
+        ("abcdefgh" * 4 + "Q", True),  # not a repetition: the last character breaks the pattern
         ("abcdefg" * 5, False),  # 35 characters, only 7 distinct
         ("abcdefgh" * 3 + "abcdefg", False),  # 31 characters
         ("a" * 32, False),  # one repeated character
@@ -324,6 +348,14 @@ def _db_url(password: str) -> str:
         ("admin1234567", False),
         ("changeme2026x", True),  # not a well-known password followed only by digits
         ("postgres%31%32%33%34%35", False),  # percent-encoded in the URL: decodes to postgres12345
+        # Repair cycle 2: common base words with digits and symbols, and the example value inside.
+        ("Password2024!", False),
+        ("Welcome_2026!", False),
+        ("Secret-123456", False),
+        ("root_12345678", False),
+        ("llm_finops_prod", False),  # contains the example password
+        ("LLM-FINOPS-2026-x", False),
+        ("Tr4il-Mix-Orbit-91", True),
     ],
 )
 def test_database_password_rules_in_database_url(password, accepted):
@@ -340,6 +372,8 @@ def test_database_password_rules_in_database_url(password, accepted):
         ("Xq7-pL2_mZ9w", True),
         ("llm_finops", False),
         ("Postgres2026", False),
+        ("Password2024!", False),
+        ("llm_finops_prod", False),
         ("short", False),
         ("", False),
     ],
@@ -387,6 +421,19 @@ def test_postgres_password_is_read_from_the_environment(monkeypatch):
         ("https://finops.example.com:99999", False),
         ("https://finops.example.com:123456", False),
         ("https://user@finops.example.com", False),
+        # Repair cycle 2: every host label must be a valid DNS label.
+        ("https://my-app.example.com", True),
+        ("https://localhost:8443", True),
+        ("https://.", False),
+        ("https://..", False),
+        ("https://.example.com", False),
+        ("https://example.com.", False),
+        ("https://a..example.com", False),
+        ("https://-a.example.com", False),
+        ("https://a-.example.com", False),
+        ("https://a_b.example.com", False),
+        ("https://" + "a" * 64 + ".example.com", False),  # label longer than 63
+        ("https://finops.example.com:", False),
     ],
 )
 def test_cors_origin_rules(origins, accepted):

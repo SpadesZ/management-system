@@ -1,6 +1,6 @@
 # File Path: backend/app/core/config.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.3
+# Version: v0.4
 
 import base64
 import binascii
@@ -26,8 +26,23 @@ PRODUCTION_ENVS = frozenset({"production", "prod", "staging"})
 DEFAULT_JWT_SECRET_KEY = "replace-with-strong-secret"
 DEFAULT_MASTER_ENCRYPTION_KEY = "replace-with-32-byte-urlsafe-base64-key"
 DEFAULT_ADMIN_PASSWORD = "ChangeThisPassword!"
-# Well-known database passwords; also rejected with trailing digits (e.g. "postgres123"). Case-insensitive.
-WEAK_DATABASE_PASSWORD_BASES = frozenset({"llm_finops", "postgres", "password", "changeme", "admin"})
+DEFAULT_DATABASE_PASSWORD = "llm_finops"
+# Very common base words. A password (admin or database) is rejected when, lowercased and with every digit
+# and symbol removed, it is exactly one of these: "Password2024!", "Welcome#2026", "postgres_123" and
+# "llm_finops2026" are all rejected, "MyPassword-is-long!7" is not. Kept short on purpose: it catches the
+# obvious choices, it is not a dictionary check. Extend it only with words this project's docs or examples use.
+COMMON_PASSWORD_BASE_WORDS = (
+    "password",
+    "admin",
+    "changeme",
+    "welcome",
+    "qwerty",
+    "letmein",
+    "llm_finops",
+    "postgres",
+    "root",
+    "secret",
+)
 
 MIN_JWT_SECRET_LENGTH = 32
 MIN_JWT_DISTINCT_CHARS = 8
@@ -37,7 +52,11 @@ MIN_DATABASE_PASSWORD_LENGTH = 12
 MIN_MASTER_KEY_DISTINCT_BYTES = 8
 # A secret where one character makes up more than half of it is rejected (e.g. eleven "a" plus "1A!").
 MAX_DOMINANT_CHAR_SHARE = 0.5
-CORS_PRODUCTION_ORIGIN = re.compile(r"https://[A-Za-z0-9.-]+(?::(?P<port>[0-9]{1,5}))?")
+# A JWT secret whose smallest repeating block is at most half its length (e.g. "abcdefgh" * 4) is also
+# rejected, see _smallest_period().
+CORS_PRODUCTION_ORIGIN = re.compile(r"https://(?P<host>[^/:@\s]+)(?::(?P<port>[0-9]{1,5}))?")
+# One DNS label: letters, digits and hyphens, 1-63 characters, no hyphen at either end.
+HOST_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
 
 class InsecureConfigurationError(RuntimeError):
@@ -138,11 +157,44 @@ def _database_password(database_url: str) -> str | None:
         return None
 
 
+def _letters_only(value: str) -> str:
+    """Lowercase letters of a value, with digits, symbols and whitespace removed."""
+    return "".join(ch for ch in value.casefold() if ch.isalpha())
+
+
+_COMMON_BASES = frozenset(_letters_only(word) for word in COMMON_PASSWORD_BASE_WORDS)
+
+
+def is_common_base_word_password(password: str) -> bool:
+    """True when the password is only a very common word plus digits and symbols (e.g. "Password2024!")."""
+    return _letters_only(password) in _COMMON_BASES
+
+
+def _contains_example(password: str, example: str) -> bool:
+    """True when the password contains the example value, ignoring case, digits and symbols."""
+    if example.casefold() in password.casefold():
+        return True
+    return _letters_only(example) in _letters_only(password)
+
+
 def is_weak_database_password(password: str) -> bool:
-    normalized = password.strip().lower()
+    normalized = password.strip()
     if len(normalized) < MIN_DATABASE_PASSWORD_LENGTH:
         return True
-    return normalized.rstrip("0123456789") in WEAK_DATABASE_PASSWORD_BASES
+    return is_common_base_word_password(normalized) or _contains_example(normalized, DEFAULT_DATABASE_PASSWORD)
+
+
+def _smallest_period(value: str) -> int:
+    """Length of the shortest block that repeats to form the value (a partial last repeat counts)."""
+    prefix = [0] * len(value)
+    for index in range(1, len(value)):
+        length = prefix[index - 1]
+        while length and value[index] != value[length]:
+            length = prefix[length - 1]
+        if value[index] == value[length]:
+            length += 1
+        prefix[index] = length
+    return len(value) - (prefix[-1] if value else 0)
 
 
 def _character_classes(value: str) -> int:
@@ -159,6 +211,10 @@ def _character_classes(value: str) -> int:
 def _admin_password_problem(password: str) -> str | None:
     if _same_text(password, DEFAULT_ADMIN_PASSWORD):
         return "DEFAULT_ADMIN_PASSWORD still has the example value."
+    if _contains_example(password, DEFAULT_ADMIN_PASSWORD):
+        return "DEFAULT_ADMIN_PASSWORD contains the example value; choose a new password."
+    if is_common_base_word_password(password):
+        return "DEFAULT_ADMIN_PASSWORD is a very common word with only digits or symbols added; choose a new password."
     if (
         len(password) < MIN_ADMIN_PASSWORD_LENGTH
         or _character_classes(password) < MIN_ADMIN_PASSWORD_CLASSES
@@ -184,6 +240,11 @@ def _jwt_secret_problem(secret: str) -> str | None:
             f"JWT_SECRET_KEY must be at least {MIN_JWT_SECRET_LENGTH} random characters "
             "(for example: python -c \"import secrets; print(secrets.token_urlsafe(48))\")."
         )
+    if _smallest_period(secret) * 2 <= len(secret):
+        return (
+            "JWT_SECRET_KEY is a short pattern repeated; generate a random secret "
+            "(for example: python -c \"import secrets; print(secrets.token_urlsafe(48))\")."
+        )
     return None
 
 
@@ -206,7 +267,7 @@ def _database_password_problems(settings: Settings) -> list[str]:
     elif is_weak_database_password(db_password):
         problems.append(
             f"DATABASE_URL uses an empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) "
-            "or well-known database password."
+            "or well-known database password (a common word with digits or symbols, or the example value)."
         )
     if settings.postgres_password is not None and is_weak_database_password(settings.postgres_password):
         problems.append(
@@ -215,13 +276,22 @@ def _database_password_problems(settings: Settings) -> list[str]:
     return problems
 
 
+def _valid_host(host: str) -> bool:
+    """Every dot-separated label is a valid DNS label (no empty labels, so "." and ".." are rejected)."""
+    return len(host) <= 253 and all(HOST_LABEL.fullmatch(label) for label in host.split("."))
+
+
 def _cors_problem(origins: list[str]) -> str | None:
     for origin in origins:
         match = CORS_PRODUCTION_ORIGIN.fullmatch(origin)
-        if match is None or (match.group("port") and int(match.group("port")) > 65535):
+        if (
+            match is None
+            or not _valid_host(match.group("host"))
+            or (match.group("port") and int(match.group("port")) > 65535)
+        ):
             return (
-                "CORS_ALLOWED_ORIGINS must list explicit origins of the form https://host[:port]; "
-                "'*', 'null', wildcards, paths and plain http are not allowed."
+                "CORS_ALLOWED_ORIGINS must list explicit origins of the form https://host[:port] with a valid "
+                "host name; '*', 'null', wildcards, paths and plain http are not allowed."
             )
     return None
 
