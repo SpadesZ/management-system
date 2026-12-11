@@ -11,7 +11,7 @@ from collections import Counter
 from functools import lru_cache
 
 from cryptography.fernet import Fernet
-from pydantic import Field
+from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -357,4 +357,19 @@ def load_settings_or_exit() -> Settings:
         return get_settings()
     except InsecureConfigurationError as exc:
         print(str(exc), file=sys.stderr, flush=True)
+        raise SystemExit(1) from None
+    except ValidationError as exc:
+        # A value of the wrong format (e.g. DEBUG=' true'): name the settings and the kind of error, never the
+        # value, and exit like an unsafe setting instead of printing a traceback.
+        lines = sorted(
+            {
+                f"  - {'.'.join(str(part) for part in error['loc']).upper() or 'SETTINGS'} ({error['type']})"
+                for error in exc.errors()
+            }
+        )
+        print(
+            "Refusing to start: invalid format for these settings (values not shown):\n" + "\n".join(lines),
+            file=sys.stderr,
+            flush=True,
+        )
         raise SystemExit(1) from None
