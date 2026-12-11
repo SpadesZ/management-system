@@ -1,6 +1,6 @@
 # File Path: .github/workflows/ci.yml
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Version: v0.3
 #
 # M0 CI. Every job is required. Profiles:
 #   unit, contract, known-defects (offline + live), integration (existing live tests),
@@ -131,8 +131,9 @@ jobs:
         with:
           fetch-depth: 0
       - name: Secret scan of the full git history (blocking)
+        # Image pinned by digest: the multi-arch index of the v8.28.0 tag, resolved from ghcr.io on 2026-12-11.
         run: |
-          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 \
+          docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854 \
             git /repo --redact --verbose --log-opts="--all"
       - uses: actions/setup-python@v5
         with:
