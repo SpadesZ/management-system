@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # File Path: scripts/ci/compose_check.sh
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.1
+# Version: v0.2
 #
 # Clean Docker Compose install: build images from the lockfiles, start the stack on empty
 # volumes, run the live test profiles, then prove production mode refuses example settings.
@@ -20,7 +20,13 @@ if [ ! -f .env ]; then
   CREATED_ENV=1
 fi
 cleanup() {
+  local status=$?
   "${COMPOSE[@]}" logs backend > "${LOG_DIR:-/tmp}/compose-backend.log" 2>&1 || true
+  if [ "$status" -ne 0 ]; then
+    echo "== compose check failed (exit ${status}); container status and last backend/worker log lines:"
+    "${COMPOSE[@]}" ps -a || true
+    "${COMPOSE[@]}" logs --tail 60 backend worker || true
+  fi
   "${COMPOSE[@]}" down -v --remove-orphans > /dev/null 2>&1 || true
   if [ "${CREATED_ENV:-0}" = "1" ]; then rm -f .env; fi
 }
