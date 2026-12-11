@@ -1,12 +1,16 @@
 # File Path: backend/app/core/config.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Version: v0.3
 
 import base64
 import binascii
 import logging
+import re
+import sys
+from collections import Counter
 from functools import lru_cache
 
+from cryptography.fernet import Fernet
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
@@ -22,10 +26,18 @@ PRODUCTION_ENVS = frozenset({"production", "prod", "staging"})
 DEFAULT_JWT_SECRET_KEY = "replace-with-strong-secret"
 DEFAULT_MASTER_ENCRYPTION_KEY = "replace-with-32-byte-urlsafe-base64-key"
 DEFAULT_ADMIN_PASSWORD = "ChangeThisPassword!"
-DEFAULT_DATABASE_PASSWORDS = frozenset({"llm_finops", "postgres", "password", "changeme"})
+# Well-known database passwords; also rejected with trailing digits (e.g. "postgres123"). Case-insensitive.
+WEAK_DATABASE_PASSWORD_BASES = frozenset({"llm_finops", "postgres", "password", "changeme", "admin"})
 
 MIN_JWT_SECRET_LENGTH = 32
+MIN_JWT_DISTINCT_CHARS = 8
 MIN_ADMIN_PASSWORD_LENGTH = 12
+MIN_ADMIN_PASSWORD_CLASSES = 3
+MIN_DATABASE_PASSWORD_LENGTH = 12
+MIN_MASTER_KEY_DISTINCT_BYTES = 8
+# A secret where one character makes up more than half of it is rejected (e.g. eleven "a" plus "1A!").
+MAX_DOMINANT_CHAR_SHARE = 0.5
+CORS_PRODUCTION_ORIGIN = re.compile(r"https://[A-Za-z0-9.-]+(?::(?P<port>[0-9]{1,5}))?")
 
 
 class InsecureConfigurationError(RuntimeError):
@@ -46,6 +58,9 @@ class Settings(BaseSettings):
     debug: bool = Field(default=True)
 
     database_url: str = Field(default="postgresql+psycopg2://llm_finops:llm_finops@postgres:5432/llm_finops")
+    # Only read for validation: the API connects with DATABASE_URL. Compose passes POSTGRES_PASSWORD to the
+    # database container from the same .env, so a weak value there is rejected too when it is set.
+    postgres_password: str | None = Field(default=None)
     redis_url: str = Field(default="redis://redis:6379/0")
 
     jwt_secret_key: str = Field(default=DEFAULT_JWT_SECRET_KEY)
@@ -88,12 +103,32 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()]
 
 
-def is_valid_fernet_key(raw_key: str) -> bool:
+def _same_text(value: str, example: str) -> bool:
+    """Example values are compared without case and surrounding whitespace."""
+    return value.strip().casefold() == example.strip().casefold()
+
+
+def _dominant_char_share(value: str) -> float:
+    if not value:
+        return 1.0
+    return Counter(value).most_common(1)[0][1] / len(value)
+
+
+def _fernet_key_bytes(raw_key: str) -> bytes | None:
+    """Return the 32 key bytes if cryptography's Fernet accepts the key, else None."""
     try:
-        decoded = base64.urlsafe_b64decode(raw_key.encode("utf-8"))
+        Fernet(raw_key)
+    except (ValueError, TypeError):
+        return None
+    cleaned = raw_key.strip()
+    try:
+        return base64.urlsafe_b64decode(cleaned + "=" * (-len(cleaned) % 4))
     except (binascii.Error, ValueError):
-        return False
-    return len(decoded) == 32
+        return None
+
+
+def is_valid_fernet_key(raw_key: str) -> bool:
+    return _fernet_key_bytes(raw_key) is not None
 
 
 def _database_password(database_url: str) -> str | None:
@@ -103,8 +138,96 @@ def _database_password(database_url: str) -> str | None:
         return None
 
 
+def is_weak_database_password(password: str) -> bool:
+    normalized = password.strip().lower()
+    if len(normalized) < MIN_DATABASE_PASSWORD_LENGTH:
+        return True
+    return normalized.rstrip("0123456789") in WEAK_DATABASE_PASSWORD_BASES
+
+
+def _character_classes(value: str) -> int:
+    return sum(
+        (
+            any(ch.islower() for ch in value),
+            any(ch.isupper() for ch in value),
+            any(ch.isdigit() for ch in value),
+            any(not ch.isalnum() for ch in value),
+        )
+    )
+
+
+def _admin_password_problem(password: str) -> str | None:
+    if _same_text(password, DEFAULT_ADMIN_PASSWORD):
+        return "DEFAULT_ADMIN_PASSWORD still has the example value."
+    if (
+        len(password) < MIN_ADMIN_PASSWORD_LENGTH
+        or _character_classes(password) < MIN_ADMIN_PASSWORD_CLASSES
+        or _dominant_char_share(password) > MAX_DOMINANT_CHAR_SHARE
+    ):
+        return (
+            f"DEFAULT_ADMIN_PASSWORD must be at least {MIN_ADMIN_PASSWORD_LENGTH} characters, use at least "
+            f"{MIN_ADMIN_PASSWORD_CLASSES} of: lowercase, uppercase, digits, symbols, and not be mostly one "
+            "repeated character."
+        )
+    return None
+
+
+def _jwt_secret_problem(secret: str) -> str | None:
+    if _same_text(secret, DEFAULT_JWT_SECRET_KEY):
+        return "JWT_SECRET_KEY still has the example value; generate a random secret."
+    if (
+        len(secret) < MIN_JWT_SECRET_LENGTH
+        or len(set(secret)) < MIN_JWT_DISTINCT_CHARS
+        or _dominant_char_share(secret) > MAX_DOMINANT_CHAR_SHARE
+    ):
+        return (
+            f"JWT_SECRET_KEY must be at least {MIN_JWT_SECRET_LENGTH} random characters "
+            "(for example: python -c \"import secrets; print(secrets.token_urlsafe(48))\")."
+        )
+    return None
+
+
+def _master_key_problem(raw_key: str) -> str | None:
+    if _same_text(raw_key, DEFAULT_MASTER_ENCRYPTION_KEY):
+        return "MASTER_ENCRYPTION_KEY still has the example value; generate one with Fernet.generate_key()."
+    key_bytes = _fernet_key_bytes(raw_key)
+    if key_bytes is None:
+        return "MASTER_ENCRYPTION_KEY must be a 32-byte url-safe base64 key (Fernet.generate_key())."
+    if len(set(key_bytes)) < MIN_MASTER_KEY_DISTINCT_BYTES:
+        return "MASTER_ENCRYPTION_KEY is not random (too few distinct bytes); generate one with Fernet.generate_key()."
+    return None
+
+
+def _database_password_problems(settings: Settings) -> list[str]:
+    problems: list[str] = []
+    db_password = _database_password(settings.database_url)
+    if db_password is None:
+        problems.append("DATABASE_URL must be a valid URL that includes a password.")
+    elif is_weak_database_password(db_password):
+        problems.append(
+            f"DATABASE_URL uses an empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) "
+            "or well-known database password."
+        )
+    if settings.postgres_password is not None and is_weak_database_password(settings.postgres_password):
+        problems.append(
+            f"POSTGRES_PASSWORD is empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) or well-known."
+        )
+    return problems
+
+
+def _cors_problem(origins: list[str]) -> str | None:
+    for origin in origins:
+        match = CORS_PRODUCTION_ORIGIN.fullmatch(origin)
+        if match is None or (match.group("port") and int(match.group("port")) > 65535):
+            return (
+                "CORS_ALLOWED_ORIGINS must list explicit origins of the form https://host[:port]; "
+                "'*', 'null', wildcards, paths and plain http are not allowed."
+            )
+    return None
+
+
 def find_insecure_settings(settings: Settings) -> list[str]:
-    """Return one message per unsafe setting. Messages never contain secret values."""
+    """Return one message per unsafe setting. Messages name settings and never contain their values."""
     problems: list[str] = []
     env = settings.normalized_env
 
@@ -115,39 +238,28 @@ def find_insecure_settings(settings: Settings) -> list[str]:
     if settings.debug:
         problems.append("DEBUG must be false.")
 
-    jwt_secret = settings.jwt_secret_key
-    if jwt_secret == DEFAULT_JWT_SECRET_KEY:
-        problems.append("JWT_SECRET_KEY still has the example value; generate a random secret.")
-    elif len(jwt_secret) < MIN_JWT_SECRET_LENGTH:
-        problems.append(f"JWT_SECRET_KEY must be at least {MIN_JWT_SECRET_LENGTH} characters.")
+    for problem in (
+        _jwt_secret_problem(settings.jwt_secret_key),
+        _master_key_problem(settings.master_encryption_key),
+        _admin_password_problem(settings.default_admin_password),
+    ):
+        if problem:
+            problems.append(problem)
 
-    master_key = settings.master_encryption_key
-    if master_key == DEFAULT_MASTER_ENCRYPTION_KEY:
-        problems.append("MASTER_ENCRYPTION_KEY still has the example value; generate one with Fernet.generate_key().")
-    elif not is_valid_fernet_key(master_key):
-        problems.append("MASTER_ENCRYPTION_KEY must be a 32-byte url-safe base64 key (Fernet.generate_key()).")
+    problems.extend(_database_password_problems(settings))
 
-    admin_password = settings.default_admin_password
-    if admin_password == DEFAULT_ADMIN_PASSWORD:
-        problems.append("DEFAULT_ADMIN_PASSWORD still has the example value.")
-    elif len(admin_password) < MIN_ADMIN_PASSWORD_LENGTH:
-        problems.append(f"DEFAULT_ADMIN_PASSWORD must be at least {MIN_ADMIN_PASSWORD_LENGTH} characters.")
-
-    db_password = _database_password(settings.database_url)
-    if db_password is None:
-        problems.append("DATABASE_URL must be a valid URL that includes a password.")
-    elif db_password == "" or db_password.lower() in DEFAULT_DATABASE_PASSWORDS:
-        problems.append("DATABASE_URL uses an empty or well-known database password.")
-
-    if "*" in settings.cors_origins:
-        problems.append("CORS_ALLOWED_ORIGINS must list explicit origins, not '*'.")
+    cors_problem = _cors_problem(settings.cors_origins)
+    if cors_problem:
+        problems.append(cors_problem)
 
     return problems
 
 
 def validate_runtime_settings(settings: Settings) -> Settings:
     if not settings.is_production_like:
-        if settings.jwt_secret_key == DEFAULT_JWT_SECRET_KEY or not is_valid_fernet_key(settings.master_encryption_key):
+        if _same_text(settings.jwt_secret_key, DEFAULT_JWT_SECRET_KEY) or not is_valid_fernet_key(
+            settings.master_encryption_key
+        ):
             logger.warning(
                 "APP_ENV=%s is using example secrets. This is only acceptable for local development.",
                 settings.app_env,
@@ -163,3 +275,16 @@ def validate_runtime_settings(settings: Settings) -> Settings:
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return validate_runtime_settings(Settings())
+
+
+def load_settings_or_exit() -> Settings:
+    """Entry-point guard: on unsafe production settings print only the explanation and exit with code 1.
+
+    Used before anything else is imported by the API (app/main.py), the worker and Alembic, so a refused
+    start shows the list of settings to fix instead of a Python traceback.
+    """
+    try:
+        return get_settings()
+    except InsecureConfigurationError as exc:
+        print(str(exc), file=sys.stderr, flush=True)
+        raise SystemExit(1) from None

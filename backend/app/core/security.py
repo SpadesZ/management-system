@@ -1,6 +1,6 @@
 # File Path: backend/app/core/security.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Version: v0.3
 
 import base64
 import hashlib
@@ -33,16 +33,17 @@ class SecurityManager:
         self.master_cipher = self._build_master_cipher(
             self.settings.master_encryption_key,
             allow_derived_key=not self.settings.is_production_like,
+            app_env=self.settings.app_env,
         )
 
     @staticmethod
-    def _build_master_cipher(raw_key: str, *, allow_derived_key: bool = False) -> Fernet:
+    def _build_master_cipher(raw_key: str, *, allow_derived_key: bool = False, app_env: str | None = None) -> Fernet:
         try:
             return Fernet(raw_key.encode("utf-8"))
         except ValueError:
             if not allow_derived_key:
                 raise InsecureConfigurationError(
-                    "production",
+                    app_env if app_env is not None else get_settings().app_env,
                     ["MASTER_ENCRYPTION_KEY must be a 32-byte url-safe base64 key (Fernet.generate_key())."],
                 ) from None
             logger.warning(
