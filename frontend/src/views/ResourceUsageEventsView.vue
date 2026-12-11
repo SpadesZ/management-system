@@ -318,7 +318,7 @@ const createEvent = async (): Promise<void> => {
     page.value = 1;
     await load();
   } catch (error: any) {
-    if (error instanceof Error && !error?.response) {
+    if (error instanceof Error && !(error as { response?: unknown }).response) {
       ElMessage.error(error.message);
     } else {
       ElMessage.error(error?.response?.data?.detail || "建立 resource usage event 失敗");
