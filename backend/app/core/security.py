@@ -1,9 +1,10 @@
 # File Path: backend/app/core/security.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.2
 
 import base64
 import hashlib
+import logging
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -13,7 +14,9 @@ from cryptography.fernet import Fernet, InvalidToken
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-from app.core.config import get_settings
+from app.core.config import InsecureConfigurationError, get_settings
+
+logger = logging.getLogger(__name__)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -27,13 +30,24 @@ class EncryptedSecretBundle:
 class SecurityManager:
     def __init__(self) -> None:
         self.settings = get_settings()
-        self.master_cipher = self._build_master_cipher(self.settings.master_encryption_key)
+        self.master_cipher = self._build_master_cipher(
+            self.settings.master_encryption_key,
+            allow_derived_key=not self.settings.is_production_like,
+        )
 
     @staticmethod
-    def _build_master_cipher(raw_key: str) -> Fernet:
+    def _build_master_cipher(raw_key: str, *, allow_derived_key: bool = False) -> Fernet:
         try:
             return Fernet(raw_key.encode("utf-8"))
         except ValueError:
+            if not allow_derived_key:
+                raise InsecureConfigurationError(
+                    "production",
+                    ["MASTER_ENCRYPTION_KEY must be a 32-byte url-safe base64 key (Fernet.generate_key())."],
+                ) from None
+            logger.warning(
+                "MASTER_ENCRYPTION_KEY is not a valid Fernet key; deriving one. Development only."
+            )
             derived_key = base64.urlsafe_b64encode(hashlib.sha256(raw_key.encode("utf-8")).digest())
             return Fernet(derived_key)
 
