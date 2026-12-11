@@ -1,10 +1,11 @@
 # File Path: backend/tests/known_defects/test_kd_unit.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.1
+# Version: v0.2
 # Known-defect reproductions that need no running services.
 # Each test passes while the defect exists. See tests/known_defects/README.md.
 
 import asyncio
+import sys
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -152,12 +153,50 @@ def test_kd_ms_d18_lava_decrypt_returns_plaintext_when_flagged_encrypted():
     assert _decrypt_api_key_value("sk-plain-legacy-key", True) == "sk-plain-legacy-key"
 
 
+BUDGET_CONTROL_FUNCTIONS = ("evaluate_budget", "create_reservation", "settle_reservation", "release_reservation")
+
+
+def _spy_on_budget_controls(monkeypatch, calls: list[str]) -> None:
+    """Replace every financial-control function wherever code under test could look it up.
+
+    Covers the budget module itself, any already-imported app module that bound the function by name
+    (``from app.services.budget import evaluate_budget``), and the assistant module even before it has such
+    a name, so a future refactor cannot bypass the spy and make this test pass for the wrong reason.
+    """
+    from app.services import assistant
+
+    for name in BUDGET_CONTROL_FUNCTIONS:
+        original = getattr(budget_service, name)
+
+        def spy(*_args, _name=name, **_kwargs):
+            calls.append(_name)
+            raise AssertionError(f"{_name} was called")  # stop: a real call would need a real session
+
+        for module_name, module in list(sys.modules.items()):
+            if module_name.startswith("app.") and getattr(module, name, None) is original:
+                monkeypatch.setattr(module, name, spy)
+        monkeypatch.setattr(assistant, name, spy, raising=False)
+
+
+def test_kd_ms_d10_budget_spy_sees_calls_through_any_import_style(monkeypatch):
+    """Guard for the MS-D10 test below: the spy catches module-attribute and from-import lookups."""
+    from app.api.routers import gateway
+    from app.services import assistant
+
+    calls: list[str] = []
+    _spy_on_budget_controls(monkeypatch, calls)
+    for lookup in (budget_service.evaluate_budget, gateway.evaluate_budget, assistant.evaluate_budget):
+        with pytest.raises(AssertionError):
+            lookup()
+    assert calls == ["evaluate_budget"] * 3
+
+
 def test_kd_ms_d10_assistant_calls_paid_provider_without_budget(monkeypatch):
     """MS-D10: the assistant calls a paid provider with no budget check or reservation."""
     from app.services import assistant
 
     provider_calls = []
-    budget_calls = []
+    budget_calls: list[str] = []
 
     async def fake_completion(**kwargs):
         provider_calls.append(kwargs)
@@ -172,17 +211,97 @@ def test_kd_ms_d10_assistant_calls_paid_provider_without_budget(monkeypatch):
     )
     monkeypatch.setattr(assistant, "get_settings", lambda: SimpleNamespace(gateway_mock_provider=False))
     monkeypatch.setattr(assistant, "_call_openai_style_completion", fake_completion)
-    monkeypatch.setattr(budget_service, "evaluate_budget", lambda *a, **k: budget_calls.append("evaluate"))
-    monkeypatch.setattr(budget_service, "create_reservation", lambda *a, **k: budget_calls.append("reserve"))
+    _spy_on_budget_controls(monkeypatch, budget_calls)
     db = MagicMock()
 
     answer = asyncio.run(
         assistant.generate_assistant_answer(db, "gateway_chat", ["gateway_chat"], "hello", {})
     )
 
+    # Correct behaviour: evaluate_budget and create_reservation run before the paid call.
     assert answer == "paid answer"
     assert len(provider_calls) == 1
     assert budget_calls == []
     added_types = {type(call.args[0]).__name__ for call in db.add.call_args_list}
     assert "BudgetReservation" not in added_types
     assert "CostLedger" not in added_types
+
+
+def test_kd_ms_d30_usage_event_without_user_is_attributed_to_the_recorder(monkeypatch):
+    """MS-D30: usage recorded without a user is attributed to whoever recorded it (fabricated attribution)."""
+    from app.api.routers import resource_usage_events as router_module
+    from app.schemas.resource_usage_event import ResourceUsageEventCreate
+
+    monkeypatch.setattr(router_module, "get_scope_context", lambda _actor: None)
+    monkeypatch.setattr(router_module, "allowed_department_ids", lambda _db, _context: None)
+    monkeypatch.setattr(router_module, "ensure_resource_scope", lambda _department_id, _allowed: True)
+    monkeypatch.setattr(router_module, "recompute_limit_state", lambda *_a, **_k: None)
+    monkeypatch.setattr(router_module, "write_audit_log", lambda *_a, **_k: None)
+    monkeypatch.setattr(router_module, "ResourceUsageEventRead", SimpleNamespace(model_validate=lambda event: event))
+
+    db = MagicMock()
+    db.get.return_value = SimpleNamespace(department_id=3)  # the API key the usage belongs to
+    recorder = SimpleNamespace(id=42, role="ADMIN")
+    # An aggregate import: the provider reports usage for a shared key, with no individual user.
+    payload = ResourceUsageEventCreate(api_key_id=5, event_source="PROVIDER_IMPORT", input_tokens=1000, output_tokens=200)
+    assert payload.actor_user_id is None
+
+    event = router_module.create_resource_usage_event(payload, db, recorder)
+
+    # Correct behaviour: actor_user_id stays NULL (attribution unknown) instead of the recorder's id.
+    assert event.actor_user_id == recorder.id
+    assert db.add.call_args.args[0] is event
+
+
+def test_kd_ms_d31_account_login_secrets_can_be_stored_and_the_account_granted_to_many_users():
+    """MS-D31: an AI account can hold a login password or session cookie and be granted to several users."""
+    from app.api.routers import ai_accounts as router_module
+    from app.models.entities import AIAccountAccessGrant, AIAccountCredential
+    from app.schemas.ai_account import AIAccountCredentialCreate
+
+    for credential_type in ("PASSWORD", "COOKIE"):
+        assert AIAccountCredentialCreate(credential_name="seat login", credential_type=credential_type, plain_secret="xxxx")
+    type_check = next(
+        str(constraint.sqltext)
+        for constraint in AIAccountCredential.__table__.constraints
+        if constraint.name == "ck_ai_account_credential_type"
+    )
+    assert "'PASSWORD'" in type_check and "'COOKIE'" in type_check
+
+    db = MagicMock()
+    db.scalar.return_value = None  # no active grant for this (account, user) pair yet
+    grants = [
+        router_module._create_access_grant(db, account_id=1, user_id=user_id, granted_by_user_id=99, grant_reason=None)
+        for user_id in (10, 11, 12)
+    ]
+
+    # Correct behaviour (pending Owner decision): no shared login secrets, or a single custodian per account.
+    assert [grant.user_id for grant in grants] == [10, 11, 12]
+    assert all(isinstance(grant, AIAccountAccessGrant) and grant.ai_account_id == 1 for grant in grants)
+
+
+def test_kd_ms_d32_cost_aggregates_ignore_currency(monkeypatch):
+    """MS-D32: spend totals add settled_cost across currencies and label the sum as USD; no FX table exists."""
+    from app.api.routers import costs as costs_router
+    from app.db.base import Base
+    from app.models import entities  # noqa: F401  (registers every table on Base.metadata)
+    from app.schemas.common import PaginationQuery
+
+    captured = []
+    db = MagicMock()
+    db.scalar.side_effect = lambda stmt: captured.append(stmt) or Decimal("0")
+    budget_service._sum_cost(db, department_id=1)
+
+    monkeypatch.setattr(costs_router, "get_scope_context", lambda _user: None)
+    monkeypatch.setattr(costs_router, "allowed_department_ids", lambda _db, _context: None)
+    db.execute.side_effect = lambda stmt: captured.append(stmt) or MagicMock(one=lambda: (2, 30, Decimal("7")))
+    summary = costs_router.cost_summary(db, SimpleNamespace(id=1), PaginationQuery())
+
+    for stmt in captured:
+        sql = str(stmt)
+        assert "settled_cost" in sql
+        # Correct behaviour: totals are grouped by currency or converted with a dated FX rate.
+        assert "currency" not in sql
+    assert summary["total_cost_usd"] == Decimal("7")
+    assert "cost_ledger" in Base.metadata.tables
+    assert not [name for name in Base.metadata.tables if "fx" in name or "exchange" in name or "rate" in name]
