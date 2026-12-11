@@ -83,7 +83,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install locked test dependencies
-        run: python -m pip install --require-hashes --only-binary=:all: -r backend/requirements-dev.lock
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r backend/requirements-dev.lock
       - name: Build, start, live profiles, production refusal
         env:
           PY: python
