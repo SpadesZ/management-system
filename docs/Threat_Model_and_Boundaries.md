@@ -1,6 +1,6 @@
 # 威脅模型與架構邊界（M0 精簡版）
 
-> 2026-12-11。只描述現況與 M0 的處理，不是完整安全設計。缺陷 ID 對應 `docs/Known_Defects.md`。
+> 2026-12-11（修正循環 1 更新：MS-D30～D33、正式環境設定規則、CI 依賴掃描阻擋）。只描述現況與 M0 的處理，不是完整安全設計。缺陷 ID 對應 `docs/Known_Defects.md`。
 
 ## 1. 元件與邊界
 
@@ -40,16 +40,20 @@
 | 惡意或出錯的併發客戶端 | 同時送大量請求 | 預留未計入、沒有鎖，可一起超支 | MS-D01 | M2 |
 | 供應商異常 | 逾時、錯誤、重複回應 | 不可重試的錯誤被重送，可能重複計費 | MS-D04 | M3（M2 故障注入） |
 | 部署者設定錯誤 | 用範例 `.env` 上線 | 預設密鑰被猜到、JWT 可偽造 | MS-D05、D06、D12 | M0（已修） |
-| 供應鏈 | 依賴套件被竄改或有漏洞 | 建置時拿到不同套件；已知漏洞 | MS-D07（已修）、D27、D28、D29 | M0／M1 |
+| 供應鏈 | 依賴套件被竄改或有漏洞 | 建置時拿到不同套件；已知漏洞 | MS-D07（已修）、D27、D28、D29、D33 | M0／M1 |
+| 記錄或匯入用量的人（ADMIN／FINANCE／MANAGER、匯入流程） | 建立沒有指定使用者的用量事件 | 供應商只給彙總用量時，系統把用量歸到記錄者名下：捏造個人歸屬，可能誤判員工用量或分攤成本 | MS-D30 | M1 |
+| 取得 AI 帳號授權的員工、授權他人的管理者 | 在帳號上存登入密碼或 cookie，再授權給多人 | 多人共用同一組帳號憑證：違反供應商條款、無法個人歸屬、離職後憑證仍在流通 | MS-D31 | M1（需 Owner 決定） |
 | 取得資料庫存取的人 | 讀資料表 | 讀到 LAVA 明文金鑰（相容回退） | MS-D18 | M1 |
 
 ## 4. M0 已落實的控制
 
 - 正式環境（`APP_ENV` 不是 development／dev／local／test）啟動時檢查設定，任何一項不安全就拒絕啟動，錯誤訊息只列設定名稱，不印出值。未知的 `APP_ENV` 也拒絕（fail closed）。
+  規則（修正循環 1）：範例值不分大小寫與前後空白；管理員密碼至少 12 字元、4 類字元中至少 3 類、不能大半是同一字元；資料庫密碼（`DATABASE_URL` 內與 `POSTGRES_PASSWORD`）至少 12 字元且不是常見密碼（含後面加數字）；JWT 密鑰至少 32 字元、至少 8 種字元；主金鑰必須能建立 `Fernet(key)` 且不是全同位元組；CORS 每個來源都必須是 `https://host[:port]`。
+  API、worker、Alembic migration 都在載入其他模組前檢查，被拒時只印說明、結束碼 1（Alembic 即使直接給 `DATABASE_URL` 也檢查）。
 - 主金鑰格式錯誤：正式環境拒絕；開發環境推導並記警告。
 - CORS 來源改由 `CORS_ALLOWED_ORIGINS` 設定；不再允許 credentials（前端只用 Bearer token）。
 - 後端依賴以雜湊鎖定（`requirements.lock`、`requirements-dev.lock`），安裝時 `--require-hashes`；前端以 `package-lock.json` 與 `npm ci` 安裝。
-- CI：9 格原生安裝矩陣、Docker Compose 全套、前端 Node 20／22、秘密掃描與依賴漏洞報告。
+- CI：9 格原生安裝矩陣、Docker Compose 全套、前端 Node 20／22（含 build 產物載入登入頁檢查）、秘密掃描（阻擋）、依賴漏洞掃描（阻擋：pip-audit 掃正式與開發 lock，npm audit 掃正式依賴的 high／critical；已登記的公告列在允許清單 `backend/security/pip-audit-allowlist.txt`、`frontend/security/npm-audit-allowlist.txt`）。
 - 每個未修缺陷都有可執行的重現測試或檢查指令。
 
 ## 5. 架構邊界（給後續 phase）
@@ -57,4 +61,6 @@
 - 財務控制（預算評估、預留、結算、帳本）集中在 `backend/app/services/budget.py` 與 gateway 路由。M2 起，所有會花錢的路徑（gateway、助理、LAVA 連線測試）都必須經過同一個財務控制路徑，否則停用。
 - 重試權責：目前在 `gateway_provider.py` 的 tenacity 裝飾器。M3 要集中成唯一一層，並停用或協調 SDK 內建重試。
 - 租戶隔離（M1）會加在資料模型與查詢範圍（`scope_filter.py`）上，不另起新服務。
+- 用量歸屬（M1）：供應商只給彙總用量時，個人歸屬必須保持「未知」，不得用記錄者或帳號擁有人代替（MS-D30）。
+- 成本幣別（M2）：加總前必須依幣別分組或用有日期的匯率換算（MS-D32）。
 - M0 沒有引入新框架或新基礎設施；只加測試、鎖定檔、CI 與設定檢查。
