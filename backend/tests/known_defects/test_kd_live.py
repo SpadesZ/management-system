@@ -1,6 +1,6 @@
 # File Path: backend/tests/known_defects/test_kd_live.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Version: v0.3
 # Known-defect reproductions that need the running stack (API, PostgreSQL, Redis).
 # Each test passes while the defect exists. See tests/known_defects/README.md.
 
@@ -138,6 +138,65 @@ def test_kd_ms_d11_lava_provider_endpoints_need_only_login(path, payload):
     # Correct behaviour: 403 for an EMPLOYEE before any handler logic runs.
     assert status == 400, body
     assert body.get("success") is False
+
+
+def test_kd_ms_d35_login_has_no_attempt_limit_and_register_reveals_existing_accounts():
+    """MS-D35: unlimited wrong passwords, then the right one still works; /auth/register answers 409 for a known email."""
+    _, email, _ = _admin_create_user("kd_d35", "EMPLOYEE")
+    for attempt in range(20):
+        status, body = _request("POST", "/auth/login", {"email": email, "password": f"wrong-{attempt}-{uuid.uuid4().hex}"})
+        # Correct behaviour: after a few failures, 429 (rate limit) or a temporary lockout.
+        assert status == 401, body
+    headers = _login(email, USER_PASSWORD)  # no lockout after 20 failures
+    status, me = _request("GET", "/me", headers=headers)
+    assert status == 200, me
+
+    status, body = _request("POST", "/auth/register", {"name": "kd d35", "email": email, "password": USER_PASSWORD})
+    # Correct behaviour: the same answer whether or not the email exists.
+    assert status == 409, body
+    assert body.get("detail") == "Email already registered"
+
+
+def test_kd_ms_d31_one_account_is_granted_to_several_users_at_once_through_both_endpoints():
+    """MS-D31 (live): access-grants and assign both give one AI account to several users at the same time."""
+    admin_headers = _login(ADMIN_EMAIL, ADMIN_PASSWORD)
+    owner_id, _, _ = _admin_create_user("kd_d31_owner", "EMPLOYEE")
+    status, account = _request(
+        "POST",
+        "/ai-accounts",
+        {
+            "vendor": "openai",
+            "product": "chatgpt-team",
+            "plan": f"kd-d31-{uuid.uuid4().hex[:8]}",
+            "seats": 1,
+            "monthly_cost_usd": "25.000000",
+            "owner_user_id": owner_id,
+            "status": "ACTIVE",
+        },
+        headers=admin_headers,
+    )
+    assert status == 200, account
+    account_id = int(account["id"])
+
+    user_ids = [_admin_create_user(f"kd_d31_u{index}", "EMPLOYEE")[0] for index in range(3)]
+    status, first = _request(
+        "POST", f"/ai-accounts/{account_id}/access-grants", {"user_id": user_ids[0], "grant_reason": "kd"}, headers=admin_headers
+    )
+    assert status == 200, first
+    status, second = _request(
+        "POST", f"/ai-accounts/{account_id}/access-grants", {"user_id": user_ids[1], "grant_reason": "kd"}, headers=admin_headers
+    )
+    # Correct behaviour (pending Owner decision): refused while another user holds an ACTIVE grant.
+    assert status == 200, second
+    status, third = _request("POST", f"/ai-accounts/{account_id}/assign", {"user_id": user_ids[2]}, headers=admin_headers)
+    assert status == 200, third
+
+    status, listing = _request(
+        "GET", f"/ai-accounts/{account_id}/access-grants?page=1&page_size=200", headers=admin_headers
+    )
+    assert status == 200, listing
+    active = sorted(int(item["user_id"]) for item in listing["items"] if item.get("status") == "ACTIVE")
+    assert active == sorted(user_ids)
 
 
 def _db_session() -> Session:
