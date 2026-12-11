@@ -509,3 +509,42 @@ def test_master_cipher_error_defaults_to_the_configured_environment(monkeypatch)
     with pytest.raises(InsecureConfigurationError) as excinfo:
         SecurityManager._build_master_cipher("not-a-valid-key")
     assert excinfo.value.app_env == "staging"
+
+
+# ---------------------------------------------------------------------------
+# APP_ENV not set explicitly (audit D M-2): development by default, with a warning.
+# ---------------------------------------------------------------------------
+
+UNSET_APP_ENV_WARNING = "APP_ENV is not set"
+
+
+def test_unset_app_env_defaults_to_development_with_a_warning(caplog):
+    with caplog.at_level(logging.WARNING):
+        settings = validate_runtime_settings(Settings())
+    assert settings.app_env == "development"
+    assert not settings.is_production_like
+    assert UNSET_APP_ENV_WARNING in caplog.text
+    assert "production checks" in caplog.text
+
+
+@pytest.mark.parametrize("env", ["development", "test", "local"])
+def test_explicit_development_env_does_not_warn_about_app_env(env, monkeypatch, caplog):
+    monkeypatch.setenv("APP_ENV", env)
+    with caplog.at_level(logging.WARNING):
+        settings = validate_runtime_settings(Settings())
+    assert settings.normalized_env == env
+    assert UNSET_APP_ENV_WARNING not in caplog.text
+
+
+def test_test_env_is_only_used_when_set_explicitly():
+    # The default is "development", never "test": "test" skips the checks only when someone sets it.
+    assert Settings().app_env == "development"
+    assert Settings.model_fields["app_env"].default == "development"
+    assert Settings(app_env="test").is_production_like is False
+
+
+def test_app_env_from_env_file_counts_as_explicit(tmp_path, caplog):
+    (tmp_path / ".env").write_text("APP_ENV=development\n", encoding="utf-8")
+    with caplog.at_level(logging.WARNING):
+        validate_runtime_settings(Settings())
+    assert UNSET_APP_ENV_WARNING not in caplog.text
