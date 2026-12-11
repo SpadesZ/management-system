@@ -1,6 +1,6 @@
 # File Path: backend/tests/known_defects/test_kd_live.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.1
+# Version: v0.2
 # Known-defect reproductions that need the running stack (API, PostgreSQL, Redis).
 # Each test passes while the defect exists. See tests/known_defects/README.md.
 
@@ -61,6 +61,31 @@ def _register_employee(prefix: str) -> tuple[int, str, dict]:
     return int(user["id"]), email, user
 
 
+def _admin_create_user(prefix: str, role: str, manager_id: int | None = None) -> tuple[int, str, dict]:
+    """Create a user through the admin API, so tests other than MS-D08 never rely on public registration."""
+    admin_headers = _login(ADMIN_EMAIL, ADMIN_PASSWORD)
+    status, me = _request("GET", "/me", headers=admin_headers)
+    assert status == 200, me
+    unique = f"{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
+    email = f"{prefix}_{unique}@example.com"
+    status, user = _request(
+        "POST",
+        "/users",
+        {
+            "employee_no": f"{prefix}-{unique}",
+            "name": f"{prefix} user",
+            "email": email,
+            "password": USER_PASSWORD,
+            "department_id": int(me["department_id"]),
+            "manager_id": manager_id,
+            "role": role,
+        },
+        headers=admin_headers,
+    )
+    assert status == 200, user
+    return int(user["id"]), email, user
+
+
 def test_kd_ms_d08_public_registration_creates_active_employee():
     """MS-D08: anyone can self-register and is immediately ACTIVE and able to log in."""
     _, email, user = _register_employee("kd_d08")
@@ -73,10 +98,9 @@ def test_kd_ms_d08_public_registration_creates_active_employee():
 
 def test_kd_ms_d09_manager_without_manager_approves_own_request():
     """MS-D09: a user with no manager becomes the approver of their own request."""
-    user_id, email, _ = _register_employee("kd_d09")
-    status, patched = _request("PATCH", f"/users/{user_id}", {"role": "MANAGER"}, headers=_login(ADMIN_EMAIL, ADMIN_PASSWORD))
-    assert status == 200, patched
-    assert patched.get("manager_id") in (None, 0)
+    user_id, email, created_user = _admin_create_user("kd_d09", "MANAGER")
+    assert created_user["role"] == "MANAGER"
+    assert created_user.get("manager_id") in (None, 0)
 
     headers = _login(email, USER_PASSWORD)
     status, created = _request(
@@ -106,7 +130,8 @@ def test_kd_ms_d09_manager_without_manager_approves_own_request():
 )
 def test_kd_ms_d11_lava_provider_endpoints_need_only_login(path, payload):
     """MS-D11: any logged-in employee reaches LAVA endpoints that use stored provider keys."""
-    _, email, _ = _register_employee("kd_d11")
+    _, email, created_user = _admin_create_user("kd_d11", "EMPLOYEE")
+    assert created_user["role"] == "EMPLOYEE"
     headers = _login(email, USER_PASSWORD)
     # No key, no connection, no binding: the handler answers 400 itself, so no outbound call is made.
     status, body = _request("POST", path, payload, headers=headers)
