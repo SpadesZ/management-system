@@ -1,0 +1,7 @@
+# File Path: backend/requirements-dev.txt
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.1
+# Test-only dependencies. Locked into requirements-dev.lock together with requirements.txt.
+
+-r requirements.txt
+pytest==8.4.2

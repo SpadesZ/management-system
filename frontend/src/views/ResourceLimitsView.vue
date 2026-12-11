@@ -262,7 +262,7 @@ const saveEdit = async (): Promise<void> => {
     showEditDialog.value = false;
     await load();
   } catch (error: any) {
-    if (error instanceof Error && !error?.response) {
+    if (error instanceof Error && !(error as { response?: unknown }).response) {
       ElMessage.error(error.message);
     } else {
       ElMessage.error(error?.response?.data?.detail || "更新資源限制失敗");
