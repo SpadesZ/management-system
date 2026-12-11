@@ -1,12 +1,13 @@
 # File Path: backend/tests/known_defects/test_kd_unit.py
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Version: v0.3
 # Known-defect reproductions that need no running services.
 # Each test passes while the defect exists. See tests/known_defects/README.md.
 
 import asyncio
 import sys
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -271,8 +272,10 @@ def test_kd_ms_d31_account_login_secrets_can_be_stored_and_the_account_granted_t
     )
     assert "'PASSWORD'" in type_check and "'COOKIE'" in type_check
 
-    db = MagicMock()
-    db.scalar.return_value = None  # no active grant for this (account, user) pair yet
+    # A stateful fake session: scalar() answers the grant query from the grants added so far, by evaluating
+    # its WHERE clause. A "single custodian" or "one grant per account" fix changes what the query asks
+    # (or adds a check) and makes this test fail, as it should (repair cycle 2, audit D L-3).
+    db = _GrantStore()
     grants = [
         router_module._create_access_grant(db, account_id=1, user_id=user_id, granted_by_user_id=99, grant_reason=None)
         for user_id in (10, 11, 12)
@@ -281,6 +284,58 @@ def test_kd_ms_d31_account_login_secrets_can_be_stored_and_the_account_granted_t
     # Correct behaviour (pending Owner decision): no shared login secrets, or a single custodian per account.
     assert [grant.user_id for grant in grants] == [10, 11, 12]
     assert all(isinstance(grant, AIAccountAccessGrant) and grant.ai_account_id == 1 for grant in grants)
+    active = [row for row in db.rows if isinstance(row, AIAccountAccessGrant) and row.status == "ACTIVE"]
+    assert sorted(row.user_id for row in active) == [10, 11, 12]  # three ACTIVE grants on one account at once
+    assert db.grant_queries == 3  # the store really answered each "already granted?" query
+
+    # The only thing the store refuses is the same user twice, which shows it answers queries from its rows.
+    with pytest.raises(Exception) as excinfo:
+        router_module._create_access_grant(db, account_id=1, user_id=11, granted_by_user_id=99, grant_reason=None)
+    assert getattr(excinfo.value, "status_code", None) == 409
+
+
+class _GrantStore:
+    """Minimal session for _create_access_grant: keeps added rows and answers equality-only SELECTs on them."""
+
+    def __init__(self) -> None:
+        self.rows: list = []
+        self.grant_queries = 0
+
+    def add(self, row) -> None:
+        self.rows.append(row)
+
+    def flush(self) -> None:
+        for index, row in enumerate(self.rows, start=1):
+            if getattr(row, "id", None) is None:
+                row.id = index
+
+    def scalar(self, statement):
+        from sqlalchemy.sql import operators
+        from sqlalchemy.sql.elements import BinaryExpression, BindParameter, BooleanClauseList
+
+        entity = statement.column_descriptions[0]["entity"]
+        assert entity is not None, f"unexpected query shape: {statement}"
+        criteria = []
+
+        def collect(clause) -> None:
+            if isinstance(clause, BooleanClauseList) and clause.operator is operators.and_:
+                for item in clause.clauses:
+                    collect(item)
+            elif isinstance(clause, BinaryExpression) and clause.operator is operators.eq and isinstance(
+                clause.right, BindParameter
+            ):
+                criteria.append((clause.left.key, clause.right.effective_value))
+            else:
+                raise AssertionError(f"unexpected query shape, update the MS-D31 test: {statement}")
+
+        for clause in statement._where_criteria:
+            collect(clause)
+        if entity.__name__ == "AIAccountAccessGrant":
+            self.grant_queries += 1
+        for row in self.rows:
+            if isinstance(row, entity) and all(getattr(row, key) == value for key, value in criteria):
+                return row
+        return None
 
 
 def test_kd_ms_d32_cost_aggregates_ignore_currency(monkeypatch):
@@ -308,3 +363,45 @@ def test_kd_ms_d32_cost_aggregates_ignore_currency(monkeypatch):
     assert summary["total_cost_usd"] == Decimal("7")
     assert "cost_ledger" in Base.metadata.tables
     assert not [name for name in Base.metadata.tables if "fx" in name or "exchange" in name or "rate" in name]
+
+
+def test_kd_ms_d36_production_settings_accept_a_redis_url_without_password(monkeypatch, tmp_path):
+    """MS-D36: production validation never looks at REDIS_URL; compose runs Redis without a password."""
+    import secrets as _secrets
+
+    from cryptography.fernet import Fernet
+
+    from app.core.config import Settings, find_insecure_settings
+
+    monkeypatch.chdir(tmp_path)
+    for name in ("POSTGRES_PASSWORD", "REDIS_URL", "DATABASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(
+        app_env="production",
+        debug=False,
+        jwt_secret_key=_secrets.token_urlsafe(48),
+        master_encryption_key=Fernet.generate_key().decode("ascii"),
+        default_admin_password="Tr4il-Mix-Orbit-91",
+        database_url="postgresql+psycopg2://llm_finops:Tr4il-Mix-Orbit-91@db:5432/llm_finops",
+        cors_allowed_origins="https://finops.example.com",
+        redis_url="redis://redis:6379/0",
+    )
+    # Correct behaviour: production refuses a REDIS_URL without credentials (or without TLS off-host).
+    assert find_insecure_settings(settings) == []
+    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(encoding="utf-8")
+    redis_service = compose.split("\n  redis:\n", 1)[1].split("\n  backend:\n", 1)[0]
+    assert "requirepass" not in redis_service
+
+
+def test_kd_ms_d37_missing_app_env_means_development_and_skips_every_check(monkeypatch, tmp_path):
+    """MS-D37: without APP_ENV the settings are development (fail open): example secrets only log warnings."""
+    from app.core.config import Settings, validate_runtime_settings
+
+    monkeypatch.chdir(tmp_path)  # no .env
+    for name in ("APP_ENV", "DEBUG", "JWT_SECRET_KEY", "MASTER_ENCRYPTION_KEY", "DEFAULT_ADMIN_PASSWORD"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings()
+    # Correct behaviour: APP_ENV is required (or unset means production) outside the container image.
+    assert validate_runtime_settings(settings) is settings
+    assert settings.app_env == "development"
+    assert settings.is_production_like is False
