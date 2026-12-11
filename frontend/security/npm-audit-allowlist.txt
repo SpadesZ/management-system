@@ -1,0 +1,10 @@
+# File Path: frontend/security/npm-audit-allowlist.txt
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.1
+#
+# npm advisories (GHSA IDs) already registered in docs/Known_Defects.md. The CI security job runs
+# `npm audit --omit=dev --json` (production dependencies) through scripts/ci/npm_audit_gate.mjs:
+# a high or critical advisory that is not listed here fails CI. Moderate and low ones are reported only.
+# One ID per line; text after "#" is a comment.
+
+GHSA-fgmj-fm8m-jvvx   # MS-D28: echarts 5.x XSS (npm severity moderate today; listed so a re-rating does not hide it)

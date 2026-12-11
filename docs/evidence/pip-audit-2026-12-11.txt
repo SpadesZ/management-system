@@ -1,0 +1,74 @@
+# File Path: docs/evidence/pip-audit-2026-12-11.txt
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.1
+#
+# pip-audit 2.9.0 results referenced by docs/Known_Defects.md (MS-D27, MS-D33).
+# Run from backend/ on commit base 70a0c95 lockfiles (unchanged by repair cycle 1).
+
+## pip-audit --no-deps --disable-pip -r requirements.lock --format columns
+Found 18 known vulnerabilities in 5 packages
+Name             Version ID              Fix Versions
+---------------- ------- --------------- ------------
+ecdsa            0.19.2  PYSEC-2026-1325
+orjson           3.11.1  PYSEC-2026-107  3.11.5
+orjson           3.11.1  PYSEC-2026-4405
+orjson           3.11.1  PYSEC-2026-4403
+orjson           3.11.1  PYSEC-2026-4406
+python-jose      3.5.0   PYSEC-2026-4298
+python-multipart 0.0.20  PYSEC-2026-1852 0.0.22
+python-multipart 0.0.20  PYSEC-2026-3038 0.0.26
+python-multipart 0.0.20  PYSEC-2026-3037 0.0.30
+python-multipart 0.0.20  PYSEC-2026-3036 0.0.30
+python-multipart 0.0.20  PYSEC-2026-3040 0.0.31
+python-multipart 0.0.20  PYSEC-2026-3039 0.0.27
+starlette        0.47.3  PYSEC-2026-161  1.0.1
+starlette        0.47.3  PYSEC-2026-249  1.3.1
+starlette        0.47.3  PYSEC-2026-248  1.3.0
+starlette        0.47.3  PYSEC-2026-1942 0.49.1
+starlette        0.47.3  PYSEC-2026-2281 1.1.0
+starlette        0.47.3  PYSEC-2026-2280 1.1.0
+
+## pip-audit --no-deps --disable-pip -r requirements-dev.lock --format columns
+Found 19 known vulnerabilities in 6 packages
+Name             Version ID              Fix Versions
+---------------- ------- --------------- ------------
+ecdsa            0.19.2  PYSEC-2026-1325
+orjson           3.11.1  PYSEC-2026-107  3.11.5
+orjson           3.11.1  PYSEC-2026-4405
+orjson           3.11.1  PYSEC-2026-4403
+orjson           3.11.1  PYSEC-2026-4406
+pytest           8.4.2   PYSEC-2026-1845 9.0.3
+python-jose      3.5.0   PYSEC-2026-4298
+python-multipart 0.0.20  PYSEC-2026-1852 0.0.22
+python-multipart 0.0.20  PYSEC-2026-3038 0.0.26
+python-multipart 0.0.20  PYSEC-2026-3037 0.0.30
+python-multipart 0.0.20  PYSEC-2026-3036 0.0.30
+python-multipart 0.0.20  PYSEC-2026-3040 0.0.31
+python-multipart 0.0.20  PYSEC-2026-3039 0.0.27
+starlette        0.47.3  PYSEC-2026-161  1.0.1
+starlette        0.47.3  PYSEC-2026-249  1.3.1
+starlette        0.47.3  PYSEC-2026-248  1.3.0
+starlette        0.47.3  PYSEC-2026-1942 0.49.1
+starlette        0.47.3  PYSEC-2026-2281 1.1.0
+starlette        0.47.3  PYSEC-2026-2280 1.1.0
+
+## Aliases and fixed versions (pip-audit --format json, requirements-dev.lock, a superset of requirements.lock)
+ecdsa             0.19.2   PYSEC-2026-1325  CVE-2024-23342, GHSA-wj6h-64fc-37mp                  fix: none
+orjson            3.11.1   PYSEC-2026-107   CVE-2025-67221, GHSA-hx9q-6w63-j58v                  fix: 3.11.5
+orjson            3.11.1   PYSEC-2026-4405  CVE-2026-111189, GHSA-xx49-6mph-j9xm                 fix: none
+orjson            3.11.1   PYSEC-2026-4403  CVE-2026-111182, GHSA-8w9h-qcf8-jg86                 fix: none
+orjson            3.11.1   PYSEC-2026-4406  CVE-2026-120506, GHSA-x24x-6cph-g679                 fix: none
+pytest            8.4.2    PYSEC-2026-1845  CVE-2025-71176, GHSA-6w46-j5rx-g56g                  fix: 9.0.3
+python-jose       3.5.0    PYSEC-2026-4298  CVE-2026-85394, GHSA-3qf3-8w2g-rqmx                  fix: none
+python-multipart  0.0.20   PYSEC-2026-1852  CVE-2026-24486, GHSA-wp53-j4wj-2cfg                  fix: 0.0.22
+python-multipart  0.0.20   PYSEC-2026-3038  CVE-2026-40347, GHSA-mj87-hwqh-73pj                  fix: 0.0.26
+python-multipart  0.0.20   PYSEC-2026-3037  CVE-2026-53538, GHSA-6jv3-5f52-599m                  fix: 0.0.30
+python-multipart  0.0.20   PYSEC-2026-3036  CVE-2026-53539, GHSA-5rvq-cxj2-64vf                  fix: 0.0.30
+python-multipart  0.0.20   PYSEC-2026-3040  CVE-2026-53540, GHSA-v9pg-7xvm-68hf                  fix: 0.0.31
+python-multipart  0.0.20   PYSEC-2026-3039  CVE-2026-42561, GHSA-pp6c-gr5w-3c5g                  fix: 0.0.27
+starlette         0.47.3   PYSEC-2026-161   CVE-2026-48710, GHSA-86qp-5c8j-p5mr, X41-2026-002    fix: 1.0.1
+starlette         0.47.3   PYSEC-2026-249   CVE-2026-54283, GHSA-82w8-qh3p-5jfq                  fix: 1.3.1
+starlette         0.47.3   PYSEC-2026-248   CVE-2026-54282, GHSA-jp82-jpqv-5vv3                  fix: 1.3.0
+starlette         0.47.3   PYSEC-2026-1942  CVE-2025-62727, GHSA-7f5h-v6xp-fcq8                  fix: 0.49.1
+starlette         0.47.3   PYSEC-2026-2281  CVE-2026-48818, GHSA-wqp7-x3pw-xc5r                  fix: 1.1.0
+starlette         0.47.3   PYSEC-2026-2280  CVE-2026-48817, GHSA-x746-7m8f-x49c                  fix: 1.1.0

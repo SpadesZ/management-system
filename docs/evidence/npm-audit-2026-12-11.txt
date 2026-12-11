@@ -1,0 +1,72 @@
+# File Path: docs/evidence/npm-audit-2026-12-11.txt
+# Timestamp: 2026-12-11T00:00:00+08:00
+# Version: v0.1
+#
+# npm 10.9.9 / node v22.23.5 audit results referenced by docs/Known_Defects.md (MS-D28, MS-D29).
+
+## npm audit --omit=dev (production dependencies; gated in CI)
+# npm audit report
+
+echarts  <6.1.0
+Severity: moderate
+Apache ECharts has a cross-site scripting (XSS) vulnerability - https://github.com/advisories/GHSA-fgmj-fm8m-jvvx
+fix available via `npm audit fix --force`
+Will install echarts@6.1.0, which is a breaking change
+node_modules/echarts
+
+1 moderate severity vulnerability
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+## npm audit (all dependencies, including development tools)
+# npm audit report
+
+echarts  <6.1.0
+Severity: moderate
+Apache ECharts has a cross-site scripting (XSS) vulnerability - https://github.com/advisories/GHSA-fgmj-fm8m-jvvx
+fix available via `npm audit fix --force`
+Will install echarts@6.1.0, which is a breaking change
+node_modules/echarts
+
+glob  <=14.0.5
+Severity: moderate
+Glob: AbortSignal cancellation bypass allows post-timeout filesystem traversal - https://github.com/advisories/GHSA-3g3m-2fjr-6pw4
+Glob: Absolute `ignore` pattern silently bypassed when `root`/`cwd` path contains braces - https://github.com/advisories/GHSA-c6wh-w8c3-cv3g
+Depends on vulnerable versions of minimatch
+fix available via `npm audit fix`
+node_modules/glob
+  js-beautify  >=1.14.9
+  Depends on vulnerable versions of editorconfig
+  Depends on vulnerable versions of glob
+  node_modules/js-beautify
+
+minimatch  7.0.0 - 11.0.7
+Severity: moderate
+minimatch has potential denial of service via globparts amplification - https://github.com/advisories/GHSA-g3hv-75wg-m249
+minimatch: minimatch.escape() output matches more or less than the literal input - https://github.com/advisories/GHSA-c859-jr93-m5j4
+fix available via `npm audit fix`
+node_modules/minimatch
+  editorconfig  1.0.3 - 3.0.2
+  Depends on vulnerable versions of minimatch
+  node_modules/editorconfig
+
+5 moderate severity vulnerabilities
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force
+
+## npm audit fix --dry-run (non-breaking fixes): changes nothing for these advisories
+## js-beautify 1.15.4 (via @vue/test-utils 2.4.x) pins glob ^10 and editorconfig 1.0.7 pins minimatch 9;
+## @vue/test-utils 2.6.0 moves to js-beautify 2 / glob 13 / minimatch 10.2, which npm still reports (6 moderate).
+llm-finops-frontend@0.1.0 /home/claude/management-system/frontend
+`-- @vue/test-utils@2.4.11
+  `-- js-beautify@1.15.4
+    +-- editorconfig@1.0.7
+    | `-- minimatch@9.0.9
+    `-- glob@10.5.0
+      `-- minimatch@9.0.9 deduped
+
