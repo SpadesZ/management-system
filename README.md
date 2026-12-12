@@ -36,6 +36,7 @@ Use Docker Compose and Python 3.11+ on a machine with ports 5432, 6380, 18001, a
 ```powershell
 git clone https://github.com/SpadesZ/management-system.git
 cd management-system
+git checkout m0-engineering-foundation
 Copy-Item .env.example .env
 python -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
 python -c "import secrets; print(secrets.token_urlsafe(48))"
@@ -46,12 +47,13 @@ On macOS or Linux the same steps are:
 ```bash
 git clone https://github.com/SpadesZ/management-system.git
 cd management-system
+git checkout m0-engineering-foundation
 cp .env.example .env
 python3 -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
 python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-The M0 work is on the `m0-engineering-foundation` branch until the Owner accepts it; run `git checkout m0-engineering-foundation` after cloning to try it.
+The M0 work is on the `m0-engineering-foundation` branch until the Owner accepts it, so both blocks check out that branch before copying `.env.example` (the copy on `main` is older).
 
 Put the first generated value in `MASTER_ENCRYPTION_KEY` and the second in `JWT_SECRET_KEY` in `.env`. Keep `GATEWAY_MOCK_PROVIDER=true` for the local demo.
 
@@ -126,11 +128,12 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 ### 正式環境設定檢查
 `APP_ENV` 不是 `development`、`dev`、`local`、`test` 時，後端啟動會檢查設定，有任何一項不安全就拒絕啟動，並列出要修的設定名稱（不印出設定值）。範例值的比對不分大小寫、忽略前後空白：
 - `DEBUG` 必須是 `false`
-- `JWT_SECRET_KEY` 不能是範例值；至少 32 字元、至少 8 種不同字元，不能有超過一半是同一個字元，也不能是一小段重複組成（例如 `abcdefgh` 重複 4 次）。建議 `python -c "import secrets; print(secrets.token_urlsafe(48))"`
-- `MASTER_ENCRYPTION_KEY` 不能是範例值；必須能直接建立 `cryptography` 的 `Fernet(key)`（32-byte URL-safe base64），且不能是全零或幾乎全同的位元組
-- `DEFAULT_ADMIN_PASSWORD` 不能是範例值，也不能包含範例值（例如 `ChangeThisPassword!1`）；至少 12 字元，小寫、大寫、數字、符號 4 類中至少 3 類，不能有超過一半是同一個字元，也不能只是常見字加數字或符號（見下）
-- 資料庫密碼：`DATABASE_URL` 內的密碼，以及有設定時的 `POSTGRES_PASSWORD`，都必須至少 12 字元，不能包含範例值 `llm_finops`，也不能只是常見字加數字或符號
-- 常見字清單（`backend/app/core/config.py` 的 `COMMON_PASSWORD_BASE_WORDS`）：`password`、`admin`、`changeme`、`welcome`、`qwerty`、`letmein`、`llm_finops`、`postgres`、`root`、`secret`。比對方式：密碼轉小寫、去掉所有數字與符號後，**整個**等於清單中的字就拒絕（`Password2024!`、`Welcome#2026` 拒絕；`MyPassword-is-long!7` 接受）。清單刻意很短，只擋最常見的選擇，不是字典檢查
+- `JWT_SECRET_KEY` 不能是範例值，也不能包含範例值或它的變體（仿字、全形字、改一兩個字）；至少 32 字元、至少 8 種不同字元，不能有超過一半是同一個字元，不能是一小段重複組成（例如 `abcdefgh` 重複 4 次），不能大半是依序字元（`abcdef`、`123456`）、常見字（`secret` 重複）或鍵盤上相鄰的鍵（`qwerty`、`1qaz2wsx`）。建議 `python -c "import secrets; print(secrets.token_urlsafe(48))"`
+- `MASTER_ENCRYPTION_KEY` 不能是範例值；必須能直接建立 `cryptography` 的 `Fernet(key)`（32-byte URL-safe base64），不能是全零或幾乎全同的位元組，解碼後的 32 個位元組也不能全是可列印的文字（例如把 `0123456789abcdef` 重複兩次再 base64）
+- `DEFAULT_ADMIN_PASSWORD` 不能是範例值，也不能包含範例值或它的變體（例如 `ChangeThisPassword!1`、`ChangeThisPassw0rd!`、`Ch@ngeTh1sP@ssw0rd!`、全形字版本、改一兩個字）；至少 12 字元，小寫、大寫、數字、符號 4 類中至少 3 類，不能有超過一半是同一個字元，不能只是常見字加數字或符號（見下），字母不能只是鍵盤列或字母順序（`Qwer-9!2-7#5`），也不能大半是鍵盤上相鄰的鍵或依序字元（`1qaz@WSX3edc`、`Aa123456!@#$`）
+- 資料庫密碼：`DATABASE_URL` 內的密碼，以及有設定時的 `POSTGRES_PASSWORD`，都必須至少 12 字元，不能包含範例值 `llm_finops` 或它的變體，不能只是常見字加數字或符號，也不能是鍵盤順序。檢查前會先做 PostgreSQL 登入時做的 SASLprep 正規化（去掉軟連字號等看不見的字元、全形轉半形），因為伺服器比對的是正規化後的密碼
+- `DATABASE_URL` 只接受 `postgresql+psycopg2://`（或 `postgresql://`）且要包含密碼、埠必須是 1～65535 的數字；查詢參數不能帶連線憑證（`password`、`passfile`、`service`、`servicefile`，鍵名前後加空白或控制字元也算），查詢參數名稱只能是小寫英文字母與底線。檢查時用 psycopg2 與 libpq 實際組出並解析的連線字串，確認 libpq 會送出的密碼就是被檢查的那個
+- 常見字清單（`backend/app/core/config.py` 的 `COMMON_PASSWORD_BASE_WORDS`）：`password`、`admin`、`changeme`、`welcome`、`qwerty`、`letmein`、`llm_finops`、`postgres`、`root`、`secret`，修正循環 4 加上外洩密碼清單最常見的 `supersecret`、`iloveyou`、`monkey`、`dragon`、`sunshine`、`princess`、`football`、`baseball`、`master`、`shadow`、`superman`、`trustno`。比對方式：密碼轉小寫、去掉所有數字與符號後（仿字與全形字先換回字母），**整個**等於清單中的字就拒絕（`Password2024!`、`Welcome#2026`、`P@ssw0rd2024!` 拒絕；`MyPassword-is-long!7` 接受）。清單刻意很短，只擋最常見的選擇，不是字典檢查：常見字後面多一個字母的值（例如 `Welcome@2026x`）目前仍接受，完整的外洩密碼清單比對登記為 MS-D47，在 M1 處理
 - `CORS_ALLOWED_ORIGINS` 每個來源都必須是 `https://host[:port]`，主機名稱的每一段都要是合法標籤（英數字與連字號、1～63 字元、不以連字號開頭或結尾，所以 `https://.`、`https://..`、`https://a..b` 都拒絕）；不接受 `*`、`null`、萬用字元、路徑或 `http://`（留空 = 不開放跨來源）
 - 不認得的 `APP_ENV` 也會被拒絕
 
