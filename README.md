@@ -31,7 +31,7 @@ but this screenshot does not demonstrate provider billing or cost savings.
 
 ## Run locally
 
-Use Docker Compose and Python 3.11+ on a machine with ports 5432, 6380, 18001, and 5173 available. The Compose file uses fixed container names, so run one copy at a time. PostgreSQL (5432) and Redis (6380) are published on 127.0.0.1 only, so they are reachable from this machine but not from the network.
+Use Docker Compose and Python 3.11+ on a machine with ports 5432, 6380, 18001, and 5173 available. The Compose file uses fixed container names, so run one copy at a time. All four ports are published on 127.0.0.1 only, so they are reachable from this machine but not from the network. To open the backend and frontend to your LAN on purpose, set `COMPOSE_BIND_ADDRESS` in `.env` (see `.env.example`), change the seed admin password first, and add the LAN origin to `CORS_ALLOWED_ORIGINS`. PostgreSQL and Redis always stay on 127.0.0.1.
 
 ```powershell
 git clone https://github.com/SpadesZ/management-system.git
@@ -41,12 +41,26 @@ python -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_b
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
+On macOS or Linux the same steps are:
+
+```bash
+git clone https://github.com/SpadesZ/management-system.git
+cd management-system
+cp .env.example .env
+python3 -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+The M0 work is on the `m0-engineering-foundation` branch until the Owner accepts it; run `git checkout m0-engineering-foundation` after cloning to try it.
+
 Put the first generated value in `MASTER_ENCRYPTION_KEY` and the second in `JWT_SECRET_KEY` in `.env`. Keep `GATEWAY_MOCK_PROVIDER=true` for the local demo.
 
 ```powershell
 docker compose up -d --build
 python -m unittest discover -s backend/tests -p "test_smoke_live.py" -v
 ```
+
+On macOS or Linux use `python3` in the second command.
 
 Open [the app](http://localhost:5173) or [API docs](http://localhost:18001/docs). The seed login is `admin@example.com` / `ChangeThisPassword!`; change it before using the app with real data.
 
