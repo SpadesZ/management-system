@@ -165,9 +165,37 @@ def _letters_only(value: str) -> str:
 _COMMON_BASES = frozenset(_letters_only(word) for word in COMMON_PASSWORD_BASE_WORDS)
 
 
+# Common look-alike substitutions ("P@ssw0rd", "S3cr3t"). Applied only to the part between the first and the
+# last letter, so trailing digits and symbols ("2024!") stay ignored as before.
+_LOOKALIKES = str.maketrans({"@": "a", "4": "a", "0": "o", "1": "i", "!": "i", "3": "e", "$": "s", "5": "s", "7": "t"})
+# Runs of letters people type in order: the alphabet and keyboard rows ("Abcd1234!@#$", "Asdf-2026-xyz" is not).
+_LETTER_RUNS = ("abcdefghijklmnopqrstuvwxyz", "qwertyuiop", "asdfghjkl", "zxcvbnm")
+MIN_LETTER_RUN = 3
+
+
+def _letter_core(value: str) -> str:
+    """The value from its first to its last letter, with look-alike characters read as letters."""
+    letters_at = [index for index, ch in enumerate(value) if ch.isalpha()]
+    if not letters_at:
+        return ""
+    core = value[letters_at[0] : letters_at[-1] + 1].casefold().translate(_LOOKALIKES)
+    return "".join(ch for ch in core if ch.isalpha())
+
+
+def _is_letter_run(letters: str) -> bool:
+    if len(letters) < MIN_LETTER_RUN:
+        return False
+    return any(letters in run or letters in run[::-1] for run in _LETTER_RUNS)
+
+
 def is_common_base_word_password(password: str) -> bool:
-    """True when the password is only a very common word plus digits and symbols (e.g. "Password2024!")."""
-    return _letters_only(password) in _COMMON_BASES
+    """True when the password is only a very common word plus digits and symbols (e.g. "Password2024!"),
+    also when written with look-alike characters ("P@ssw0rd2024!"), or when its only letters are a run
+    typed in order on the keyboard or in the alphabet ("Abcd1234!@#$", "Asdf1234!@#$")."""
+    letters = _letters_only(password)
+    if letters in _COMMON_BASES or _letter_core(password) in _COMMON_BASES:
+        return True
+    return _is_letter_run(letters)
 
 
 def _contains_example(password: str, example: str) -> bool:
@@ -214,7 +242,10 @@ def _admin_password_problem(password: str) -> str | None:
     if _contains_example(password, DEFAULT_ADMIN_PASSWORD):
         return "DEFAULT_ADMIN_PASSWORD contains the example value; choose a new password."
     if is_common_base_word_password(password):
-        return "DEFAULT_ADMIN_PASSWORD is a very common word with only digits or symbols added; choose a new password."
+        return (
+            "DEFAULT_ADMIN_PASSWORD is a very common word, or letters typed in keyboard or alphabet order, with only "
+            "digits, symbols or look-alike characters added; choose a new password."
+        )
     if (
         len(password) < MIN_ADMIN_PASSWORD_LENGTH
         or _character_classes(password) < MIN_ADMIN_PASSWORD_CLASSES
@@ -228,9 +259,29 @@ def _admin_password_problem(password: str) -> str | None:
     return None
 
 
+# A JWT secret where more than half of the neighbouring character pairs are one step apart ("abcd...", "1234",
+# "zyx") is rejected: it is typed, not random. Random url-safe secrets have almost no such pairs.
+MAX_SEQUENTIAL_SHARE = 0.5
+
+
+def _sequential_share(value: str) -> float:
+    if len(value) < 2:
+        return 0.0
+    folded = value.casefold()
+    steps = sum(1 for left, right in zip(folded, folded[1:]) if abs(ord(right) - ord(left)) == 1)
+    return steps / (len(value) - 1)
+
+
 def _jwt_secret_problem(secret: str) -> str | None:
     if _same_text(secret, DEFAULT_JWT_SECRET_KEY):
         return "JWT_SECRET_KEY still has the example value; generate a random secret."
+    if _contains_example(secret, DEFAULT_JWT_SECRET_KEY):
+        return "JWT_SECRET_KEY contains the example value; generate a random secret."
+    if _sequential_share(secret) > MAX_SEQUENTIAL_SHARE:
+        return (
+            "JWT_SECRET_KEY is mostly characters in sequence (like abcdef or 123456); generate a random secret "
+            "(for example: python -c \"import secrets; print(secrets.token_urlsafe(48))\")."
+        )
     if (
         len(secret) < MIN_JWT_SECRET_LENGTH
         or len(set(secret)) < MIN_JWT_DISTINCT_CHARS
@@ -259,8 +310,30 @@ def _master_key_problem(raw_key: str) -> str | None:
     return None
 
 
+# libpq connection parameters that can supply or replace the password the driver actually uses. SQLAlchemy
+# passes DATABASE_URL query parameters straight to the driver, and they win over the password in the URL, so
+# "user:Strong@host/db?password=llm_finops" would pass the password check yet connect with the weak password.
+DATABASE_URL_CREDENTIAL_PARAMS = frozenset({"password", "passfile", "service", "servicefile"})
+
+
+def _database_url_credential_params(database_url: str) -> list[str]:
+    try:
+        query = make_url(database_url).query
+    except ArgumentError:
+        return []
+    return sorted({key.lower() for key in query} & DATABASE_URL_CREDENTIAL_PARAMS)
+
+
 def _database_password_problems(settings: Settings) -> list[str]:
     problems: list[str] = []
+    credential_params = _database_url_credential_params(settings.database_url)
+    if credential_params:
+        names = ", ".join(credential_params)
+        problems.append(
+            f"DATABASE_URL must not set connection credentials as query parameters ({names}); "
+            "put the password in the URL itself (user:password@host) so it can be checked."
+        )
+        return problems + _postgres_password_problems(settings)
     db_password = _database_password(settings.database_url)
     if db_password is None:
         problems.append("DATABASE_URL must be a valid URL that includes a password.")
@@ -269,11 +342,13 @@ def _database_password_problems(settings: Settings) -> list[str]:
             f"DATABASE_URL uses an empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) "
             "or well-known database password (a common word with digits or symbols, or the example value)."
         )
+    return problems + _postgres_password_problems(settings)
+
+
+def _postgres_password_problems(settings: Settings) -> list[str]:
     if settings.postgres_password is not None and is_weak_database_password(settings.postgres_password):
-        problems.append(
-            f"POSTGRES_PASSWORD is empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) or well-known."
-        )
-    return problems
+        return [f"POSTGRES_PASSWORD is empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) or well-known."]
+    return []
 
 
 def _valid_host(host: str) -> bool:
