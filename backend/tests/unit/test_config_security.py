@@ -169,6 +169,36 @@ def test_development_keeps_working_with_example_values(caplog):
     assert "example secrets" in caplog.text
 
 
+def _example_secret_warnings(caplog) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == config.logger.name and "is using example secrets" in record.getMessage()
+    ]
+
+
+def test_development_warns_once_about_example_secrets_and_not_about_real_ones(caplog):
+    """Audit round 5, J N4: the warning itself is checked, record by record, so removing it fails a test."""
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger=config.logger.name):
+        validate_runtime_settings(Settings(app_env="development", jwt_secret_key=DEFAULT_JWT_SECRET_KEY))
+    assert _example_secret_warnings(caplog) == ["APP_ENV=development is using example secrets. This is only acceptable for local development."]
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger=config.logger.name):
+        validate_runtime_settings(
+            Settings(app_env="development", jwt_secret_key=SECURE_JWT, master_encryption_key=SECURE_MASTER_KEY)
+        )
+    assert _example_secret_warnings(caplog) == []
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger=config.logger.name):
+        validate_runtime_settings(
+            Settings(app_env="development", jwt_secret_key=SECURE_JWT, master_encryption_key="not-a-fernet-key")
+        )
+    assert len(_example_secret_warnings(caplog)) == 1
+
+
 def test_production_never_derives_master_key_from_invalid_value():
     with pytest.raises(InsecureConfigurationError):
         SecurityManager._build_master_cipher("not-a-valid-key", allow_derived_key=False)
@@ -318,7 +348,11 @@ def test_generated_jwt_secrets_are_accepted():
 @pytest.mark.parametrize(
     ("key", "accepted"),
     [
-        (_fernet_key_from(bytes(range(8)) * 4), True),  # 8 distinct bytes
+        # The distinct-byte boundary (8 accepted, 7 refused) now uses bytes two apart: since repair cycle 5 bytes
+        # counting up one by one (bytes(range(8)) * 4, the earlier boundary value) are refused as sequential.
+        (_fernet_key_from(bytes(range(0, 16, 2)) * 4), True),  # 8 distinct bytes
+        (_fernet_key_from(bytes(range(0, 14, 2)) * 4 + bytes(range(0, 8, 2))), False),  # 7 distinct bytes
+        (_fernet_key_from(bytes(range(8)) * 4), False),  # 8 distinct bytes, counting up (audit round 5, I-5)
         (_fernet_key_from(bytes(range(7)) * 4 + bytes(range(4))), False),  # 7 distinct bytes
         (_fernet_key_from(bytes(32)), False),  # all zero
         (_fernet_key_from(b"\xff" * 32), False),  # all identical
@@ -365,7 +399,9 @@ def _db_url(password: str) -> str:
         ("PASSWORD123456", False),
         ("changeme2026", False),
         ("admin1234567", False),
-        ("changeme2026x", True),  # not a well-known password followed only by digits
+        # Since repair cycle 5 a common word with up to 3 letters added is refused (audit round 5, J N2):
+        ("changeme2026x", False),
+        ("Changeme2026xyzq", True),  # 4 letters added: no longer "a common word with a small change"
         ("postgres%31%32%33%34%35", False),  # percent-encoded in the URL: decodes to postgres12345
         # Repair cycle 2: common base words with digits and symbols, and the example value inside.
         ("Password2024!", False),
@@ -728,7 +764,8 @@ def test_admin_password_rule_that_refuses_each_value(password, issue):
         ("1qaz2wsx3edc4rfv5tgb6yhn7ujm8ik,9ol.", "keyboard_walk"),
         ("Zr4-Kx9-tmb", "length"),
         ("x", "length"),
-        ("#%^&*()_+=~", "length"),  # no letters at all
+        ("#[?%~}=(&]", "length"),  # no letters at all
+        ("#%^&*()_+=~", "keyboard_walk"),  # shifted 3 to = on the number row
         ("Kx9-Qm2_Lp7!Zr4", "length"),
         ("q9kwzzqkkkz!9##kq!!99#q#k9qk#w#9#9qq99w#", "distinct"),  # 40 characters, 7 distinct (finding G N5)
         ("abcdefg" * 5, "sequential"),
@@ -756,7 +793,11 @@ def test_jwt_secret_rule_that_refuses_each_value(secret, issue):
         (_fernet_key_from(bytes(range(7)) * 4 + bytes(range(4))), "distinct"),
         (_fernet_key_from(b"0123456789abcdef" * 2), "text"),  # base64 of typed text (finding G N4)
         (_fernet_key_from(bytes(range(32, 64))), "text"),
-        (_fernet_key_from(bytes(range(8)) * 4), None),
+        (_fernet_key_from(bytes(range(0, 16, 2)) * 4), None),
+        (_fernet_key_from(bytes(range(8)) * 4), "sequential"),
+        (_fernet_key_from(bytes(range(32))), "sequential"),  # audit round 5, I-5
+        (_fernet_key_from(b"0123456789abcdef" * 2), "text"),
+        (_fernet_key_from(b"0123456789abcdef0123456789abcde\x00"), "text"),  # a NUL byte added (I-5)
         (SECURE_MASTER_KEY, None),
     ],
 )
@@ -787,7 +828,8 @@ def test_generated_master_keys_are_never_text():
         ("1qaz@WSX3edc", "keyboard_walk"),
         ("Zaq1@wsx3edc", "keyboard_walk"),
         ("Xq7-pL2_mZ9w", None),
-        ("changeme2026x", None),
+        ("changeme2026x", "near_common_word"),
+        ("Changeme2026xyzq", None),
     ],
 )
 def test_database_password_rule_that_refuses_each_value(password, issue):
@@ -862,7 +904,11 @@ def test_database_url_query_names_that_are_not_libpq_keywords_are_rejected(query
 )
 def test_unusable_database_urls_are_reported_without_a_traceback(database_url):
     problems = _problems_for(database_url=database_url)
-    assert problems == [config._INVALID_DATABASE_URL]
+    if "@db:abc/" in database_url or "@db:99999999999/" in database_url:
+        # The message names the port (audit round 5, J N5).
+        assert problems == ["DATABASE_URL has a port that is not a number from 1 to 65535."]
+    else:
+        assert problems == [config._INVALID_DATABASE_URL]
 
 
 def _dsn_the_driver_sends(database_url: str, monkeypatch) -> dict[str, str]:
@@ -1027,3 +1073,103 @@ def test_effective_libpq_parameters_of_an_unusable_url_is_none():
     assert config.effective_libpq_parameters("not a url") is None
     assert config.effective_libpq_parameters("postgresql+psycopg2://u:p@db:abc/x") is None
     assert config.effective_libpq_parameters(SECURE_DB_URL)["password"] == "S3cure-db-pass"
+
+
+# Repair cycle 5 (audit round 5, reviewers I and J on 236e2bd).
+@pytest.mark.parametrize("password", ["1q2w3e4r!Q@W", "2w3e4r5t6y7u!X", "Aa123456789!", "1qaz2wsx!QAZ"])
+def test_keyboard_walks_across_the_number_row_are_refused(password):
+    """Audit I-1: the number row was one key off, so 1q2w3e4r was not seen as neighbouring keys."""
+    assert config.is_keyboard_walk_password(password)
+    assert config.admin_password_issue(password) is not None
+    assert config.database_password_issue(password) is not None
+
+
+def test_number_row_lines_up_with_the_letter_rows():
+    for upper, lower in [("1", "q"), ("2", "q"), ("2", "w"), ("3", "w"), ("0", "p"), ("-", "p")]:
+        assert config._keys_next_to_each_other(upper, lower), (upper, lower)
+    for upper, lower in [("1", "w"), ("3", "q"), ("`", "1")]:
+        assert not config._keys_next_to_each_other(upper, lower), (upper, lower)
+
+
+@pytest.mark.parametrize(
+    "password", ["Welcome@2026x", "Changeme2026!x", "Football!2026a", "P@ssw0rd123x", "Passwrd2026!!x"]
+)
+def test_common_word_with_a_few_letters_added_or_one_changed_is_refused(password):
+    """Audit J N2 (was the open part of MS-D47 until repair cycle 5)."""
+    assert config.admin_password_issue(password) == "near_common_word"
+    assert config.database_password_issue(password) == "near_common_word"
+
+
+@pytest.mark.parametrize(
+    ("password", "admin_issue", "database_issue"),
+    [
+        ("Password!Password!", "repeated_block", "repeated_block"),
+        ("Admin@Admin@123", "repeated_block", "repeated_block"),
+        ("Aa1!Aa1!Aa1!", "repeated_block", "repeated_block"),
+        ("Abcabcabc1!A", "repeated_block", "repeated_block"),
+        ("postgrespostgres", "classes", "repeated_block"),  # audit I-2
+        ("111111111111", "classes", "repeated"),  # audit I-2: the database password had no repetition rule
+        ("aaaaaaaaaaaa", "classes", "repeated"),
+        ("7#4!x9-7#4!x9-", "repeated_block", "repeated_block"),  # repeated, but too few letters to see it there
+    ],
+)
+def test_repeated_blocks_are_refused(password, admin_issue, database_issue):
+    """Audit J N2, I-2, I-4."""
+    assert config.admin_password_issue(password) == admin_issue
+    assert config.database_password_issue(password) == database_issue
+
+
+def test_only_the_first_72_bytes_of_the_admin_password_count():
+    """Audit I-3, J N3: bcrypt uses the first 72 bytes, so those bytes alone must be a strong password."""
+    tail = "Kx9!mQ2#vL7pZr4"
+    assert config.admin_password_issue("密" * 24 + tail) == "bcrypt_prefix"  # 72 bytes of one character
+    assert config.admin_password_issue("a" * 72 + tail) == "bcrypt_prefix"
+    assert config.bcrypt_effective_part("密" * 25) == "密" * 24  # a cut character is dropped
+    long_strong = secrets.token_urlsafe(60) + "A1!"
+    assert config.admin_password_issue(long_strong) is None
+    problems = _problems_for(default_admin_password="a" * 72 + tail)
+    assert problems == [config._ADMIN_PASSWORD_MESSAGES["bcrypt_prefix"]]
+
+
+def test_jwt_secret_with_the_example_words_spread_out_is_refused():
+    """Audit I-6."""
+    for secret in ("replace-with-a-very-strong-secret-2026!", "Replace_With_Really_Strong_Secret_Kx9Qm2Lp7Zr4Wn"):
+        assert config.jwt_secret_issue(secret) == "example", secret
+    assert config.admin_password_issue("Change-This-New-Passw0rd-2026") == "example"
+    assert config.jwt_secret_issue(secrets.token_urlsafe(48)) is None
+
+
+def test_example_words_must_all_appear_in_order():
+    assert config._has_example_words_in_order("replace with my strong secret", DEFAULT_JWT_SECRET_KEY)
+    assert not config._has_example_words_in_order("secret strong with replace", DEFAULT_JWT_SECRET_KEY)
+    assert not config._has_example_words_in_order("replace with strong", DEFAULT_JWT_SECRET_KEY)
+    assert not config._has_example_words_in_order("anything", "single")
+    # A one-word example is matched by containment only, never word by word.
+    assert not config._has_example_words_in_order("my single word", "single")
+
+
+def test_effective_libpq_parameters_of_an_out_of_range_port_is_none():
+    assert config.effective_libpq_parameters("postgresql+psycopg2://u:p@db:99999999999/x") is None
+    assert config.effective_libpq_parameters("postgresql+psycopg2://u:p@db:0/x") is None
+
+
+def test_empty_database_url_password_has_the_invalid_url_message():
+    """Audit I-7: an empty password is reported as a missing password, not as a query-parameter problem."""
+    assert _problems_for(database_url="postgresql+psycopg2://llm_finops:@db:5432/llm_finops") == [
+        config._INVALID_DATABASE_URL
+    ]
+
+
+def test_random_generated_secrets_are_not_refused_by_the_cycle_5_rules():
+    rng = random.Random(5)
+    alphabet = string.ascii_letters + string.digits + string.punctuation
+    refused = sum(
+        1
+        for _ in range(5000)
+        if config.admin_password_issue(value := "".join(rng.choice(alphabet) for _ in range(16)))
+        in ("near_common_word", "repeated_block", "bcrypt_prefix")
+        or config.database_password_issue(value) in ("near_common_word", "repeated", "repeated_block")
+    )
+    assert refused <= 2  # measured: about 1 in 10000 values (a near match of a long common word)
+    for _ in range(2000):
+        assert config.master_key_issue(Fernet.generate_key().decode("ascii")) is None
