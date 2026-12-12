@@ -1,6 +1,6 @@
 # 威脅模型與架構邊界（M0 精簡版）
 
-> 2026-12-11（修正循環 1 更新：MS-D30～D33、正式環境設定規則、CI 依賴掃描阻擋；修正循環 2 更新：MS-D35～D38、常見字密碼、JWT 重複片段、CORS 主機標籤、APP_ENV 未設、compose 埠綁定；修正循環 3、4 更新：MS-D39～D51、DATABASE_URL 查詢參數、SASLprep 正規化、鍵盤順序、init_db 百分號）。只描述現況與 M0 的處理，不是完整安全設計。缺陷 ID 對應 `docs/Known_Defects.md`。
+> 2026-12-11（修正循環 1 更新：MS-D30～D33、正式環境設定規則、CI 依賴掃描阻擋；修正循環 2 更新：MS-D35～D38、常見字密碼、JWT 重複片段、CORS 主機標籤、APP_ENV 未設、compose 埠綁定；修正循環 3、4、5 更新：MS-D39～D57、DATABASE_URL 查詢參數、SASLprep 正規化、鍵盤順序、init_db 百分號）。只描述現況與 M0 的處理，不是完整安全設計。缺陷 ID 對應 `docs/Known_Defects.md`。
 
 ## 1. 元件與邊界
 
@@ -18,7 +18,7 @@
 信任邊界：
 
 1. 瀏覽器 ↔ API：JWT 驗證、RBAC。CORS 只開放設定中列出的來源（MS-D12 已修）。
-2. API ↔ 資料庫：連線帳密來自設定；正式環境拒絕預設密碼（MS-D06 已修）。
+2. API ↔ 資料庫：連線帳密來自設定；正式環境拒絕預設密碼（MS-D06 已修；查詢參數與 SASLprep 繞過見 MS-D41、D44、D45）。資料庫裡已存在的種子管理員密碼在正式類啟動時一併處理（MS-D52）。
 3. API ↔ 供應商：供應商金鑰以信封加密存放（DEK + 主金鑰）；主金鑰格式錯誤時正式環境拒絕啟動（MS-D05 已修）。
 4. 使用者 ↔ 財務控制：預算檢查、預留、結算、帳本。這是產品核心，現有缺陷見 MS-D01～D04、D10、D17。
 5. 組織 ↔ 組織：目前沒有租戶概念（MS-D14），只能單一組織使用。
@@ -53,7 +53,8 @@
 - 正式環境（`APP_ENV` 不是 development／dev／local／test）啟動時檢查設定，任何一項不安全就拒絕啟動，錯誤訊息只列設定名稱，不印出值。未知的 `APP_ENV` 也拒絕（fail closed）。
   規則（修正循環 1、2）：範例值不分大小寫與前後空白；管理員密碼至少 12 字元、4 類字元中至少 3 類、不能大半是同一字元、不能包含範例值；資料庫密碼（`DATABASE_URL` 內與 `POSTGRES_PASSWORD`）至少 12 字元、不能包含 `llm_finops`；兩種密碼都不能只是常見字（短清單 `COMMON_PASSWORD_BASE_WORDS`）加數字或符號；JWT 密鑰至少 32 字元、至少 8 種字元、不能是一小段重複；
   修正循環 3：`DATABASE_URL` 不得用查詢參數帶連線憑證（`password`、`passfile`、`service`、`servicefile`），因為 driver 會用它覆蓋已檢查的密碼（MS-D41）；密碼檢查把仿字讀成字母、拒絕鍵盤或字母順序（MS-D42）；JWT 密鑰不能含範例值或大半依序打字（MS-D43）；主金鑰必須能建立 `Fernet(key)` 且不是全同位元組；CORS 每個來源都必須是 `https://host[:port]`，主機名稱每一段都是合法標籤。
-  修正循環 4（第 4 輪審核 G、H 的發現）：循環 3 的查詢參數檢查只比對原樣名稱，名稱前後加空白或控制字元仍能繞過（MS-D44）；現在查詢參數名稱必須是小寫 libpq 關鍵字格式，並用 driver 實際會送給 libpq 的參數（`psycopg2.extensions.parse_dsn`）再確認實際密碼就是被檢查的密碼。所有密碼與密鑰先做 PostgreSQL SCRAM 的 SASLprep 正規化（去掉軟連字號等不可見字元、全形轉半形）再比對（MS-D45）；管理員密碼拒絕範例值的變形（MS-D46）與鍵盤順序（含上下列相鄰，MS-D47）；JWT 密鑰與主金鑰也套用仿字、全形與常見字規則，主金鑰解碼後不得全是可列印文字（MS-D49）；URL 編碼的 `%` 不再讓 `init_db` 當掉或印出密碼（MS-D48）；port 錯誤改報設定錯誤（MS-D50）。仍未擋的：常見字多加一個字母等，需外洩密碼清單（MS-D47 未修部分，M1）。
+  修正循環 4（第 4 輪審核 G、H 的發現）：循環 3 的查詢參數檢查只比對原樣名稱，名稱前後加空白或控制字元仍能繞過（MS-D44）；現在查詢參數名稱必須是小寫 libpq 關鍵字格式，並用 driver 實際會送給 libpq 的參數（`psycopg2.extensions.parse_dsn`）再確認實際密碼就是被檢查的密碼。所有密碼與密鑰先做 PostgreSQL SCRAM 的 SASLprep 正規化（去掉軟連字號等不可見字元、全形轉半形）再比對（MS-D45）；管理員密碼拒絕範例值的變形（MS-D46）與鍵盤順序（含上下列相鄰，MS-D47）；JWT 密鑰與主金鑰也套用仿字、全形與常見字規則，主金鑰解碼後不得全是可列印文字（MS-D49）；URL 編碼的 `%` 不再讓 `init_db` 當掉或印出密碼（MS-D48）；port 錯誤改報設定錯誤（MS-D50）。仍未擋的：不在短清單上的常見字，需外洩密碼清單（MS-D47 未修部分，M1）。
+  修正循環 5（第 5 輪審核 I、J 的發現）：設定檢查只看設定值，資料庫裡已存在、仍是範例密碼的種子管理員可以登入（MS-D52）；現在正式類環境啟動時，種子管理員改成設定的密碼，其他仍是範例密碼的有效 ADMIN 帳號讓 API 與 worker 拒絕啟動。密碼規則補上：鍵盤數字列對齊（MS-D53）、清單上的常見字多幾個字母、一小段重複、資料庫密碼重複字元（MS-D47、MS-D54）、bcrypt 只用前 72 個位元組（MS-D55）、主金鑰與 JWT 的漏洞（MS-D56）。限制：資料庫走 trust 或 peer 認證（例如 unix socket）時不需要密碼，這是 PostgreSQL 伺服器的設定，應用程式檢查不到；正式部署必須用 scram-sha-256。
   API、worker、Alembic migration 都在載入其他模組前檢查，被拒時只印說明、結束碼 1；設定格式錯誤（pydantic 驗證失敗）也一樣，只列設定名稱。Alembic 只用通過檢查的設定物件的 `database_url`，不另外讀環境變數。
   `APP_ENV` 沒設時預設 development 並記 warning（MS-D37）；後端容器映像預設 `APP_ENV=production`。
 - Docker Compose 把 PostgreSQL、Redis、backend、frontend 都綁在 127.0.0.1（MS-D36、MS-D39）；backend 與 frontend 要開到區網必須刻意設定 `COMPOSE_BIND_ADDRESS`。
