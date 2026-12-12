@@ -44,16 +44,18 @@
 | 同網段的人 | 連到 compose 對外的資料庫、Redis 埠 | 用範例密碼連 DB、改寫或清空無密碼的 Redis | MS-D36（埠已改綁 127.0.0.1；Redis 密碼與正式檢查 `REDIS_URL` 未做） | M0（埠）／M1 |
 | 供應鏈 | 依賴套件被竄改或有漏洞 | 建置時拿到不同套件；已知漏洞 | MS-D07（已修）、D27、D28、D29、D33、D38 | M0／M1／M5 |
 | 記錄或匯入用量的人（ADMIN／FINANCE／MANAGER、匯入流程） | 建立沒有指定使用者的用量事件 | 供應商只給彙總用量時，系統把用量歸到記錄者名下：捏造個人歸屬，可能誤判員工用量或分攤成本 | MS-D30 | M1 |
+| 其他部門的 MANAGER／FINANCE | 讀審批列表 | 看到其他部門員工的審批申請與理由 | MS-D40 | M1 |
 | 取得 AI 帳號授權的員工、授權他人的管理者 | 在帳號上存登入密碼或 cookie，再授權給多人 | 多人共用同一組帳號憑證：違反供應商條款、無法個人歸屬、離職後憑證仍在流通 | MS-D31 | M1（需 Owner 決定） |
 | 取得資料庫存取的人 | 讀資料表 | 讀到 LAVA 明文金鑰（相容回退） | MS-D18 | M1 |
 
 ## 4. M0 已落實的控制
 
 - 正式環境（`APP_ENV` 不是 development／dev／local／test）啟動時檢查設定，任何一項不安全就拒絕啟動，錯誤訊息只列設定名稱，不印出值。未知的 `APP_ENV` 也拒絕（fail closed）。
-  規則（修正循環 1、2）：範例值不分大小寫與前後空白；管理員密碼至少 12 字元、4 類字元中至少 3 類、不能大半是同一字元、不能包含範例值；資料庫密碼（`DATABASE_URL` 內與 `POSTGRES_PASSWORD`）至少 12 字元、不能包含 `llm_finops`；兩種密碼都不能只是常見字（短清單 `COMMON_PASSWORD_BASE_WORDS`）加數字或符號；JWT 密鑰至少 32 字元、至少 8 種字元、不能是一小段重複；主金鑰必須能建立 `Fernet(key)` 且不是全同位元組；CORS 每個來源都必須是 `https://host[:port]`，主機名稱每一段都是合法標籤。
+  規則（修正循環 1、2）：範例值不分大小寫與前後空白；管理員密碼至少 12 字元、4 類字元中至少 3 類、不能大半是同一字元、不能包含範例值；資料庫密碼（`DATABASE_URL` 內與 `POSTGRES_PASSWORD`）至少 12 字元、不能包含 `llm_finops`；兩種密碼都不能只是常見字（短清單 `COMMON_PASSWORD_BASE_WORDS`）加數字或符號；JWT 密鑰至少 32 字元、至少 8 種字元、不能是一小段重複；
+  修正循環 3：`DATABASE_URL` 不得用查詢參數帶連線憑證（`password`、`passfile`、`service`、`servicefile`），因為 driver 會用它覆蓋已檢查的密碼（MS-D41）；密碼檢查把仿字讀成字母、拒絕鍵盤或字母順序（MS-D42）；JWT 密鑰不能含範例值或大半依序打字（MS-D43）；主金鑰必須能建立 `Fernet(key)` 且不是全同位元組；CORS 每個來源都必須是 `https://host[:port]`，主機名稱每一段都是合法標籤。
   API、worker、Alembic migration 都在載入其他模組前檢查，被拒時只印說明、結束碼 1；設定格式錯誤（pydantic 驗證失敗）也一樣，只列設定名稱。Alembic 只用通過檢查的設定物件的 `database_url`，不另外讀環境變數。
   `APP_ENV` 沒設時預設 development 並記 warning（MS-D37）；後端容器映像預設 `APP_ENV=production`。
-- Docker Compose 只把 PostgreSQL 與 Redis 綁在 127.0.0.1（MS-D36 的網路部分）。
+- Docker Compose 把 PostgreSQL、Redis、backend、frontend 都綁在 127.0.0.1（MS-D36、MS-D39）；backend 與 frontend 要開到區網必須刻意設定 `COMPOSE_BIND_ADDRESS`。
 - 主金鑰格式錯誤：正式環境拒絕；開發環境推導並記警告。
 - CORS 來源改由 `CORS_ALLOWED_ORIGINS` 設定；不再允許 credentials（前端只用 Bearer token）。
 - 後端依賴以雜湊鎖定（`requirements.lock`、`requirements-dev.lock`），安裝時 `--require-hashes`；前端以 `package-lock.json` 與 `npm ci` 安裝。
