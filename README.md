@@ -64,7 +64,7 @@ python -m unittest discover -s backend/tests -p "test_smoke_live.py" -v
 
 On macOS or Linux use `python3` in the second command.
 
-Open [the app](http://localhost:5173) or [API docs](http://localhost:18001/docs). The seed login is `admin@example.com` / `ChangeThisPassword!`; change it before using the app with real data.
+Open [the app](http://localhost:5173) or [API docs](http://localhost:18001/docs). The seed login is `admin@example.com` / `ChangeThisPassword!`; change it before using the app with real data. When the same database is later started with `APP_ENV=production`, this account is moved to the `DEFAULT_ADMIN_PASSWORD` from `.env`, and any other active admin account that still has the example password stops the start.
 
 The local preview covers login and a recorded approval decision. Current
 smoke-check scope and setup limits are listed in the validation notes below.
@@ -108,11 +108,16 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 - `backend/Dockerfile` 設定 `ENV APP_ENV=production`：沒給 `APP_ENV` 就啟動的容器會做正式環境檢查、拒絕範例值。compose 由 `.env` 傳入 `APP_ENV`（`.env.example` 是 `development`），會覆蓋這個預設。
 
 ### 快速啟動
-1. 複製環境變數
-   - `copy .env.example .env`
-2. 產生主金鑰（32-byte URL-safe base64）填入 `MASTER_ENCRYPTION_KEY`
-3. 啟動
-   - `docker compose up --build`
+1. 取得程式並切到 M0 分支（Owner 驗收前 M0 的工作在 `m0-engineering-foundation`，`main` 上的 `.env.example` 比較舊）
+   - `git clone https://github.com/SpadesZ/management-system.git`
+   - `cd management-system`
+   - `git checkout m0-engineering-foundation`
+2. 複製環境變數（Windows：`copy .env.example .env`；macOS／Linux：`cp .env.example .env`）
+3. 產生兩個值填進 `.env`
+   - 主金鑰（32-byte URL-safe base64）填入 `MASTER_ENCRYPTION_KEY`：`python -c "import secrets,base64; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"`
+   - JWT 密鑰填入 `JWT_SECRET_KEY`：`python -c "import secrets; print(secrets.token_urlsafe(48))"`
+4. 啟動
+   - `docker compose up -d --build`
 4. 開啟
    - Backend: `http://localhost:18001/docs`
    - Frontend: `http://localhost:5173`
@@ -128,16 +133,18 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 ### 正式環境設定檢查
 `APP_ENV` 不是 `development`、`dev`、`local`、`test` 時，後端啟動會檢查設定，有任何一項不安全就拒絕啟動，並列出要修的設定名稱（不印出設定值）。範例值的比對不分大小寫、忽略前後空白：
 - `DEBUG` 必須是 `false`
-- `JWT_SECRET_KEY` 不能是範例值，也不能包含範例值或它的變體（仿字、全形字、改一兩個字）；至少 32 字元、至少 8 種不同字元，不能有超過一半是同一個字元，不能是一小段重複組成（例如 `abcdefgh` 重複 4 次），不能大半是依序字元（`abcdef`、`123456`）、常見字（`secret` 重複）或鍵盤上相鄰的鍵（`qwerty`、`1qaz2wsx`）。建議 `python -c "import secrets; print(secrets.token_urlsafe(48))"`
-- `MASTER_ENCRYPTION_KEY` 不能是範例值；必須能直接建立 `cryptography` 的 `Fernet(key)`（32-byte URL-safe base64），不能是全零或幾乎全同的位元組，解碼後的 32 個位元組也不能全是可列印的文字（例如把 `0123456789abcdef` 重複兩次再 base64）
-- `DEFAULT_ADMIN_PASSWORD` 不能是範例值，也不能包含範例值或它的變體（例如 `ChangeThisPassword!1`、`ChangeThisPassw0rd!`、`Ch@ngeTh1sP@ssw0rd!`、全形字版本、改一兩個字）；至少 12 字元，小寫、大寫、數字、符號 4 類中至少 3 類，不能有超過一半是同一個字元，不能只是常見字加數字或符號（見下），字母不能只是鍵盤列或字母順序（`Qwer-9!2-7#5`），也不能大半是鍵盤上相鄰的鍵或依序字元（`1qaz@WSX3edc`、`Aa123456!@#$`）
-- 資料庫密碼：`DATABASE_URL` 內的密碼，以及有設定時的 `POSTGRES_PASSWORD`，都必須至少 12 字元，不能包含範例值 `llm_finops` 或它的變體，不能只是常見字加數字或符號，也不能是鍵盤順序。檢查前會先做 PostgreSQL 登入時做的 SASLprep 正規化（去掉軟連字號等看不見的字元、全形轉半形），因為伺服器比對的是正規化後的密碼
+- `JWT_SECRET_KEY` 不能是範例值，也不能包含範例值或它的變體（仿字、全形字、改一兩個字、範例的字依序出現但中間夾其他字，例如 `replace-with-a-very-strong-secret-2026!`）；至少 32 字元、至少 8 種不同字元，不能有超過一半是同一個字元，不能是一小段重複組成（例如 `abcdefgh` 重複 4 次），不能大半是依序字元（`abcdef`、`123456`）、常見字（`secret` 重複）或鍵盤上相鄰的鍵（`qwerty`、`1qaz2wsx`）。建議 `python -c "import secrets; print(secrets.token_urlsafe(48))"`
+- `MASTER_ENCRYPTION_KEY` 不能是範例值；必須能直接建立 `cryptography` 的 `Fernet(key)`（32-byte URL-safe base64），不能是全零或幾乎全同的位元組，解碼後的 32 個位元組不能有 28 個以上是可列印的文字（例如把 `0123456789abcdef` 重複兩次再 base64），也不能是依序遞增或遞減的位元組（`bytes(range(32))`）
+- `DEFAULT_ADMIN_PASSWORD` 不能是範例值，也不能包含範例值或它的變體（例如 `ChangeThisPassword!1`、`ChangeThisPassw0rd!`、`Ch@ngeTh1sP@ssw0rd!`、全形字版本、改一兩個字、中間夾其他字 `Change-This-New-Passw0rd`）；只有前 72 個位元組會用來登入（bcrypt），所以檢查的是前 72 個位元組；不能是一小段重複（`Password!Password!`、`Aa1!Aa1!Aa1!`、字母是重複的 `Admin@Admin@123`）；至少 12 字元，小寫、大寫、數字、符號 4 類中至少 3 類，不能有超過一半是同一個字元，不能只是常見字加數字或符號（見下），字母不能只是鍵盤列或字母順序（`Qwer-9!2-7#5`），也不能大半是鍵盤上相鄰的鍵或依序字元（`1qaz@WSX3edc`、`1q2w3e4r!Q@W`、`Aa123456!@#$`、`Aa123456789!`）
+- 資料庫密碼：`DATABASE_URL` 內的密碼，以及有設定時的 `POSTGRES_PASSWORD`，都必須至少 12 字元，不能包含範例值 `llm_finops` 或它的變體，不能只是常見字加數字或符號（或再多加最多 3 個字母），不能是鍵盤順序，不能大半是同一個字元或一小段重複（`111111111111`、`postgrespostgres`）。檢查前會先做 PostgreSQL 登入時做的 SASLprep 正規化（去掉軟連字號等看不見的字元、全形轉半形），因為伺服器比對的是正規化後的密碼
 - `DATABASE_URL` 只接受 `postgresql+psycopg2://`（或 `postgresql://`）且要包含密碼、埠必須是 1～65535 的數字；查詢參數不能帶連線憑證（`password`、`passfile`、`service`、`servicefile`，鍵名前後加空白或控制字元也算），查詢參數名稱只能是小寫英文字母與底線。檢查時用 psycopg2 與 libpq 實際組出並解析的連線字串，確認 libpq 會送出的密碼就是被檢查的那個
-- 常見字清單（`backend/app/core/config.py` 的 `COMMON_PASSWORD_BASE_WORDS`）：`password`、`admin`、`changeme`、`welcome`、`qwerty`、`letmein`、`llm_finops`、`postgres`、`root`、`secret`，修正循環 4 加上外洩密碼清單最常見的 `supersecret`、`iloveyou`、`monkey`、`dragon`、`sunshine`、`princess`、`football`、`baseball`、`master`、`shadow`、`superman`、`trustno`。比對方式：密碼轉小寫、去掉所有數字與符號後（仿字與全形字先換回字母），**整個**等於清單中的字就拒絕（`Password2024!`、`Welcome#2026`、`P@ssw0rd2024!` 拒絕；`MyPassword-is-long!7` 接受）。清單刻意很短，只擋最常見的選擇，不是字典檢查：常見字後面多一個字母的值（例如 `Welcome@2026x`）目前仍接受，完整的外洩密碼清單比對登記為 MS-D47，在 M1 處理
+- 常見字清單（`backend/app/core/config.py` 的 `COMMON_PASSWORD_BASE_WORDS`）：`password`、`admin`、`changeme`、`welcome`、`qwerty`、`letmein`、`llm_finops`、`postgres`、`root`、`secret`，修正循環 4 加上外洩密碼清單最常見的 `supersecret`、`iloveyou`、`monkey`、`dragon`、`sunshine`、`princess`、`football`、`baseball`、`master`、`shadow`、`superman`、`trustno`。比對方式：密碼轉小寫、去掉所有數字與符號後（仿字與全形字先換回字母），**整個**等於清單中的字就拒絕（`Password2024!`、`Welcome#2026`、`P@ssw0rd2024!` 拒絕）；修正循環 5 起，清單中 5 個字母以上的字再多最多 3 個字母、或改一個字母也拒絕（`Welcome@2026x`、`P@ssw0rd123x`），多 4 個字母以上就不算（`MyPassword-is-long!7` 接受）。清單刻意很短，只擋最常見的選擇，不是字典檢查：不在清單上的常見字（例如 `Batman-2026!`、`Summer2026!!`）目前仍接受，完整的外洩密碼清單比對登記為 MS-D47，在 M1 處理
 - `CORS_ALLOWED_ORIGINS` 每個來源都必須是 `https://host[:port]`，主機名稱的每一段都要是合法標籤（英數字與連字號、1～63 字元、不以連字號開頭或結尾，所以 `https://.`、`https://..`、`https://a..b` 都拒絕）；不接受 `*`、`null`、萬用字元、路徑或 `http://`（留空 = 不開放跨來源）
 - 不認得的 `APP_ENV` 也會被拒絕
 
 API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic upgrade` 都會做這個檢查；被拒絕時只印出說明（沒有 Python traceback），結束碼 1。設定值格式錯誤（例如 `DEBUG=' true'`）也一樣：只列出設定名稱與錯誤類型、不印出值、結束碼 1。Alembic 連線用的就是通過檢查的那個設定物件的 `database_url`（`DATABASE_URL` 不分大小寫、也可來自 `.env`），不會另外讀環境變數。開發環境用 `.env.example` 的範例值仍可啟動，只會記警告。
+
+資料庫裡已有的管理員帳號：如果資料庫先用開發模式跑過，種子管理員 `DEFAULT_ADMIN_EMAIL` 會是範例密碼 `ChangeThisPassword!`。正式類環境啟動時（設定檢查通過後），這個帳號若仍是範例密碼，會改成設定的 `DEFAULT_ADMIN_PASSWORD`（記一筆警告，不印密碼）；其他仍是範例密碼的有效 ADMIN 帳號會讓 API 與 worker 拒絕啟動、列出帳號 email、結束碼 1，要先在開發模式改密碼或停用該帳號（MS-D52）。
 
 `APP_ENV` 的預設與 `test`：
 - 沒有設定 `APP_ENV`（環境變數、`.env` 都沒有）時，預設是 `development`，**不做任何正式環境檢查**；啟動時會記一筆 warning「APP_ENV is not set」。這是為了讓本機開發與 CI 不用多設變數；要求一定要設 `APP_ENV` 會改變現有行為，登記為已知缺陷 MS-D37（M1 處理）。
