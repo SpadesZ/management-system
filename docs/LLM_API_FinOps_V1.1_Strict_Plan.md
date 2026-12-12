@@ -461,6 +461,8 @@ V1.1 目標：
 
 ## 22. 里程碑與工期
 
+> 2026-12-12：phase 劃分與驗收已依架構契約 v2 修訂為 M0～M6，見 §25.9。本節 W1～W10 工期表保留為歷史版本。
+
 建議工期：8-10 週。
 
 階段：
@@ -494,3 +496,143 @@ V1.1 目標：
 - 保留未來擴充到 ClickHouse / Kubernetes 的演進路徑。
 
 以上規格是開發、測試、上線三方共同契約。
+
+## 25. 架構契約 v2：AI 資源與價值治理（2026-12-12，待 Owner 核准）
+
+狀態：Owner 已有條件接受架構修正案。本節是修訂後的契約與最小 schema 差異。標「待核准」的選項，要等 Owner 明確核准才生效。本節核准前，不實作任何 schema 或程式。
+
+### 25.1 不變式（所有 phase 都要守）
+
+1. 不假設用量永遠是 token、API 或單一貨幣。
+2. 原始量測、牌價估算、供應商帳單、有效成本、內部分攤成本、內部正規化單位，六者分開存，不可互相加總。
+3. 每個會計階段只有一個權威寫入路徑；新舊 schema 可以暫時並存，但不可成為兩本互相競爭的帳。
+4. 「零用量」和「未知用量」不同；「未知歸屬」保持未知，不用匯入者、帳號擁有人或任何人代替。
+5. 分攤只是內部政策結果，不可標成個人實測用量。
+6. 金額一律保留 ISO 4217 幣別與原始精度；不同幣別不可隱式加總。
+7. 歷史價格與政策版本只增不改；可用原版本重算歷史交易。
+8. 品質評估在邏輯上獨立於財務結算；AI 產生的分數不是員工績效判定。
+9. 不支援消費者帳號共享、繞過用量上限、未授權的瀏覽器 session 收集或秘密監控。
+10. 證據不足或分母不合法時，ROI 等指標回傳「未定義」，不捏造數值。
+
+### 25.2 契約（概念 → 承載位置）
+
+| 契約 | 承載（★ 為重用既有模組） | 要點 |
+| --- | --- | --- |
+| 資源供應商與資源類型 | ★`ai_accounts.vendor/product/plan`；★`api_keys` | 新增 `resource_kind`（API、SUBSCRIPTION、SEAT_PLAN、CREDIT_PACK、COMPUTE、MEDIA） |
+| 購買的資源、訂閱合約、具名席位、授權共享池 | ★`ai_accounts`（購買的資源）＋★`asset_contracts`（合約與攤提）＋★`ai_account_access_grants`（授權使用者／具名席位） | 資源池是一等概念：`ai_accounts` 加 `pool_kind`（INDIVIDUAL／SHARED）、`owner_subject`、`payer_subject`、`capacity_known`；grants 加 `subject_type`（USER／SERVICE_ACCOUNT）、`is_named_seat` |
+| 計量維度與單位 | 新 `meter_dimensions` | 可加總或不可加總、單位、數值類型；新增維度只加資料列 |
+| 額度政策與執行能力 | 新 `pool_constraints`；M2 取代 ★`resource_limit_states` 的 4 個固定欄位 | 一個資源池可有多條同時生效的約束；每條各自記容量（可為未知）、固定或滾動時窗、重置規則、量測可得性，以及執行能力：LOCAL_ENFORCED、PROVIDER_ENFORCED、OBSERVABLE_ONLY、ESTIMATED、UNKNOWN |
+| 用量量測與歸屬 | 新 `usage_measurements`；★`usage_events`（gateway 原始請求）、★`resource_usage_events`（外部匯入）保留為來源 | 量測可靠度與歸屬粒度分成兩個欄位（見 25.4） |
+| 定價與財務交易 | 新 `policy_versions`（定價、分攤、捨入、正規化、品質評估器共用）＋新 `cost_line_items`（對應 FOCUS）；★`model_prices` 留給 M2 前的 gateway；★`billing_imports`、★`reconciliation_issues` | 價格的生效時間和系統得知時間分開；定價模型以程式註冊、以資料列選用 |
+| 成本分攤 | 新 `allocation_runs`、`allocation_lines` | 平均、實測比例、政策加權、混合；明列閒置與未歸屬；最大餘數法加固定 tie-break |
+| 任務、產出、品質、採用、價值 | 新 `tasks`、`task_attempts`、`artifact_contributions`、`artifact_assessments`；★`work_outputs`（當作產出版本）；★`usage_purposes`；★`approval_requests`（用途審查，D09 和部門範圍修好後才用） | 產出成本用同一套分攤機制，分給產出時保留「未分配」部分 |
+
+### 25.3 最小 schema 差異
+
+候選設計原本是 11 張新表。修訂後仍是 11 張，但資源池、授權使用者、產出版本、採用決定、價值主張都改成擴充既有表或合併進同一張表，沒有增加表數。
+
+**新表（11）**
+
+| 表 | 主要欄位 | 守住的不變式 |
+| --- | --- | --- |
+| `meter_dimensions` | `code` UNIQUE、`unit`、`additive` BOOL、`value_kind`（COUNT／DURATION／CREDIT／MONEY／CONCURRENCY／SEAT） | 1 |
+| `pool_constraints` | `ai_account_id`、`meter_dimension_id`、`currency` NULL、`capacity` NUMERIC NULL、`window_kind`（NONE／FIXED／ROLLING）、`window_length`、`reset_anchor`、`enforcement`、`measurement_availability`、`policy_version_id` | 1；容量未知時不得算使用率 |
+| `usage_measurements` | `source_kind`＋`source_id`、`provider_event_id`、`meter_dimension_id`、`quantity` NULL、`is_zero` 由 quantity=0 判斷、`reliability`、`attribution_granularity`、`consumer_subject`、`initiating_actor_id`、`recording_actor_id`、`ai_account_id`、`task_attempt_id` NULL、`covered_period_start/end`、`observed_at`、`estimation_method`、`policy_version_ids` JSONB；UNIQUE(`source_kind`,`provider_event_id`,`meter_dimension_id`)；CHECK：quantity 為空 ⇔ reliability=UNKNOWN | 4、5 |
+| `policy_versions` | `kind`（PRICING／ALLOCATION／ROUNDING／NORMALIZATION／QUALITY_EVALUATOR）、`code`、`version_no`、`strategy_code`、`currency` NULL、`effective_from/to`、`recorded_at`、`parameters_json`、`content_hash`；UNIQUE(`kind`,`code`,`version_no`)；只增不改 | 7 |
+| `cost_line_items` | FOCUS 欄位：`charge_period_start/end`、`provider_name`、`service_name`、`sub_account_ref`、`resource_id`、`charge_category`（USAGE／PURCHASE／CREDIT／ADJUSTMENT／REFUND／TAX）、`consumed_quantity/unit`、`pricing_quantity/unit`、`amount` NUMERIC(28,12)、`currency` CHAR(3)、`cost_basis`（LIST_PRICE_ESTIMATE／PROVIDER_BILLED／EFFECTIVE）、`source_ref`、`pricing_policy_version_id`、`billing_import_id`；UNIQUE(`source_ref`,`cost_basis`)；只增不改，用 ADJUSTMENT／REFUND 修正 | 2、3、6 |
+| `allocation_runs` | `source_line_item_ids` 或合約期間、`allocation_policy_version_id`、`rounding_policy_version_id`、`currency`、`source_total`、`input_hash`、`status`；UNIQUE(來源, 政策版本) | 3、5 |
+| `allocation_lines` | `allocation_run_id`、`target_type`（USER／SERVICE_ACCOUNT／DEPARTMENT／PROJECT／TASK／ARTIFACT／IDLE／UNATTRIBUTED／UNALLOCATED）、`target_id` NULL、`amount`、`basis_quantity` NULL、`rounding_adjustment`；守恆：Σ`amount` = `source_total` | 2、5 |
+| `tasks` | `tenant_id`、`project_id`、`usage_purpose_id`、`task_type`、`status` | — |
+| `task_attempts` | `task_id`、`attempt_no`、`started_at/ended_at`、`outcome` | — |
+| `artifact_contributions` | `work_output_id`、`contributor_kind`（HUMAN／AI）、`user_id` 或 `ai_account_id`、`role` | 不可捏造貢獻比例 |
+| `artifact_assessments` | `work_output_id`、`kind`（QUALITY／ACCEPTANCE／ADOPTION／REWORK／VALUE_ESTIMATED／VALUE_VERIFIED）、`evaluator_policy_version_id`、`result`、`score` NULL、`uncertainty` NULL、`evidence_ref`、`is_ai_generated`、`assessed_by_user_id` NULL、`supersedes_id` NULL、`amount`／`currency` NULL（只在價值類） | 8；修正歷史用 `supersedes_id` 保留 |
+
+**擴充既有表**
+
+| 表 | 變更 |
+| --- | --- |
+| `ai_accounts` | `resource_kind`、`pool_kind`、`owner_subject`、`payer_subject`、`capacity_known`、`attribution_capability`（PER_USER／PER_KEY／AGGREGATE_ONLY） |
+| `ai_account_access_grants` | `subject_type`、`is_named_seat`、`valid_from/to` |
+| `api_keys` | `ai_account_id` NULL（虛擬金鑰掛在哪個資源池）、`attribution_capability` |
+| `resource_usage_events` | `recording_actor_id`、`attribution_status`（MEASURED／SELF_REPORTED／UNKNOWN／LEGACY_UNVERIFIED）；`actor_user_id` 不再預設為匯入者（MS-D30） |
+| `cost_ledger` | `cost_basis` 預設 `LIST_PRICE_ESTIMATE`（標明舊資料不是帳單） |
+| `model_prices` | `recorded_at`（得知時間） |
+| `work_outputs` | `task_id`、`artifact_key`、`version_no`、`external_ref`（授權的 PR、文件、研究結果、工單、設計）、`completion_status`；`cost_usd`、`value_usd` 改為唯讀舊欄位 |
+| `usage_purposes` | `category`（AUTHORIZED_BUSINESS／RESEARCH／TRAINING／PERMITTED_PERSONAL／SUSPECTED_POLICY_VIOLATION／UNKNOWN） |
+| `ai_account_credentials` | `credential_type` 只留 API_KEY／OAUTH_TOKEN；舊 PASSWORD／COOKIE 改狀態 DEACTIVATED，不刪 |
+
+內部正規化單位不存表：讀取時用原始量測和 NORMALIZATION 政策版本計算，標明是管理指標。
+
+### 25.4 量測與歸屬
+
+- 可靠度：PROVIDER_REPORTED、LOCALLY_MEASURED、ESTIMATED、SELF_REPORTED、UNKNOWN。
+- 歸屬粒度：USER、SERVICE_ACCOUNT、VIRTUAL_KEY、TASK、PROJECT、SHARED_POOL、PROVIDER_AGGREGATE、UNATTRIBUTED。
+- 角色分開：實際使用者（`consumer_subject`）、發起者、記錄者、資源擁有者、付款者（後兩者來自資源池）、產出貢獻者（`artifact_contributions`）。
+- 一個事件可以消耗多個維度：一個來源事件對應多筆 `usage_measurements`。
+- 供應商只給彙總時：歸屬為 PROVIDER_AGGREGATE，只能做政策分攤，報表標「分攤」，不標「實測」。
+
+**MS-D30 修正與歷史資料遷移**
+
+1. 程式修正：不再把匯入者填成使用者；沒給使用者時歸屬為 UNKNOWN。
+2. 歷史分類：比對 `audit_logs` 的 RESOURCE_USAGE_EVENT_CREATE。若 `actor_user_id` 與記錄者不同，代表 ADMIN／FINANCE 明確指定，標 SELF_REPORTED；若相同，無法分辨是指定還是預設，標 LEGACY_UNVERIFIED。
+3. LEGACY_UNVERIFIED 的列：原值保留供稽核，但不進個人報表，分攤時視為 UNATTRIBUTED。
+4. 遷移產出一份計數報告（各狀態筆數、金額），交 Owner 檢查；不刪任何列。
+
+### 25.5 共享訂閱與分攤
+
+- 例：公司買 USD 100／月的資源池，三位員工各自識別。公司帳單永遠是 USD 100。分攤結果的總和也必須是 USD 100，含閒置與未歸屬。
+- 容量未知的訂閱：不算使用率，只顯示實際量測與「容量未知」。
+- 捨入：最大餘數法，tie-break 依 `target_type`、`target_id` 排序（待核准）；原始精度與捨入政策版本都記錄。
+- 必須處理：負數調整、退款、credit、零用量期間、未知歸屬、部分期間（依天數比例，政策可設定）、重複匯入（唯一鍵擋下）。
+
+### 25.6 財務權威與遷移
+
+| 會計階段 | 唯一權威寫入路徑 | 舊表處理 |
+| --- | --- | --- |
+| 量測 | gateway 和匯入在同一交易中寫來源事件與 `usage_measurements` | `usage_events`、`resource_usage_events` 繼續當來源事件 |
+| 牌價估算 | M2 起只有 `cost_line_items`（LIST_PRICE_ESTIMATE） | `cost_ledger` 停止寫入，保留唯讀 |
+| 供應商帳單 | 只有帳單匯入能寫 PROVIDER_BILLED | 歷史牌價估算永遠不改標為帳單 |
+| 有效成本 | 由帳單加調整、credit 計算出 EFFECTIVE | — |
+| 內部分攤 | 只有 `allocation_runs`／`allocation_lines` | — |
+
+- 讀取路徑：M2 先讓報表讀新表，舊報表 API 保留回應格式。
+- 回填：歷史 `cost_ledger` 依原 `price_version_id` 轉成 LIST_PRICE_ESTIMATE 列。
+- 影子比對：切換期每日比對新舊加總（依 key、日、幣別），不一致寫入 `reconciliation_issues`；不一致為 0 才停舊寫入。
+- 防重複：來源唯一鍵、帳單行唯一鍵、分攤（來源, 政策版本）唯一鍵、既有 idempotency key。
+- 遷移失敗：只能向前修復（新表只增不改，用 ADJUSTMENT 修正）；切換旗標可退回舊寫入路徑，直到影子比對結束。
+- 歷史重播：用原政策版本和原始量測重算，正規化 JSON 後比對 `content_hash`。
+- 幣別：初期只允許同幣別結算與分攤；不同幣別加總直接報錯或分開列；日後加匯率只新增表，不改既有紀錄。
+
+### 25.7 憑證治理（MS-D31，待核准：選項 A 加官方 OAuth 與企業授權）
+
+1. 凍結：先禁止新建或修改 PASSWORD／COOKIE 類憑證。
+2. 盤點：依類型、帳號、授權人數、最後使用時間列出報告給 Owner；不印出密文或明文。
+3. 遷移：每個帳號由 Owner 核准改用 API key、官方 OAuth、企業 SSO、具名席位或供應商授權的共享池。
+4. 停用：舊憑證改 DEACTIVATED，授權不再能取得憑證；密文依核准的保存期保留。
+5. 輪替：曾經可由多人取得的密碼或 cookie，建議帳號擁有人到供應商端更換。
+6. 銷毀：保存期滿且 Owner 核准後才刪除密文，並留稽核紀錄。
+
+### 25.8 任務、產出與價值
+
+- 一個任務可用多個供應商與資源、產出多個產出；一個產出可有多位人類和 AI 貢獻者；一個用量可貢獻多個產出。
+- 不重複計成本：任務成本只算一次，用分攤機制分給產出，無法歸屬的部分記 UNALLOCATED。
+- 不要求存完整 prompt 或對話；存中繼資料和產出參照即可。
+- 區分：完成、品質、接受、採用、重工、估計價值、已驗證價值。
+- 指標：每個被接受產出的成本、每個被採用產出的成本、重工成本、已驗證節省。
+- ROI =（效益 − 成本）／成本；效益成本比 = 效益／成本。缺證據或分母為 0 時回傳未定義。研究或探索任務可以不估金額。
+- 個人資源效率報表（待核准）：依租戶政策和角色設定誰能看（本人、授權主管、財務），本人可看到自己的資料與查看紀錄，有保存期和人工複核；不寫死只有財務能看；AI 分數標明不是績效。
+- 疑似違規用途只是調查訊號，由人決定結果，不自動懲處。
+
+### 25.9 Phase 驗收項目（受影響部分）
+
+| Phase | 新增或修改的驗收項目 |
+| --- | --- |
+| M0 | 不變。Owner 正式簽核前，檢查審核證據（審核者 A、C、D、E、F 的報告與原始輸出）。 |
+| M1 | 租戶隔離、身分、憑證治理（25.7 第 1～5 步）、MS-D30 修正與歷史分類、25.3 全部 schema（含 `tenant_id`）、契約測試：新增計量維度與單位價格規則不改通用帳務程式（驗收 1）；未授權者看不到個人用量、產出、品質評估（驗收 10）。另外先修 M0 最終審核找到的 3 項：審批跨部門可讀、compose 埠綁定、`DATABASE_URL` 的 `?password=` 繞過。 |
+| M2 | 權威財務不變式、多維計量與執行、保守預留、共享池分攤、可重現政策。驗收 2～7、11：第二種計價模型（分級或固定訂閱分攤）、多維同時約束與固定／滾動時窗／重置／容量未知、每種分攤法 1000 組以上生成案例且帳單總額依宣告精度完全守恆、捨入固定、負數調整、credit、零用量、未知歸屬、原政策版本重播結果相同、不同幣別不能隱式加總、USD 100 三人共享池（含部分未知歸屬與閒置）。影子比對不一致為 0 才切換。 |
+| M3 | 接真實供應商資料與授權的用量收集；帳單匯入寫 PROVIDER_BILLED。 |
+| M4 | 任務、產出、品質、採用、價值、用途審查流程。驗收 8～9：一個任務用多個供應商、產出多個產出，成本不重複；新增品質評估器不改財務結算程式。 |
+| M5 | 部署、擴充性、向後相容、隱私、營運復原驗證。 |
+| M6 | 真實客戶驗證。 |
+
+測試數量是最低工程覆蓋，不代表普遍正確。
