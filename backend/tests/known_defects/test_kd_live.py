@@ -61,8 +61,11 @@ def _register_employee(prefix: str) -> tuple[int, str, dict]:
     return int(user["id"]), email, user
 
 
-def _admin_create_user(prefix: str, role: str, manager_id: int | None = None) -> tuple[int, str, dict]:
-    """Create a user through the admin API, so tests other than MS-D08 never rely on public registration."""
+def _admin_create_user(
+    prefix: str, role: str, manager_id: int | None = None, department_id: int | None = None
+) -> tuple[int, str, dict]:
+    """Create a user through the admin API, so tests other than MS-D08 never rely on public registration.
+    The user joins the admin's department unless department_id is given."""
     admin_headers = _login(ADMIN_EMAIL, ADMIN_PASSWORD)
     status, me = _request("GET", "/me", headers=admin_headers)
     assert status == 200, me
@@ -76,7 +79,7 @@ def _admin_create_user(prefix: str, role: str, manager_id: int | None = None) ->
             "name": f"{prefix} user",
             "email": email,
             "password": USER_PASSWORD,
-            "department_id": int(me["department_id"]),
+            "department_id": department_id if department_id is not None else int(me["department_id"]),
             "manager_id": manager_id,
             "role": role,
         },
@@ -259,3 +262,37 @@ def test_kd_ms_d01_outstanding_reservations_do_not_reduce_budget():
     finally:
         session.rollback()
         session.close()
+
+
+def test_kd_ms_d40_manager_and_finance_read_approval_requests_of_every_department():
+    """MS-D40: GET /approval-requests filters only EMPLOYEE callers; MANAGER and FINANCE see every department."""
+    admin_headers = _login(ADMIN_EMAIL, ADMIN_PASSWORD)
+    status, other_department = _request(
+        "POST", "/departments", {"name": f"kd-d40-{uuid.uuid4().hex[:8]}"}, headers=admin_headers
+    )
+    assert status == 200, other_department
+    other_department_id = int(other_department["id"])
+
+    _, requester_email, requester = _admin_create_user("kd_d40_req", "EMPLOYEE", department_id=other_department_id)
+    assert int(requester["department_id"]) == other_department_id
+    requester_headers = _login(requester_email, USER_PASSWORD)
+    reason = f"kd d40 private reason {uuid.uuid4().hex[:8]}"
+    status, created = _request(
+        "POST",
+        "/approval-requests",
+        {"request_type": "BUDGET_INCREASE", "target_type": "department", "reason": reason},
+        headers=requester_headers,
+    )
+    assert status == 200, created
+
+    for role in ("MANAGER", "FINANCE"):
+        _, reader_email, reader = _admin_create_user(f"kd_d40_{role.lower()}", role)  # admin's department
+        assert int(reader["department_id"]) != other_department_id
+        reader_headers = _login(reader_email, USER_PASSWORD)
+        status, listing = _request("GET", "/approval-requests?page=1&page_size=200", headers=reader_headers)
+        assert status == 200, listing
+        seen = {int(item["id"]): item for item in listing["items"]}
+        # Correct behaviour: a reader outside the requester's department and management chain does not
+        # see the request (department scope, as for budgets, see MS-D09 for the approval side).
+        assert int(created["id"]) in seen, role
+        assert seen[int(created["id"])]["reason"] == reason
