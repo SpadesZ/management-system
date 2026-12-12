@@ -68,6 +68,17 @@ if ! grep -q '<div id="app"' <<< "$FRONTEND_HTML"; then
 fi
 echo "frontend serves index.html"
 
+echo "== published ports listen on 127.0.0.1 only (the seed admin login is public)"
+for SERVICE_PORT in "postgres 5432" "redis 6379" "backend 8000" "frontend 5173"; do
+  # shellcheck disable=SC2086
+  BOUND="$("${COMPOSE[@]}" port ${SERVICE_PORT})"
+  echo "${SERVICE_PORT%% *}: ${BOUND}"
+  case "$BOUND" in
+    127.0.0.1:*) ;;
+    *) echo "${SERVICE_PORT%% *} is published on '${BOUND}', expected 127.0.0.1" >&2; exit 1 ;;
+  esac
+done
+
 echo "== live test profiles against the compose stack"
 cd backend
 BASE_URL="http://127.0.0.1:${BACKEND_PORT}" POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="${POSTGRES_HOST_PORT}" \
@@ -80,8 +91,34 @@ OUTPUT="$("${COMPOSE[@]}" run --rm --no-deps -e APP_ENV=production backend 2>&1)
 STATUS=$?
 set -e
 echo "$OUTPUT" | tail -12
-if [ "$STATUS" -eq 0 ] || ! echo "$OUTPUT" | grep -q "Refusing to start with APP_ENV='production'"; then
-  echo "production startup was not refused" >&2
+if [ "$STATUS" -ne 1 ] || ! echo "$OUTPUT" | grep -q "Refusing to start with APP_ENV='production'"; then
+  echo "production startup was not refused with exit code 1 (got ${STATUS})" >&2
+  exit 1
+fi
+
+echo "== production mode must refuse a weak password passed as a DATABASE_URL query parameter"
+# Every other setting is strong, so the only reason to refuse is ?password= (M0 gate S1, repair cycle 3).
+STRONG_DB_PASSWORD="Tr4il-Mix-Orbit-$(openssl rand -hex 6)"
+set +e
+OUTPUT="$("${COMPOSE[@]}" run --rm --no-deps \
+  -e APP_ENV=production -e DEBUG=false \
+  -e JWT_SECRET_KEY="$(openssl rand -hex 48)" \
+  -e MASTER_ENCRYPTION_KEY="$("$PY" -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" \
+  -e DEFAULT_ADMIN_PASSWORD="Vq9-$(openssl rand -hex 10)-Zk" \
+  -e POSTGRES_PASSWORD="${STRONG_DB_PASSWORD}" \
+  -e CORS_ALLOWED_ORIGINS=https://finops.example.com \
+  -e DATABASE_URL="postgresql+psycopg2://llm_finops:${STRONG_DB_PASSWORD}@postgres:5432/llm_finops?password=llm_finops" \
+  backend 2>&1)"
+STATUS=$?
+set -e
+echo "$OUTPUT" | grep -v "${STRONG_DB_PASSWORD}" | tail -12
+if [ "$STATUS" -ne 1 ] || ! echo "$OUTPUT" | grep -q "DATABASE_URL must not set connection credentials as query parameters"; then
+  echo "a weak password in a DATABASE_URL query parameter was not refused with exit code 1 (got ${STATUS})" >&2
+  exit 1
+fi
+if [ "$(echo "$OUTPUT" | grep -c "^ *- ")" -ne 1 ]; then
+  echo "expected exactly one refused setting in the output" >&2
+  echo "$OUTPUT" | grep -v "${STRONG_DB_PASSWORD}" >&2
   exit 1
 fi
 echo "== compose check passed"

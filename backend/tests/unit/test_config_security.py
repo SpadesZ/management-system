@@ -229,8 +229,12 @@ def test_example_values_are_matched_without_case_or_whitespace(setting, value, n
 @pytest.mark.parametrize(
     ("password", "accepted"),
     [
-        ("Abcdefghij1!", True),  # 12 characters, 4 classes
-        ("abcdefghij1!", True),  # 12 characters, 3 classes (lower, digit, symbol)
+        # Repair cycle 3 made these two stricter: their letters are the alphabet in order (finding E L-E1).
+        # The length and class rules are still shown by the two cases after them, which use other letters.
+        ("Abcdefghij1!", False),  # 12 characters, 4 classes, but the letters are an alphabet run
+        ("abcdefghij1!", False),  # 12 characters, 3 classes, but the letters are an alphabet run
+        ("Hbqmwtrzke1!", True),  # 12 characters, 4 classes
+        ("hbqmwtrzke1!", True),  # 12 characters, 3 classes (lower, digit, symbol)
         ("ABCDEFGHIJ12", False),  # 2 classes
         ("abcdefghijkl", False),  # 1 class
         ("Abcdefgh1!x", False),  # 11 characters
@@ -256,6 +260,14 @@ def test_example_values_are_matched_without_case_or_whitespace(setting, value, n
         ("Changeme!2026", False),
         ("Tr4il-Mix-Orbit-91", True),  # strong values still pass
         ("MyPassword-is-long!7", True),  # a base word inside a longer passphrase is not rejected
+        # Repair cycle 3 (finding E L-E1): look-alike characters and keyboard or alphabet runs.
+        ("P@ssw0rd2024!", False),
+        ("S3cr3t-2026!!", False),
+        ("Adm1n!2026_01", False),
+        ("Abcd1234!@#$", False),
+        ("Asdf1234!@#$", False),
+        ("Zyxw-9876-!!", False),  # alphabet backwards
+        ("Vq9-Zk-Hunter-77", True),
     ],
 )
 def test_admin_password_rules(password, accepted):
@@ -273,13 +285,17 @@ def test_admin_password_rules(password, accepted):
         ("abcdefgh" * 4 + "abc", False),  # a repeated block with a partial repeat at the end
         ("0123456789abcdef" * 3, False),
         ("Kx9-Qm2_Lp7!Zr4" * 3, False),
-        ("abcdefgh" * 4 + "Q", True),  # not a repetition: the last character breaks the pattern
+        # Repair cycle 3: the two boundary cases below became stricter because their letters are in sequence
+        # (finding F L-2); the same boundaries are kept with letters that are not in sequence.
+        ("abcdefgh" * 4 + "Q", False),  # not a repetition, but mostly characters in sequence
+        ("Kx9Qm2Lp" * 4 + "Z", True),  # not a repetition: the last character breaks the pattern
         ("abcdefg" * 5, False),  # 35 characters, only 7 distinct
         ("abcdefgh" * 3 + "abcdefg", False),  # 31 characters
         ("a" * 32, False),  # one repeated character
         ("a" * 64, False),
         ("a" * 20 + "bcdefghijklm", False),  # 32 characters, 13 distinct, but 20 are "a"
-        ("a" * 16 + "bcdefghijklmnopq", True),  # exactly half is "a": allowed
+        ("a" * 16 + "bcdefghijklmnopq", False),  # exactly half is "a", but the rest is in sequence
+        ("a" * 16 + "Kx9Qm2Lp7Zr4Wn5T", True),  # exactly half is "a": allowed
     ],
 )
 def test_jwt_secret_rules(jwt_secret, accepted):
@@ -356,6 +372,9 @@ def _db_url(password: str) -> str:
         ("llm_finops_prod", False),  # contains the example password
         ("LLM-FINOPS-2026-x", False),
         ("Tr4il-Mix-Orbit-91", True),
+        # Repair cycle 3 (finding E L-E1): look-alike characters and keyboard or alphabet runs.
+        ("P0stgr3s!2026", False),
+        ("Abcd1234!@#$", False),
     ],
 )
 def test_database_password_rules_in_database_url(password, accepted):
@@ -384,6 +403,86 @@ def test_database_password_rules_for_postgres_password(password, accepted):
         assert problems == []
     else:
         assert len(problems) == 1 and "POSTGRES_PASSWORD" in problems[0]
+
+
+# Repair cycle 3 (finding F L-2): a JWT secret that contains the example value or is typed in sequence.
+@pytest.mark.parametrize(
+    ("secret", "accepted"),
+    [
+        ("replace-with-strong-secret-" + "Kq8vX2mPz7Lw4", False),
+        ("Kq8vX2mPz7Lw4-REPLACE_WITH_STRONG_SECRET-9", False),
+        ("abcdefghijklmnopqrstuvwxyz0123456789", False),
+        ("0123456789abcdefghijklmnopqrstuvwxyz", False),
+        ("zyxwvutsrqponmlkjihgfedcba9876543210", False),
+        ("ABCDEFGHIJKLMNOPQRSTUVWXYZ-Q7r!kP2v", False),
+    ],
+)
+def test_jwt_secret_with_example_value_or_sequence_is_rejected(secret, accepted):
+    problems = _problems_for(jwt_secret_key=secret)
+    assert len(problems) == 1 and "JWT_SECRET_KEY" in problems[0]
+
+
+def test_random_jwt_secrets_are_accepted():
+    for _ in range(200):
+        assert _problems_for(jwt_secret_key=secrets.token_urlsafe(48)) == []
+        assert _problems_for(jwt_secret_key=secrets.token_hex(32)) == []
+
+
+# Repair cycle 3 (M0 gate S1, finding F L-1): query parameters in DATABASE_URL reach the driver and win over the
+# password in the URL, so they must not be able to bring back a weak password after the check.
+@pytest.mark.parametrize(
+    "query",
+    [
+        "?password=llm_finops",
+        "?sslmode=require&password=llm_finops",
+        "?PASSWORD=llm_finops",
+        "?password=Tr4il-Mix-Orbit-91",  # even a strong value: the checked password must be the one in the URL
+        "?passfile=/run/secrets/pgpass",
+        "?service=prod",
+        "?servicefile=/etc/pg_service.conf",
+    ],
+)
+def test_database_url_credential_query_parameters_are_rejected_in_production(query):
+    problems = _problems_for(database_url=SECURE_DB_URL + query)
+    assert len(problems) == 1
+    assert "DATABASE_URL" in problems[0] and "query parameters" in problems[0]
+    assert "llm_finops" not in problems[0] and "Tr4il" not in problems[0]  # never print the value
+
+
+def test_database_url_credential_query_parameter_without_url_password_is_rejected():
+    problems = _problems_for(database_url="postgresql+psycopg2://llm_finops@db:5432/llm_finops?password=llm_finops")
+    assert len(problems) == 1 and "query parameters" in problems[0]
+
+
+def test_database_url_with_other_query_parameters_is_accepted():
+    assert _problems_for(database_url=SECURE_DB_URL + "?sslmode=require&connect_timeout=10") == []
+    assert _problems_for(database_url=SECURE_DB_URL + "?host=/cloudsql/project:region:db") == []
+
+
+@pytest.mark.parametrize(
+    "database_url",
+    [
+        SECURE_DB_URL,
+        SECURE_DB_URL + "?sslmode=require",
+        SECURE_DB_URL + "?host=/cloudsql/project:region:db&connect_timeout=10",
+        "postgresql+psycopg2://app:Tr4il-Mix-Orbit-91@db.internal:6543/finops?application_name=api",
+    ],
+)
+def test_accepted_production_database_url_connects_with_the_checked_password(database_url):
+    """Oracle: for every URL the production check accepts, the password the psycopg2 driver will actually send
+    is exactly the password the check validated."""
+    from sqlalchemy.dialects.postgresql.psycopg2 import PGDialect_psycopg2
+    from sqlalchemy.engine import make_url
+
+    assert _problems_for(database_url=database_url) == []
+    _, connect_kwargs = PGDialect_psycopg2().create_connect_args(make_url(database_url))
+    assert connect_kwargs["password"] == make_url(database_url).password
+    assert not config.is_weak_database_password(connect_kwargs["password"])
+
+
+def test_database_url_query_password_is_unchanged_in_development():
+    settings = Settings(app_env="development", database_url=SECURE_DB_URL + "?password=llm_finops")
+    assert validate_runtime_settings(settings) is settings  # development skips the production checks, as before
 
 
 def test_postgres_password_is_read_from_the_environment(monkeypatch):
