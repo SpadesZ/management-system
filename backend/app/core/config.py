@@ -1,6 +1,6 @@
 # File Path: backend/app/core/config.py
-# Timestamp: 2026-12-12T18:00:00+08:00
-# Version: v0.5
+# Timestamp: 2026-12-12T21:00:00+08:00
+# Version: v0.6
 
 import base64
 import binascii
@@ -66,6 +66,7 @@ MIN_ADMIN_PASSWORD_LENGTH = 12
 MIN_ADMIN_PASSWORD_CLASSES = 3
 MIN_DATABASE_PASSWORD_LENGTH = 12
 MIN_MASTER_KEY_DISTINCT_BYTES = 8
+MIN_MASTER_KEY_TEXT_BYTES = 28
 # A secret where one character makes up more than half of it is rejected (e.g. eleven "a" plus "1A!").
 MAX_DOMINANT_CHAR_SHARE = 0.5
 # A JWT secret whose smallest repeating block is at most half its length (e.g. "abcdefgh" * 4) is also
@@ -234,6 +235,38 @@ def is_common_base_word_password(password: str) -> bool:
     return _letters_only(password) in _COMMON_BASES or _letter_core(password) in _COMMON_BASES
 
 
+# A common word with a few letters added or one letter changed ("Welcome@2026x", "P@ssw0rd123x") counts as the
+# common word. Only words of at least MIN_NEAR_WORD_LENGTH letters are matched this way, so short random letter
+# groups do not trigger it; any other common word outside the list needs a leaked-password list (MS-D47, M1).
+MIN_NEAR_WORD_LENGTH = 5
+MAX_EXTRA_LETTERS = 3
+
+
+def is_near_common_word_password(password: str) -> bool:
+    """True when the letters are a common word (look-alikes read as letters) with at most MAX_EXTRA_LETTERS
+    letters added and at most one letter changed in the word."""
+    for letters in {_letters_only(password), _skeleton(password), _letter_core(password)}:
+        for word in _COMMON_BASES:
+            if len(word) < MIN_NEAR_WORD_LENGTH or len(letters) - len(word) > MAX_EXTRA_LETTERS:
+                continue
+            if _edit_distance_to_closest_part(letters, word) <= 1:
+                return True
+    return False
+
+
+# A value that is one block typed again ("Password!Password!", "Aa1!Aa1!Aa1!", "postgrespostgres"), or whose
+# letters are ("Admin@Admin@123", "Abcabcabc1!A"), is refused.
+MIN_REPEATED_LETTERS = 6
+
+
+def is_repeated_block_password(password: str) -> bool:
+    value = canonical_secret(password).casefold()
+    if value and _smallest_period(value) * 2 <= len(value):
+        return True
+    letters = _letters_only(password)
+    return len(letters) >= MIN_REPEATED_LETTERS and _smallest_period(letters) * 2 <= len(letters)
+
+
 def is_letter_run_password(password: str) -> bool:
     """True when the only letters of the password are a run typed in order on the keyboard or in the alphabet
     ("Abcd1234!@#$", "Qwer-9!2-7#5")."""
@@ -241,7 +274,9 @@ def is_letter_run_password(password: str) -> bool:
 
 
 # Keyboard walks: a US keyboard, with each shifted symbol read as its key ("!" is "1", "@" is "2").
-_KEYBOARD_ROWS = ("`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./")
+# The number row starts at "1" (the backquote key is left out) so that each row's keys line up with the two
+# keys above them: q under 1 and 2, a under q and w, z under a and s (audit round 5, I-1).
+_KEYBOARD_ROWS = ("1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./")
 _SHIFTED = str.maketrans(dict(zip("~!@#$%^&*()_+{}|:\"<>?", "`1234567890-=[]\\;',./")))
 _KEY_POSITION = {key: (row, col) for row, keys in enumerate(_KEYBOARD_ROWS) for col, key in enumerate(keys)}
 # A password is a keyboard walk when at least this share of its characters are in stretches of 3 or more keys
@@ -249,6 +284,9 @@ _KEY_POSITION = {key: (row, col) for row, keys in enumerate(_KEYBOARD_ROWS) for 
 # in digit order: "1qaz@WSX3edc", "Zaq1@wsx3edc" and "Aa123456!@#$" are walks, random passwords are not.
 MIN_WALK_STRETCH = 3
 MIN_WALK_SHARE = 0.8
+# A long walk with a little added ("Aa123456789!") is a walk too.
+LONG_WALK_STRETCH = 6
+MIN_LONG_WALK_SHARE = 0.6
 
 
 def _keys_next_to_each_other(left: str, right: str) -> bool:
@@ -268,27 +306,35 @@ def _keys_next_to_each_other(left: str, right: str) -> bool:
     return lower_col in (upper_col - 1, upper_col)
 
 
-def keyboard_walk_share(password: str) -> float:
-    """Share of the characters that are in keyboard or sequence stretches of at least MIN_WALK_STRETCH keys."""
+def _walk_stretches(password: str) -> tuple[list[int], int]:
+    """Lengths of the keyboard or sequence stretches of the value, and the value's length."""
     value = canonical_secret(password)
-    if not value:
-        return 0.0
-    covered = 0
+    stretches = []
     stretch = 1
     for left, right in zip(value, value[1:]):
         if _keys_next_to_each_other(left, right):
             stretch += 1
             continue
-        if stretch >= MIN_WALK_STRETCH:
-            covered += stretch
+        stretches.append(stretch)
         stretch = 1
-    if stretch >= MIN_WALK_STRETCH:
-        covered += stretch
-    return covered / len(value)
+    stretches.append(stretch)
+    return stretches, len(value)
+
+
+def keyboard_walk_share(password: str) -> float:
+    """Share of the characters that are in keyboard or sequence stretches of at least MIN_WALK_STRETCH keys."""
+    stretches, length = _walk_stretches(password)
+    if not length:
+        return 0.0
+    return sum(stretch for stretch in stretches if stretch >= MIN_WALK_STRETCH) / length
 
 
 def is_keyboard_walk_password(password: str) -> bool:
-    return keyboard_walk_share(password) >= MIN_WALK_SHARE
+    share = keyboard_walk_share(password)
+    if share >= MIN_WALK_SHARE:
+        return True
+    stretches, _ = _walk_stretches(password)
+    return share >= MIN_LONG_WALK_SHARE and max(stretches, default=0) >= LONG_WALK_STRETCH
 
 
 def _edit_distance_to_closest_part(text: str, pattern: str) -> int:
@@ -311,19 +357,49 @@ def _allowed_edits(example_letters: str) -> int:
     return max(1, len(example_letters) // 8)
 
 
+_WORD_BOUNDARY = re.compile(r"(?<=[a-z])(?=[A-Z])")
+
+
+def _words(value: str) -> list[str]:
+    """The words of a value: split at anything that is not a letter (look-alikes read as letters) and at a
+    lowercase-to-uppercase change ("ChangeThisPassword" -> change, this, password)."""
+    spaced = _WORD_BOUNDARY.sub(" ", canonical_secret(value).translate(_LOOKALIKES))
+    return [word.casefold() for word in re.split(r"[^a-zA-Z]+", spaced) if word]
+
+
+def _same_word(word: str, example_word: str) -> bool:
+    allowed = 1 if len(example_word) >= 5 else 0
+    return abs(len(word) - len(example_word)) <= allowed and (
+        _edit_distance_to_closest_part(word, example_word) <= allowed
+    )
+
+
+def _has_example_words_in_order(password: str, example: str) -> bool:
+    """True when every word of the example appears in the password in the same order, with other words allowed
+    between them ("replace-with-a-very-strong-secret-2026!")."""
+    example_words = _words(example)
+    if len(example_words) < 2:
+        return False
+    remaining = iter(_words(password))
+    return all(any(_same_word(word, example_word) for word in remaining) for example_word in example_words)
+
+
 def _contains_example(password: str, example: str) -> bool:
     """True when the password contains the example value, also without case, digits and symbols, written with
-    look-alike or fullwidth characters, or with one or two characters changed ("ChangeThisPassw0rd!",
-    "Ch@ngeTh1sP@ssw0rd!", "ChangeThatPassword!")."""
+    look-alike or fullwidth characters, with one or two characters changed ("ChangeThisPassw0rd!",
+    "Ch@ngeTh1sP@ssw0rd!", "ChangeThatPassword!"), or with other words put between its words."""
     example_letters = _letters_only(example)
     if example_letters in _letters_only(password):
         return True
-    return _edit_distance_to_closest_part(_skeleton(password), example_letters) <= _allowed_edits(example_letters)
+    if _edit_distance_to_closest_part(_skeleton(password), example_letters) <= _allowed_edits(example_letters):
+        return True
+    return _has_example_words_in_order(password, example)
 
 
 def database_password_issue(password: str) -> str | None:
-    """Why a database password is weak ("length", "example", "common_word", "letter_run", "keyboard_walk"),
-    or None. The canonical form is checked because the server compares the SASLprep form."""
+    """Why a database password is weak ("length", "example", "common_word", "near_common_word", "letter_run",
+    "keyboard_walk", "repeated", "repeated_block"), or None. The canonical form is checked because the server
+    compares the SASLprep form."""
     normalized = canonical_secret(password).strip()
     if len(normalized) < MIN_DATABASE_PASSWORD_LENGTH:
         return "length"
@@ -331,10 +407,16 @@ def database_password_issue(password: str) -> str | None:
         return "example"
     if is_common_base_word_password(normalized):
         return "common_word"
+    if is_near_common_word_password(normalized):
+        return "near_common_word"
     if is_letter_run_password(normalized):
         return "letter_run"
     if is_keyboard_walk_password(normalized):
         return "keyboard_walk"
+    if _dominant_char_share(normalized) > MAX_DOMINANT_CHAR_SHARE:
+        return "repeated"
+    if is_repeated_block_password(normalized):
+        return "repeated_block"
     return None
 
 
@@ -366,14 +448,23 @@ def _character_classes(value: str) -> int:
     )
 
 
-def admin_password_issue(password: str) -> str | None:
-    """Why the admin password is refused, as one rule name, or None. Each rule has its own message."""
+BCRYPT_MAX_BYTES = 72
+
+
+def bcrypt_effective_part(password: str) -> str:
+    """The part of the password bcrypt really uses: its first 72 UTF-8 bytes (a cut character is dropped)."""
+    return password.encode("utf-8")[:BCRYPT_MAX_BYTES].decode("utf-8", errors="ignore")
+
+
+def _admin_password_rule(password: str) -> str | None:
     if _same_text(canonical_secret(password), DEFAULT_ADMIN_PASSWORD):
         return "example_exact"
     if _contains_example(password, DEFAULT_ADMIN_PASSWORD):
         return "example"
     if is_common_base_word_password(password):
         return "common_word"
+    if is_near_common_word_password(password):
+        return "near_common_word"
     if is_letter_run_password(password):
         return "letter_run"
     if is_keyboard_walk_password(password):
@@ -384,7 +475,22 @@ def admin_password_issue(password: str) -> str | None:
         return "classes"
     if _dominant_char_share(password) > MAX_DOMINANT_CHAR_SHARE:
         return "repeated"
+    if is_repeated_block_password(password):
+        return "repeated_block"
     return None
+
+
+def admin_password_issue(password: str) -> str | None:
+    """Why the admin password is refused, as one rule name, or None. Each rule has its own message.
+
+    The admin password is stored with bcrypt, which uses only the first 72 bytes; a password whose first 72
+    bytes are weak is refused as "bcrypt_prefix", because those bytes alone log in (audit round 5, I-3, J N3).
+    """
+    effective = bcrypt_effective_part(password)
+    issue = _admin_password_rule(effective)
+    if issue and effective != password:
+        return "bcrypt_prefix"
+    return issue
 
 
 _ADMIN_PASSWORD_MESSAGES = {
@@ -411,6 +517,18 @@ _ADMIN_PASSWORD_MESSAGES = {
         "digits, symbols."
     ),
     "repeated": "DEFAULT_ADMIN_PASSWORD must not be mostly one repeated character.",
+    "near_common_word": (
+        "DEFAULT_ADMIN_PASSWORD is a very common word with a few letters added or one letter changed (like "
+        "Welcome@2026x); choose a new password."
+    ),
+    "repeated_block": (
+        "DEFAULT_ADMIN_PASSWORD repeats one short block (like Password!Password! or Aa1!Aa1!Aa1!); choose a new "
+        "password."
+    ),
+    "bcrypt_prefix": (
+        f"Only the first {BCRYPT_MAX_BYTES} bytes of DEFAULT_ADMIN_PASSWORD are used to log in (bcrypt), and those "
+        "bytes alone are weak; choose a password whose start is strong."
+    ),
 }
 
 
@@ -505,10 +623,15 @@ def master_key_issue(raw_key: str) -> str | None:
         return "format"
     if len(set(key_bytes)) < MIN_MASTER_KEY_DISTINCT_BYTES:
         return "distinct"
-    if all(0x20 <= byte < 0x7F for byte in key_bytes):
-        # 32 random bytes are all printable ASCII with a chance of about 1 in 10**14; a key like this is the
-        # base64 of a typed text ("0123456789abcdef" * 2), not a generated key.
+    if sum(0x20 <= byte < 0x7F for byte in key_bytes) >= MIN_MASTER_KEY_TEXT_BYTES:
+        # In 32 random bytes about 12 are printable ASCII; 28 or more happens with a chance below 1 in 10**9. A key
+        # like this is the base64 of typed text ("0123456789abcdef" * 2, also with a NUL byte added), not a
+        # generated key (audit round 5, I-5).
         return "text"
+    steps = sum(1 for left, right in zip(key_bytes, key_bytes[1:]) if abs(right - left) == 1)
+    if steps * 2 > len(key_bytes) - 1:
+        # bytes(range(32)): neighbouring bytes one apart, like a counter.
+        return "sequential"
     return None
 
 
@@ -517,6 +640,7 @@ _MASTER_KEY_MESSAGES = {
     "format": "MASTER_ENCRYPTION_KEY must be a 32-byte url-safe base64 key (Fernet.generate_key()).",
     "distinct": "MASTER_ENCRYPTION_KEY is not random (too few distinct bytes); generate one with Fernet.generate_key().",
     "text": "MASTER_ENCRYPTION_KEY is the encoding of typed text, not random bytes; generate one with Fernet.generate_key().",
+    "sequential": "MASTER_ENCRYPTION_KEY is bytes counting up or down, not random bytes; generate one with Fernet.generate_key().",
 }
 
 
@@ -539,16 +663,24 @@ DATABASE_URL_QUERY_KEY = re.compile(r"[a-z_]+")
 _DATABASE_URL_DRIVERS = frozenset({"psycopg2"})
 
 
-def _parse_database_url(database_url: str):
-    """The SQLAlchemy URL, or None when it cannot be parsed (also a port that is not a number)."""
+def _database_url_port_is_valid(database_url: str) -> bool:
     try:
-        url = make_url(database_url)
-        port = url.port  # make_url accepts any port text; reading it raises for a non-number
+        port = make_url(database_url).port  # make_url accepts any port text; reading it raises for a non-number
+    except ValueError:
+        return False
+    except (ArgumentError, TypeError):
+        return True  # not a URL at all; reported as an invalid URL, not as a port problem
+    return port is None or 0 < port <= 65535
+
+
+def _parse_database_url(database_url: str):
+    """The SQLAlchemy URL, or None when it cannot be parsed (also a port that is not a number from 1 to 65535)."""
+    if not _database_url_port_is_valid(database_url):
+        return None
+    try:
+        return make_url(database_url)
     except (ArgumentError, ValueError, TypeError):
         return None
-    if port is not None and not 0 < port <= 65535:
-        return None
-    return url
 
 
 def _query_key_as_libpq_reads_it(key: str) -> str:
@@ -584,6 +716,8 @@ _DATABASE_URL_CREDENTIAL_MESSAGE = (
 
 def _database_url_problem(database_url: str) -> str | None:
     """Problems with the URL itself; None when the password libpq will use is exactly the URL password."""
+    if not _database_url_port_is_valid(database_url):
+        return "DATABASE_URL has a port that is not a number from 1 to 65535."
     url = _parse_database_url(database_url)
     if url is None or url.get_backend_name() != "postgresql":
         return _INVALID_DATABASE_URL
@@ -598,6 +732,8 @@ def _database_url_problem(database_url: str) -> str | None:
             "DATABASE_URL query parameter names must be plain lowercase libpq keywords (letters and underscores, "
             "no spaces or other characters)."
         )
+    if not url.password:
+        return _INVALID_DATABASE_URL
     effective = effective_libpq_parameters(database_url)
     if effective is None:
         return _INVALID_DATABASE_URL
@@ -606,8 +742,6 @@ def _database_url_problem(database_url: str) -> str | None:
     found = sorted(set(effective) & (DATABASE_URL_CREDENTIAL_PARAMS - {"password"}))
     if found or effective.get("password") != url.password:
         return _DATABASE_URL_CREDENTIAL_MESSAGE.format(names=", ".join(found) or "password")
-    if url.password is None:
-        return _INVALID_DATABASE_URL
     return None
 
 
@@ -619,8 +753,8 @@ def _database_password_problems(settings: Settings) -> list[str]:
     elif is_weak_database_password(effective_libpq_parameters(settings.database_url)["password"]):
         problems.append(
             f"DATABASE_URL uses an empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) or well-known "
-            "database password (a common word with digits or symbols, keys typed in order, or the example value, "
-            "also in look-alike or fullwidth characters)."
+            "database password (a common word with digits, symbols or a few letters added, keys typed in order, a "
+            "repeated block, or the example value, also in look-alike or fullwidth characters)."
         )
     return problems + _postgres_password_problems(settings)
 
