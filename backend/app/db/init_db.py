@@ -1,6 +1,6 @@
 # File Path: backend/app/db/init_db.py
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-12T18:00:00+08:00
+# Version: v0.3
 
 from pathlib import Path
 
@@ -22,7 +22,10 @@ def _build_alembic_config() -> Config:
     backend_root = Path(__file__).resolve().parents[2]
     cfg = Config(str(backend_root / "alembic.ini"))
     cfg.set_main_option("script_location", str(backend_root / "alembic"))
-    cfg.set_main_option("sqlalchemy.url", get_settings().database_url)
+    # Alembic's Config is a ConfigParser, where "%" starts an interpolation. A strong password with characters
+    # such as "@", "/" or "%" is percent-encoded in DATABASE_URL ("%40"), which made init_db() fail and print
+    # the whole URL, password included, in the traceback (MS-D48). "%%" is ConfigParser's literal "%".
+    cfg.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
     return cfg
 
 
