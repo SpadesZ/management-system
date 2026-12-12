@@ -1,0 +1,52 @@
+# management-system SAI 版本登記（active-version 機制）
+# 入口：docs/SAI.md。狀態：PROPOSED → APPROVED → ACTIVE → SUPERSEDED。任一時間最多一個 ACTIVE。
+# 啟用程序（docs/SAI.md 第 18.2 節）：Owner 以自己的話明確核准某版本後，
+#   把該版 status 改 ACTIVE，填 approved_at、activated_at、approved_by、spec_commit（Owner 核准的 commit SHA），
+#   active_version 指向它，原 ACTIVE 版改 SUPERSEDED；用一個只改這些欄位的 commit 記錄。
+# blob 是 `git hash-object <path>` 的值，代表提議時引用的確切內容；SUPPORTING 文件會持續更新，blob 只供追溯。
+
+schema_version: 1
+project: SpadesZ/management-system
+canonical_entry: docs/SAI.md
+state_entry: PROJECT_STATE.md
+active_version: null   # 目前沒有 ACTIVE 版本
+
+versions:
+  - id: "SAI-MS v1.0.0"
+    status: PROPOSED
+    proposed_at: "2026-12-12"
+    proposed_on_branch: arch-contract-v2
+    proposed_on_parent_commit: fbf30716b654d598560eec5e0eba7d905cd829f8
+    approved_at: null
+    activated_at: null
+    approved_by: null
+    spec_commit: null   # Owner 核准後填入
+    supersedes: null
+    normative_refs:
+      - path: docs/SAI.md
+        blob: fc737722c21e3590dc8d02de381a8eb29029bd50
+      - path: docs/LLM_API_FinOps_V1.1_Strict_Plan.md
+        version: "v1.1.0 + §25 架構契約 v2（Owner 2026-12-12 核准）"
+        sections: "§25 全部；§1～21、§23～24 中未被 §25 取代的部分"
+        historical_sections: "§22 W1～W10 工期表；docs/SAI.md 第 17 節列出的被取代條文"
+        blob: 1d3b7767791caae80808c5c56f38a65293a5d631
+      - path: docs/M0_Acceptance_Matrix.md
+        version: "2026-12-11 凍結版（內容不可改）"
+        blob: 70a4e799f15d4bc7f47fd8cd88a6b14f25b1576a
+    supporting_refs:
+      - path: docs/Known_Defects.md
+        note: 缺陷狀態的權威來源
+        blob: dac6550a3fa5f4c49361e0fb1b873ccc667956b6
+      - path: docs/Threat_Model_and_Boundaries.md
+        blob: 53df5c136afcbf35bbcfa105379fb50e005caf3b
+      - path: README.md
+        blob: f5f6559e3ddcce35db93dbc4e92e6cb135c886dc
+      - path: docs/Runbook_Backup_Restore.md
+      - path: docs/Restore_Drill_Log.md
+      - path: docs/evidence/
+      - path: user使用流程.md
+    historical_refs:
+      - path: docs/GoLive_Acceptance_Checklist.md
+      - path: GoLive_Acceptance_Checklist.md
+      - path: TokenButler_開發設計規劃說明書.pdf
+      - path: docs/Workflow_Packaging_Review_2026-05-25.md

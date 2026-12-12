@@ -71,6 +71,7 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 此專案實作內部 LLM API 存取、帳號與成本管理。V1.1 是規劃與程式版本標籤，不代表正式部署或完整驗收。
 
 ### 文件入口
+- 單一權威規格（SAI）入口：[docs/SAI.md](docs/SAI.md)；目前狀態：[PROJECT_STATE.md](PROJECT_STATE.md)
 - 規劃書：[docs/LLM_API_FinOps_V1.1_Strict_Plan.md](docs/LLM_API_FinOps_V1.1_Strict_Plan.md)
 
 ### 技術棧
