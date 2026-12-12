@@ -1,6 +1,6 @@
 # File Path: backend/app/worker.py
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-12T21:00:00+08:00
+# Version: v0.4
 
 # Validate settings first (see app/main.py): a refused production start prints only the explanation.
 from app.core.config import load_settings_or_exit
@@ -13,6 +13,7 @@ from sqlalchemy import select  # noqa: E402
 
 from app.db.session import SessionLocal  # noqa: E402
 from app.db.init_db import init_db  # noqa: E402
+from app.db.seed import PublicAdminPasswordError  # noqa: E402
 from app.models.entities import AggregationJob, ExportJob  # noqa: E402
 from app.models.enums import JobStatus  # noqa: E402
 from app.services.assistant import cleanup_expired_assistant_messages  # noqa: E402
@@ -71,9 +72,14 @@ def run_worker_tick() -> None:
 
 
 def main() -> None:
+    import sys
     import time
 
-    init_db()
+    try:
+        init_db()
+    except PublicAdminPasswordError as exc:
+        print(str(exc), file=sys.stderr, flush=True)
+        raise SystemExit(1) from None
 
     while True:
         run_worker_tick()
