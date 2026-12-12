@@ -1,6 +1,6 @@
 # File Path: backend/tests/known_defects/test_kd_unit.py
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-12T18:00:00+08:00
+# Version: v0.4
 # Known-defect reproductions that need no running services.
 # Each test passes while the defect exists. See tests/known_defects/README.md.
 
@@ -405,3 +405,16 @@ def test_kd_ms_d37_missing_app_env_means_development_and_skips_every_check(monke
     assert validate_runtime_settings(settings) is settings
     assert settings.app_env == "development"
     assert settings.is_production_like is False
+
+
+def test_kd_ms_d47_common_word_with_an_extra_letter_or_rare_word_is_accepted():
+    """MS-D47: the password rules are a short word list plus patterns, not a blocklist of leaked passwords.
+    A very common word followed by digits, symbols and one more letter, or a common word not on the list, is
+    still accepted for the admin and database passwords (audit H N-3, repair cycle 4; M1 adds a blocklist)."""
+    from app.core.config import admin_password_issue, database_password_issue
+
+    for password in ("Welcome@2026x", "Changeme2026!x", "Football!2026a"):
+        # Correct behaviour: refused as a well-known password.
+        assert admin_password_issue(password) is None, password
+        assert database_password_issue(password) is None, password
+    assert admin_password_issue("Batman-2026!") is None  # "batman" is frequent but not on the short list

@@ -1,6 +1,6 @@
 # File Path: backend/tests/known_defects/test_kd_live.py
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-12T18:00:00+08:00
+# Version: v0.4
 # Known-defect reproductions that need the running stack (API, PostgreSQL, Redis).
 # Each test passes while the defect exists. See tests/known_defects/README.md.
 
@@ -289,9 +289,17 @@ def test_kd_ms_d40_manager_and_finance_read_approval_requests_of_every_departmen
         _, reader_email, reader = _admin_create_user(f"kd_d40_{role.lower()}", role)  # admin's department
         assert int(reader["department_id"]) != other_department_id
         reader_headers = _login(reader_email, USER_PASSWORD)
-        status, listing = _request("GET", "/approval-requests?page=1&page_size=200", headers=reader_headers)
-        assert status == 200, listing
-        seen = {int(item["id"]): item for item in listing["items"]}
+        # Read every page, so the result does not depend on the list order or on how many requests exist
+        # (finding G N8, repair cycle 4).
+        seen = {}
+        for page in range(1, 1000):
+            status, listing = _request(
+                "GET", f"/approval-requests?page={page}&page_size=200", headers=reader_headers
+            )
+            assert status == 200, listing
+            seen.update({int(item["id"]): item for item in listing["items"]})
+            if int(created["id"]) in seen or len(listing["items"]) < 200:
+                break
         # Correct behaviour: a reader outside the requester's department and management chain does not
         # see the request (department scope, as for budgets, see MS-D09 for the approval side).
         assert int(created["id"]) in seen, role
