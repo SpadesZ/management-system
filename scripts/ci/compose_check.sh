@@ -96,29 +96,44 @@ if [ "$STATUS" -ne 1 ] || ! echo "$OUTPUT" | grep -q "Refusing to start with APP
   exit 1
 fi
 
-echo "== production mode must refuse a weak password passed as a DATABASE_URL query parameter"
-# Every other setting is strong, so the only reason to refuse is ?password= (M0 gate S1, repair cycle 3).
+# Every other setting is strong in the runs below, so the only reason to refuse is the DATABASE_URL
+# (M0 gate S1; repair cycle 3: ?password=, repair cycle 4: keys with spaces or control characters, and a
+# fullwidth example password that PostgreSQL's SASLprep turns back into llm_finops).
 STRONG_DB_PASSWORD="Tr4il-Mix-Orbit-$(openssl rand -hex 6)"
-set +e
-OUTPUT="$("${COMPOSE[@]}" run --rm --no-deps \
-  -e APP_ENV=production -e DEBUG=false \
-  -e JWT_SECRET_KEY="$(openssl rand -hex 48)" \
-  -e MASTER_ENCRYPTION_KEY="$("$PY" -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" \
-  -e DEFAULT_ADMIN_PASSWORD="Vq9-$(openssl rand -hex 10)-Zk" \
-  -e POSTGRES_PASSWORD="${STRONG_DB_PASSWORD}" \
-  -e CORS_ALLOWED_ORIGINS=https://finops.example.com \
-  -e DATABASE_URL="postgresql+psycopg2://llm_finops:${STRONG_DB_PASSWORD}@postgres:5432/llm_finops?password=llm_finops" \
-  backend 2>&1)"
-STATUS=$?
-set -e
-echo "$OUTPUT" | grep -v "${STRONG_DB_PASSWORD}" | tail -12
-if [ "$STATUS" -ne 1 ] || ! echo "$OUTPUT" | grep -q "DATABASE_URL must not set connection credentials as query parameters"; then
-  echo "a weak password in a DATABASE_URL query parameter was not refused with exit code 1 (got ${STATUS})" >&2
-  exit 1
-fi
-if [ "$(echo "$OUTPUT" | grep -c "^ *- ")" -ne 1 ]; then
-  echo "expected exactly one refused setting in the output" >&2
-  echo "$OUTPUT" | grep -v "${STRONG_DB_PASSWORD}" >&2
-  exit 1
-fi
+refuse_database_url() {
+  local label="$1" database_url="$2" expected="$3" output status
+  echo "== production mode must refuse DATABASE_URL: ${label}"
+  set +e
+  output="$("${COMPOSE[@]}" run --rm --no-deps \
+    -e APP_ENV=production -e DEBUG=false \
+    -e JWT_SECRET_KEY="$(openssl rand -hex 48)" \
+    -e MASTER_ENCRYPTION_KEY="$("$PY" -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" \
+    -e DEFAULT_ADMIN_PASSWORD="Vq9-$(openssl rand -hex 10)-Zk" \
+    -e POSTGRES_PASSWORD="${STRONG_DB_PASSWORD}" \
+    -e CORS_ALLOWED_ORIGINS=https://finops.example.com \
+    -e DATABASE_URL="${database_url}" \
+    backend 2>&1)"
+  status=$?
+  set -e
+  echo "$output" | grep -v "${STRONG_DB_PASSWORD}" | tail -6
+  if [ "$status" -ne 1 ] || ! echo "$output" | grep -q "${expected}"; then
+    echo "DATABASE_URL (${label}) was not refused with exit code 1 (got ${status})" >&2
+    exit 1
+  fi
+  if [ "$(echo "$output" | grep -c "^ *- ")" -ne 1 ]; then
+    echo "expected exactly one refused setting in the output" >&2
+    echo "$output" | grep -v "${STRONG_DB_PASSWORD}" >&2
+    exit 1
+  fi
+}
+DB_URL_BASE="postgresql+psycopg2://llm_finops:${STRONG_DB_PASSWORD}@postgres:5432/llm_finops"
+CREDENTIALS_REFUSED="DATABASE_URL must not set connection credentials as query parameters"
+refuse_database_url "?password=" "${DB_URL_BASE}?password=llm_finops" "${CREDENTIALS_REFUSED}"
+refuse_database_url "?+password= (space before the key)" "${DB_URL_BASE}?+password=llm_finops" "${CREDENTIALS_REFUSED}"
+refuse_database_url "?password%20= (space after the key)" "${DB_URL_BASE}?password%20=llm_finops" "${CREDENTIALS_REFUSED}"
+refuse_database_url "?%0Bpassword= (vertical tab)" "${DB_URL_BASE}?%0Bpassword=llm_finops" "${CREDENTIALS_REFUSED}"
+FULLWIDTH_EXAMPLE="$("$PY" -c 'import urllib.parse;print(urllib.parse.quote("ｌｌｍ＿ｆｉｎｏｐｓ­­", safe=""))')"
+refuse_database_url "fullwidth example password with soft hyphens" \
+  "postgresql+psycopg2://llm_finops:${FULLWIDTH_EXAMPLE}@postgres:5432/llm_finops" \
+  "DATABASE_URL uses an empty, short"
 echo "== compose check passed"
