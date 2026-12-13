@@ -20,10 +20,11 @@
 | 項目 | 值 | 標記 |
 | --- | --- | --- |
 | 目前 phase | M0（工程地基） | 【已驗證】 |
-| 目前 milestone | M0 修正循環 3 | 【開發者回報】 |
+| 目前 milestone | M0 第 6 輪審核未通過，已上報 Owner（修正循環 1～5 已做；第 4、5、6 輪審核未通過） | 【開發者回報】 |
 | M0 正式驗收 | **尚未通過**（見第 3、6 項） | 【已驗證】 |
 | 實作分支 | `m0-engineering-foundation` | 【已驗證】 |
-| 實作分支遠端 HEAD | `1c294393563ba555c1593d2d10b24bf541496b73`（也是最後審核的 SHA；修正循環 3 尚未推送新 commit） | 【已驗證】 |
+| 實作分支遠端 HEAD | `b1037cb618e92fc8c717b6697360a41a5766018e`（修正循環 5；第 6 輪受審 SHA） | 【已驗證】 |
+| 保留的已審 SHA | `1c29439`（第 3 輪）、`1cc170f`（第 4 輪）、`236e2bd`（第 5 輪）、`b1037cb`（第 6 輪） | 【已驗證】 |
 | 文件分支 | `arch-contract-v2`（docs only，從 `1c29439` 開出；本檔所在 commit 的 parent 是 `fbf3071`） | 【已驗證】 |
 | `main` | `3b9fc18`（M0 基準，未變） | 【已驗證】 |
 
@@ -37,24 +38,26 @@
 | 架構契約 v2（計劃書 §25），Owner 2026-12-12 核准 | commit `694a0ea`、`fbf3071` | 【已驗證】 |
 | SAI 入口、版本登記、本檔 | 本檔所在 commit | 【已驗證】 |
 
+## 3a. 第 4～6 輪（2026-12-13 更新）
+
+- 第 4 輪 `1cc170f`：G 94（S1 不通過）、H 98。修正循環 4 → `236e2bd`。【開發者回報】
+- 第 5 輪 `236e2bd`：I 100、J 98（S1 不通過：開發模式種子的管理員在正式模式仍可用範例密碼登入）。修正循環 5 → `b1037cb`，CI run 48961436134 13/13 success。【CI 已驗證；分數開發者回報】
+- 第 6 輪 `b1037cb`：K、L 因額度用完中斷，沒有正式分數。兩人留下的原始證據與主代理 2026-12-13 自己重現（`m0-round6-owner-repro/`）都顯示 S1 缺口：角色寫成 `admin`／` ADMIN` 或非管理員角色的帳號帶範例密碼，正式模式可登入並拿到管理員權限；開發模式用弱但非範例的種子密碼，正式模式仍可登入；改 `DEFAULT_ADMIN_EMAIL` 後正式啟動 exit 3。判定第 6 輪不通過（連續第 3 次），依規則上報 Owner，不自行再修。【已驗證：本機 PG16 重現】
+
 ## 4. 目前工作與寫入所有權
 
 | 範圍 | 擁有者 | 目前工作 | 標記 |
 | --- | --- | --- | --- |
-| `m0-engineering-foundation` | 本任務的實作代理（Claude，task thread） | 修正循環 3，由該代理派出的另一個工作者執行。一次只有一個寫入者 | 【開發者回報】 |
+| `m0-engineering-foundation` | 本任務的實作代理（Claude，task thread） | 停在 Owner Gate：等 Owner 決定第 6 輪不通過後怎麼做。一次只有一個寫入者 | 【已驗證】 |
 | `arch-contract-v2` | 同上 | SAI 與本檔（docs only） | 【已驗證】 |
 | `main` | 只有 Owner 能核准合併 | 不動 | 【已驗證】 |
 | repo 設定、權限、可見度 | Owner | 不動 | 【已驗證】 |
 
 ## 5. 待辦與下一個授權動作
 
-下一個授權動作（依序）：
+下一個授權動作：**停在 Owner Gate。** 第 4、5、6 輪審核連續不通過，依「三次失敗後上報」規則，等 Owner 決定修正範圍與下一步。【已驗證】
 
-1. 完成 M0 修正循環 3：修 `DATABASE_URL` `?password=` 繞過（S1），並決定 compose 埠綁定、審批列表範圍的 phase。【開發者回報】
-2. 推送後 CI 全綠，重跑 M0 關卡。【提議：依凍結驗收表】
-3. 兩位**新的**獨立審核員審同一個最終 SHA。【§25.9 M0 列要求兩位審核員審同一最終 SHA；「新的」是主代理轉述的 Owner 要求，開發者回報】
-4. 整理完整證據包，交 Owner 正式驗收。【開發者回報：Owner 已要求，整理中】
-5. Owner 正式驗收 M0 後，才在隔離分支開始 M1。【已驗證：§25.9】
+Owner 決定後才可能的動作：修正循環 6 → CI → 兩位新審核員審同一最終 SHA → 證據包 → Owner 正式驗收 → 隔離分支開始 M1。【提議】
 
 並行、不阻擋上面：Owner 審閱並決定是否啟用 `SAI-MS v1.0.0`。【提議】
 
@@ -90,6 +93,8 @@ CI（`gh api repos/SpadesZ/management-system/actions/runs?branch=m0-engineering-
 
 | run | SHA | 結果 |
 | --- | --- | --- |
+| 48961436134 | `b1037cb` | success（13/13 jobs） |
+| 48955906773 | `236e2bd` | success（13/13 jobs） |
 | 48825409451 | `1c29439` | success（13/13 jobs） |
 | 48814944718 | `f5e72c6` | success |
 | 48809782378 | `7696fe8` | failure（compose 啟動競態，修正循環 1 修好並登記 MS-D34） |
@@ -103,6 +108,9 @@ CI（`gh api repos/SpadesZ/management-system/actions/runs?branch=m0-engineering-
 | A | 1 | `70a0c95` | 100 |
 | C、D | 2 | `f5e72c6` | 100、100 |
 | E、F | 3 | `1c29439` | 100、100 |
+| G、H | 4 | `1cc170f` | 94（S1 不通過）、98 |
+| I、J | 5 | `236e2bd` | 100、98（S1 不通過） |
+| K、L | 6 | `b1037cb` | 中斷，無分數；S1 缺口已重現 |
 
 證據位置：本任務工作筆記（專案共享資料夾，**不在 repo**）。檔名：
 - `audit-m0-A-round1.md`、`audit-m0-C-round2.md`、`audit-m0-D-round2.md`、`audit-m0-E-round3.md`、`audit-m0-F-round3.md`
@@ -122,7 +130,7 @@ repo 內證據：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-a
 
 | # | 待決事項 | 標記 |
 | --- | --- | --- |
-| P1 | M0 正式驗收（等修正循環 3、重審、證據包） | 【已驗證】 |
+| P1 | M0：第 6 輪不通過後的下一步（上報中） | 【已驗證】 |
 | P2 | 啟用 `SAI-MS v1.0.0` | 【提議】 |
 | P3 | compose 埠綁定與審批列表範圍屬 M0 還是 M1 | 【開發者回報】 |
 | P4 | `docs/SAI.md` 第 17 節衝突 K1（§25.9 M1 列需修正）與 K7（驗收 2～7、11 逐項編號） | 【提議】 |
@@ -209,6 +217,6 @@ repo 內證據：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-a
 
 ## 14. 最後驗證更新
 
-- 時間：2026-12-12T08:00:28Z（UTC）。
-- 方法：`git ls-remote origin`、`gh api .../actions/runs` 與 `.../runs/48825409451/jobs`、`git show 1c29439:<檔案>` 核對程式位置、讀審核與修正報告。
-- 更新者：本任務的文件工作者（`arch-contract-v2`）。
+- 時間：2026-12-13T07:40:00Z（UTC）。
+- 方法：`git rev-parse`、`gh api .../actions/runs/48961436134`、本機 PostgreSQL 16 重現第 6 輪缺口、讀審核與修正報告。
+- 更新者：本任務的實作代理（`arch-contract-v2`）。
