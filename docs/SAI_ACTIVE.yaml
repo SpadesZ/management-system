@@ -35,20 +35,24 @@ versions:
         parent_commit: b3b6e2f39b228b5640cfbbe748b89f595496095f
         note: 第 1 輪獨立審核 MS-R1（65 分）後在同一版本號內修訂；見 docs/SAI.md 第 19.2 節。仍為 PROPOSED，未核准、未啟用。
       - at: "2026-12-13"
+        commit: e1b78df536190c8044011fdd9190ba9f8f582596
         parent_commit: 3c240b6452afeb4b3a4ed3a140db9ac9b859cd07
-        note: 第 2 輪獨立審核 MS-R2（82 分）後在同一版本號內修訂；見 docs/SAI.md 第 19.3 節。本筆 commit SHA 無法在同一 commit 內自我參照，以 parent 記錄。仍為 PROPOSED，未核准、未啟用。
+        note: 第 2 輪獨立審核 MS-R2（82 分）後在同一版本號內修訂；見 docs/SAI.md 第 19.3 節。仍為 PROPOSED，未核准、未啟用。
+      - at: "2026-12-13"
+        parent_commit: e1b78df536190c8044011fdd9190ba9f8f582596
+        note: 第 3 輪獨立審核 MS-R3（86.5 分）後在同一版本號內修訂；見 docs/SAI.md 第 19.4 節。附錄 P 需求 118 → 125 條。本筆 commit SHA 無法在同一 commit 內自我參照，以 parent 記錄。仍為 PROPOSED，未核准、未啟用。
     normative_refs:
       - path: docs/SAI.md
-        blob: 92db0549bc318b08a9f1dc6a0f7809c8a416aa66
+        blob: 3602a97b642cf54bdd15aa9267b885cc328314db
       - path: docs/SAI_Product_Experience_and_Engineering.md
         note: 附錄 P 入口（第 P0～P3、P4.2～P8、P10 節）
-        blob: d66169691fe7860acdb4e006934b5cd4ae5e8069
+        blob: 774bd6e94bdebc8428343a22bc8da6056c73252c
       - path: docs/sai-p/P4_Screen_Specs.md
         note: 附錄 P 第 P4 節畫面規格
-        blob: 9e978b9902e72583dbb1d282182e8d2981aec9bf
+        blob: f066edc5667eeaff8bb67cd66df2bfabf1fa635b
       - path: docs/sai-p/P9_Traceability.md
         note: 附錄 P 第 P9 節追溯表
-        blob: 3f451f33c860be5e28094fcf3e289a204ece671a
+        blob: c4224e60e80ae474465c302aeba6c37bb51190a5
       - path: docs/LLM_API_FinOps_V1.1_Strict_Plan.md
         version: "v1.1.0 + §25 架構契約 v2（Owner 2026-12-12 核准）"
         sections: "§25 全部；§1～21、§23～24 中未被 §25 取代的部分"
