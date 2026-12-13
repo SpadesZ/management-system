@@ -1,6 +1,7 @@
 # management-system SAI 版本登記（active-version 機制）
 # 入口：docs/SAI.md。狀態：PROPOSED → APPROVED → ACTIVE → SUPERSEDED。任一時間最多一個 ACTIVE。
-# WITHDRAWN：從未啟用就被新提議取代的版本，保留不刪。
+# WITHDRAWN：從未啟用就被新提議取代的版本，保留不刪；不能再啟用。
+# PROPOSED 期間可在同一版本號內修訂（docs/SAI.md 第 18.1 節），每次修訂記在 revisions 並更新 blob。
 # 啟用程序（docs/SAI.md 第 18.2 節）：Owner 以自己的話明確核准某版本後，
 #   把該版 status 改 ACTIVE，填 approved_at、activated_at、approved_by、spec_commit（Owner 核准的 commit SHA），
 #   active_version 指向它，原 ACTIVE 版改 SUPERSEDED；用一個只改這些欄位的 commit 記錄。
@@ -24,15 +25,57 @@ versions:
     spec_commit: null   # Owner 核准後填入
     supersedes: null
     replaces_proposal: "SAI-MS v1.0.0"
+    revisions:
+      - at: "2026-12-13"
+        commit: b3b6e2f39b228b5640cfbbe748b89f595496095f
+        parent_commit: 470aa0f659941c66c2020fa2607e316f74d768aa
+        note: 首次提議
+      - at: "2026-12-13"
+        parent_commit: b3b6e2f39b228b5640cfbbe748b89f595496095f
+        note: 第 1 輪獨立審核 MS-R1（65 分）後在同一版本號內修訂；見 docs/SAI.md 第 19.2 節。仍為 PROPOSED，未核准、未啟用。
     normative_refs:
       - path: docs/SAI.md
+        blob: 32b73013516ed741a45aeb2d9a1897b937e11629
       - path: docs/SAI_Product_Experience_and_Engineering.md
-        note: 附錄 P（v1.1.0 新增）
+        note: 附錄 P 入口（第 P0～P3、P4.2～P8、P10 節）
+        blob: 13a5136ed4bdb44bccbf5583dc7e3aedfdbf122a
+      - path: docs/sai-p/P4_Screen_Specs.md
+        note: 附錄 P 第 P4 節畫面規格
+        blob: 5aff748489da1855a6ee785c665085d37eb6ba95
+      - path: docs/sai-p/P9_Traceability.md
+        note: 附錄 P 第 P9 節追溯表
+        blob: 0930fe2c04e4169da14efc16202a82f367d720d4
       - path: docs/LLM_API_FinOps_V1.1_Strict_Plan.md
         version: "v1.1.0 + §25 架構契約 v2（Owner 2026-12-12 核准）"
+        sections: "§25 全部；§1～21、§23～24 中未被 §25 取代的部分"
+        historical_sections: "§22 W1～W10 工期表；docs/SAI.md 第 17 節列出的被取代條文"
+        blob: 1d3b7767791caae80808c5c56f38a65293a5d631
       - path: docs/M0_Acceptance_Matrix.md
         version: "2026-12-11 凍結版（內容不可改）"
-    supporting_refs: "同 SAI-MS v1.0.0"
+        blob: 70a4e799f15d4bc7f47fd8cd88a6b14f25b1576a
+    supporting_refs:
+      - path: docs/Known_Defects.md
+        note: 缺陷狀態的權威來源
+        blob: dac6550a3fa5f4c49361e0fb1b873ccc667956b6
+      - path: docs/Threat_Model_and_Boundaries.md
+        blob: 53df5c136afcbf35bbcfa105379fb50e005caf3b
+      - path: README.md
+        blob: f5f6559e3ddcce35db93dbc4e92e6cb135c886dc
+      - path: docs/Runbook_Backup_Restore.md
+        blob: 6d43b8f07b03e9527c7bc74f0e2ed940aca31c78
+      - path: docs/Restore_Drill_Log.md
+        blob: 8ebe822b971508815d0f31366ffdae419f3e927f
+      - path: docs/evidence/npm-audit-2026-12-11.txt
+        blob: d958c49e513eac284d51327e17ea818c277dcae6
+      - path: docs/evidence/pip-audit-2026-12-11.txt
+        blob: 800a43e9a7abb4e80c9e30be2654ce7c9e9f68b3
+      - path: user使用流程.md
+        blob: d0f04d540dc50f31cf96911eb73151da3439fc53
+    historical_refs:
+      - path: docs/GoLive_Acceptance_Checklist.md
+      - path: GoLive_Acceptance_Checklist.md
+      - path: TokenButler_開發設計規劃說明書.pdf
+      - path: docs/Workflow_Packaging_Review_2026-05-25.md
 
   - id: "SAI-MS v1.0.0"
     status: WITHDRAWN   # 從未啟用；由 SAI-MS v1.1.0 提議取代（2026-12-13）
