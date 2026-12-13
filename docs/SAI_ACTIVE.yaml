@@ -1,5 +1,6 @@
 # management-system SAI 版本登記（active-version 機制）
 # 入口：docs/SAI.md。狀態：PROPOSED → APPROVED → ACTIVE → SUPERSEDED。任一時間最多一個 ACTIVE。
+# WITHDRAWN：從未啟用就被新提議取代的版本，保留不刪。
 # 啟用程序（docs/SAI.md 第 18.2 節）：Owner 以自己的話明確核准某版本後，
 #   把該版 status 改 ACTIVE，填 approved_at、activated_at、approved_by、spec_commit（Owner 核准的 commit SHA），
 #   active_version 指向它，原 ACTIVE 版改 SUPERSEDED；用一個只改這些欄位的 commit 記錄。
@@ -12,8 +13,29 @@ state_entry: PROJECT_STATE.md
 active_version: null   # 目前沒有 ACTIVE 版本
 
 versions:
-  - id: "SAI-MS v1.0.0"
+  - id: "SAI-MS v1.1.0"
     status: PROPOSED
+    proposed_at: "2026-12-13"
+    proposed_on_branch: arch-contract-v2
+    proposed_on_parent_commit: 470aa0f659941c66c2020fa2607e316f74d768aa
+    approved_at: null
+    activated_at: null
+    approved_by: null
+    spec_commit: null   # Owner 核准後填入
+    supersedes: null
+    replaces_proposal: "SAI-MS v1.0.0"
+    normative_refs:
+      - path: docs/SAI.md
+      - path: docs/SAI_Product_Experience_and_Engineering.md
+        note: 附錄 P（v1.1.0 新增）
+      - path: docs/LLM_API_FinOps_V1.1_Strict_Plan.md
+        version: "v1.1.0 + §25 架構契約 v2（Owner 2026-12-12 核准）"
+      - path: docs/M0_Acceptance_Matrix.md
+        version: "2026-12-11 凍結版（內容不可改）"
+    supporting_refs: "同 SAI-MS v1.0.0"
+
+  - id: "SAI-MS v1.0.0"
+    status: WITHDRAWN   # 從未啟用；由 SAI-MS v1.1.0 提議取代（2026-12-13）
     proposed_at: "2026-12-12"
     proposed_on_branch: arch-contract-v2
     proposed_on_parent_commit: fbf30716b654d598560eec5e0eba7d905cd829f8
