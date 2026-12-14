@@ -12,7 +12,7 @@ frozen_at: '2026-12-14'
 spec_branch: arch-contract-v2
 parent_commit: 2c7bc8ed1d120eee9cfdf569bdcc597b8f5ed05f
 regression_baseline_commit: 7d625bc1e07719f865ecf4f46b2f390e91a64fdc
-candidate_commit: null
+candidate_commit: 65946e2876d271a71c04954d9c318b4934eda362
 candidate_commit_explanation:
   - 候選 commit（A）是規範內容的最後一個 commit。檔案無法寫入自己所在 commit 的 SHA，所以 A 上的本檔 candidate_commit 是 null。
   - 緊接的紀錄 commit（B）只改本檔與 PROJECT_STATE.md，把 A 的完整 40 字元 SHA 填入 candidate_commit；B 不改任何規範引用檔、版本指標或檢查器檔案，所以 A 與 B 上這些檔案的雜湊相同。
@@ -23,7 +23,7 @@ author_rewrite:
   reason: Owner 要求 GitHub 上不能有任何 AI 署名。arch-contract-v2 與 m0-engineering-foundation 共 48 個 commit 的作者與提交者改為 SpadesZ，舊簽章移除，強制推送。
   map: docs/sai-freeze/SHA-REWRITE-2026-12-14.tsv（舊 SHA → 新 SHA；每個 commit 的 tree 逐位元組相同）
   reviewed_content_commit: b17a81c2d7efa2ff20457d7f17e84c14a42a5e09（改寫前 85fc5a6c8ba023d85efe44359541f4ee20c376f4；最終獨立審核 MS-RC2-REVIEW 審的是這份內容）
-  candidate_vs_reviewed: 本候選 commit 與受審內容的差異只有：(1) 文件內的舊 commit SHA 換成新 SHA（docs/evidence/ 原始輸出不改）；(2) PROJECT_STATE.md 一行改掉 AI 名稱；(3) P11 第 2 節一處本機路徑改寫為「本機唯讀拷貝」；(4) .gitleaksignore 指紋換成新 SHA 與註解；(5) 新增本對照檔；(6) 本凍結清單的 parent_commit、雜湊與本節。沒有任何需求、驗收或規則的文字改變。核對方式見審核紀錄 sai-review/ms-rewrite-2026-12-14/equivalence.txt（repo 外）。
+  candidate_vs_reviewed: 本候選 commit 與受審內容的差異只有：(1) 文件內的舊 commit SHA 換成新 SHA（docs/evidence/ 原始輸出與 rc.1 凍結清單原封不改）；(2) PROJECT_STATE.md 一行改掉 AI 名稱；(3) P11 第 2 節一處本機路徑改寫為「本機唯讀拷貝」；(4) .gitleaksignore 指紋換成新 SHA 與註解；(5) 新增本對照檔；(6) 本凍結清單的 parent_commit、雜湊與本節。沒有任何需求、驗收或規則的文字改變。核對方式見審核紀錄 sai-review/ms-rewrite-2026-12-14/equivalence.txt（repo 外）。
 failed_predecessor:
   version_id: SAI-MS v1.2.0-rc.1
   status: FAILED
