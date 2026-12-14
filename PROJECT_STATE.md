@@ -16,7 +16,7 @@
 - 2026-12-14 依 MS-FINAL 與 Chief Auditor 2026-12-14 定點修正指示發 `v1.2.0-rc.2`（`docs/SAI.md` 第 19.6 節）：從 `4e294ed` 還原五個畫面規格與 S-023 的兩項說明／驗收；repo 內新增回歸檢查器 `tools/sai_check/`（對照 `4e294ed`）與 Owner 授權檔 `docs/sai-owner-authorizations.json`（空，沒有任何授權）；P11 加出口授權票證、DNS 交接、正面對照與分層獨立測試 OB-T18～T23、現有不安全路徑的暫行不可用；`docs/SAI.md` 第 20.2 節分出延後的架構決定、延後的產品功能、安全不變式 SI-1～SI-6；修 MS-FINAL 其餘全部發現。需求仍是 139 條。逐項對照在審核紀錄資料夾 `sai-review/MS-RC2-fixes.md`，檢查器輸出在 `sai-review/ms-rc2-checks/`（repo 外）。【已驗證：本檔所在分支】
 - 審核迴圈（v1.1.0，分數保留不改）：第 1 輪 MS-R1 65 分（受審 `b3b6e2f39b228b5640cfbbe748b89f595496095f`）、第 2 輪 MS-R2 82 分（`3c240b6452afeb4b3a4ed3a140db9ac9b859cd07`）、第 3 輪 MS-R3 86.5 分（`e1b78df536190c8044011fdd9190ba9f8f582596`）、第 4 輪 MS-R4 **92 分**（`4e294ede6c5b24b55aa4f8be38691ac283e849a7`，4 項 Medium、8 項 Low、無 High／Critical）。【分數：開發者回報（審核員報告，未由第三方重算）；SHA：已驗證】
 - （歷史）2026-12-14 依 MS-R4 與 Owner／Chief Auditor 2026-12-13 整合審查做一次定點修正，發新版本號 v1.2.0-rc.1（`docs/SAI.md` 第 19.5 節）：新增出站連線安全契約 `docs/sai-p/P11_Outbound_Connection_Security.md`、MS-BE-045 compose 埠綁定、S-023A～D、MS-PRD-017、MS-NFR-014、治理第 20 節；附錄 P 125 → 139 條。逐項對照在審核紀錄資料夾的 `MS-final-mapping.md`（repo 外）。【已驗證：本檔所在分支】
-- 凍結清單（rc.2）：`docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`（版本、候選 commit 完整 SHA、每個規範引用與檢查器檔案的 git blob＋sha256、檢查指令與預期輸出、驗收清單、未決決定與安全不變式登記、提議的啟用條件）。**rc.2 候選 commit（內容）：`（待紀錄 commit 填入）`**（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
+- 凍結清單（rc.2）：`docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`（版本、候選 commit 完整 SHA、每個規範引用與檢查器檔案的 git blob＋sha256、檢查指令與預期輸出、驗收清單、未決決定與安全不變式登記、提議的啟用條件）。**rc.2 候選 commit（內容）：`85fc5a6c8ba023d85efe44359541f4ee20c376f4`**（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
 - rc.1 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（候選 `2d093828cafdde194812e7f5f365281c9377409c`）原封保留，不再修改。【已驗證】
 - 下一步：rc.2 交新的獨立最終審查（不提供先前分數、不指導審核員）；若再不通過，停下並回報未解發現，不無限重審。之後由 Owner 決定是否核准**版本號＋完整候選 SHA**。在此之前兩個候選都 HOLD，不啟用。【已驗證：Chief Auditor 2026-12-14 指示】
 - 啟用的規格 SHA：**無**（等最終審查與 Owner 核准完整 SHA）。【已驗證】
@@ -32,7 +32,7 @@
 | 實作分支 | `m0-engineering-foundation` | 【已驗證】 |
 | 實作分支遠端 HEAD | `b1037cb618e92fc8c717b6697360a41a5766018e`（修正循環 5；第 6 輪受審 SHA） | 【已驗證】 |
 | 保留的已審 SHA | `1c29439`（第 3 輪）、`1cc170f`（第 4 輪）、`236e2bd`（第 5 輪）、`b1037cb`（第 6 輪） | 【已驗證】 |
-| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `1c29439` 開出）。v1.1.0：首次提議 `b3b6e2f`（parent `470aa0f`）、MS-R1 後 `3c240b6`、MS-R2 後 `e1b78df`、MS-R3 後 `4e294ede6c5b24b55aa4f8be38691ac283e849a7`（MS-R4 受審）。v1.2.0-rc.1（FAILED）：候選（內容）commit `2d093828cafdde194812e7f5f365281c9377409c`（parent `4e294ed`）、紀錄 commit `31a06202efcf1bc2e93367c164308394550d2acb`。v1.2.0-rc.2：候選（內容）commit `（待紀錄 commit 填入）`（parent `31a0620`），其後一個只改凍結清單與本檔的紀錄 commit | 【已驗證】 |
+| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `1c29439` 開出）。v1.1.0：首次提議 `b3b6e2f`（parent `470aa0f`）、MS-R1 後 `3c240b6`、MS-R2 後 `e1b78df`、MS-R3 後 `4e294ede6c5b24b55aa4f8be38691ac283e849a7`（MS-R4 受審）。v1.2.0-rc.1（FAILED）：候選（內容）commit `2d093828cafdde194812e7f5f365281c9377409c`（parent `4e294ed`）、紀錄 commit `31a06202efcf1bc2e93367c164308394550d2acb`。v1.2.0-rc.2：候選（內容）commit `85fc5a6c8ba023d85efe44359541f4ee20c376f4`（parent `31a0620`），其後一個只改凍結清單與本檔的紀錄 commit | 【已驗證】 |
 | 分支角色 | 規格只看 `arch-contract-v2` 的 `docs/SAI_ACTIVE.yaml`；`m0-engineering-foundation` 是實作分支，它的 `docs/` 可能是舊規格副本，不能當規格；`main` 不是規格（`docs/SAI.md` 第 20.4 節） | 【已驗證】 |
 | `main` | `3b9fc18`（M0 基準，未變） | 【已驗證】 |
 
@@ -47,7 +47,7 @@
 | SAI 入口、版本登記、本檔 | commit `a59374d`（v1.0.0，已 WITHDRAWN） | 【已驗證】 |
 | `SAI-MS v1.1.0` 提議（附錄 P） | commit `b3b6e2f`（首次提議）；`3c240b6`（MS-R1 後修訂）；`e1b78df`（MS-R2 後修訂）；`4e294ed`（MS-R3 後修訂，MS-R4 受審）。已 SUPERSEDED，從未核准、從未啟用 | 【已驗證】 |
 | `SAI-MS v1.2.0-rc.1` 最終啟用候選版（**FAILED**，MS-FINAL 87.5 分） | 候選 commit `2d093828cafdde194812e7f5f365281c9377409c`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（保留不改） | 【已驗證】 |
-| `SAI-MS v1.2.0-rc.2` 最終啟用候選版 | 候選 commit `（待紀錄 commit 填入）`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`；檢查器 `tools/sai_check/`。未核准、未啟用、HOLD；**SAI 品質審核不等於實作驗收**（`docs/SAI.md` 第 20.7 節） | 【已驗證】 |
+| `SAI-MS v1.2.0-rc.2` 最終啟用候選版 | 候選 commit `85fc5a6c8ba023d85efe44359541f4ee20c376f4`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`；檢查器 `tools/sai_check/`。未核准、未啟用、HOLD；**SAI 品質審核不等於實作驗收**（`docs/SAI.md` 第 20.7 節） | 【已驗證】 |
 
 ## 3a. 第 4～6 輪（2026-12-13 更新）
 
@@ -239,6 +239,6 @@ repo 內證據：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-a
 
 ## 14. 最後驗證更新
 
-- 時間：2026-12-14（UTC）。rc.2 候選 commit `（待紀錄 commit 填入）` 推到遠端 `arch-contract-v2` 的結果見紀錄 commit；本次紀錄 commit 只改 rc.2 凍結清單與本檔。
+- 時間：2026-12-14（UTC）。rc.2 候選 commit `85fc5a6c8ba023d85efe44359541f4ee20c376f4` 推到遠端 `arch-contract-v2`；推送結果記在審核紀錄 `sai-review/MS-RC2-fixes.md`（紀錄 commit 無法記載自己的推送結果）。本次紀錄 commit 只改 rc.2 凍結清單與本檔。
 - 方法：`git diff 4e294ed` 逐檔比對需求列、畫面規格、驗收、規範引用與閘門（回歸比對）；`python3 tools/sai_check/check.py` 與 `python3 -m unittest discover -s tools/sai_check -p 'test_*.py'`（輸出存在審核紀錄資料夾 `sai-review/ms-rc2-checks/`）；讀 `b1037cb` 程式查證出站路徑現況（`backend/app/api/routers/lava.py`、`backend/app/services/assistant.py`、`backend/app/services/gateway_provider.py`、`backend/app/db/seed.py`）。前一版本檔把種子路徑寫成 `backend/app/seed.py`（不存在），已更正為 `backend/app/db/seed.py`（MS-FINAL F-5）。M0 部分沿用 2026-12-13T07:40:00Z 的驗證。
 - 更新者：本任務的規格修正代理（`arch-contract-v2`）。

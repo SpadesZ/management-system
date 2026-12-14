@@ -12,7 +12,7 @@ frozen_at: '2026-12-14'
 spec_branch: arch-contract-v2
 parent_commit: 31a06202efcf1bc2e93367c164308394550d2acb
 regression_baseline_commit: 4e294ede6c5b24b55aa4f8be38691ac283e849a7
-candidate_commit: null
+candidate_commit: 85fc5a6c8ba023d85efe44359541f4ee20c376f4
 candidate_commit_explanation:
   - 候選 commit（A）是規範內容的最後一個 commit。檔案無法寫入自己所在 commit 的 SHA，所以 A 上的本檔 candidate_commit 是 null。
   - 緊接的紀錄 commit（B）只改本檔與 PROJECT_STATE.md，把 A 的完整 40 字元 SHA 填入 candidate_commit；B 不改任何規範引用檔、版本指標或檢查器檔案，所以 A 與 B 上這些檔案的雜湊相同。
