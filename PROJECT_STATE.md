@@ -14,7 +14,7 @@
 - SAI 版本：`SAI-MS v1.2.0-rc.1`，狀態 **FINAL_ACTIVATION_CANDIDATE（最終啟用候選版）**，**未核准、未啟用**；`docs/SAI_ACTIVE.yaml` 的 `active_version` 仍是 null。`SAI-MS v1.1.0` 改 SUPERSEDED（從未啟用）；`v1.0.0` 是 WITHDRAWN。【已驗證】（`docs/SAI_ACTIVE.yaml`）
 - 審核迴圈（v1.1.0，分數保留不改）：第 1 輪 MS-R1 65 分（受審 `b3b6e2f39b228b5640cfbbe748b89f595496095f`）、第 2 輪 MS-R2 82 分（`3c240b6452afeb4b3a4ed3a140db9ac9b859cd07`）、第 3 輪 MS-R3 86.5 分（`e1b78df536190c8044011fdd9190ba9f8f582596`）、第 4 輪 MS-R4 **92 分**（`4e294ede6c5b24b55aa4f8be38691ac283e849a7`，4 項 Medium、8 項 Low、無 High／Critical）。【分數：開發者回報（審核員報告，未由第三方重算）；SHA：已驗證】
 - 2026-12-14 依 MS-R4 與 Owner／Chief Auditor 2026-12-13 整合審查做一次定點修正，發新版本號 v1.2.0-rc.1（`docs/SAI.md` 第 19.5 節）：新增出站連線安全契約 `docs/sai-p/P11_Outbound_Connection_Security.md`、MS-BE-045 compose 埠綁定、S-023A～D、MS-PRD-017、MS-NFR-014、治理第 20 節；附錄 P 125 → 139 條。逐項對照在審核紀錄資料夾的 `MS-final-mapping.md`（repo 外）。【已驗證：本檔所在分支】
-- 凍結清單：`docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（版本、候選 commit 完整 SHA、每個規範引用的 git blob＋sha256、驗收清單、未決決定登記、提議的啟用條件）。候選 commit 的完整 SHA 見該檔 `candidate_commit`（紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。【已驗證】
+- 凍結清單：`docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（版本、候選 commit 完整 SHA、每個規範引用的 git blob＋sha256、驗收清單、未決決定登記、提議的啟用條件）。**候選 commit（內容）：`2d093828cafdde194812e7f5f365281c9377409c`**，已寫入該檔 `candidate_commit`（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
 - 下一步：交 Chief Auditor 最終審查（新的獨立審核員，不提供先前分數）；之後由 Owner 決定是否核准**版本號＋完整候選 SHA**。在此之前不啟用。【已驗證：Owner 指示】
 - 啟用的規格 SHA：**無**（等 Chief Auditor 最終審查與 Owner 核准完整 SHA）。【已驗證】
 - 啟用前有拘束力的：計劃書 §25（Owner 2026-12-12 核准）、凍結的 `docs/M0_Acceptance_Matrix.md`、`docs/SAI.md` 第 13 節的 Owner 決定。【已驗證】
@@ -29,7 +29,7 @@
 | 實作分支 | `m0-engineering-foundation` | 【已驗證】 |
 | 實作分支遠端 HEAD | `b1037cb618e92fc8c717b6697360a41a5766018e`（修正循環 5；第 6 輪受審 SHA） | 【已驗證】 |
 | 保留的已審 SHA | `1c29439`（第 3 輪）、`1cc170f`（第 4 輪）、`236e2bd`（第 5 輪）、`b1037cb`（第 6 輪） | 【已驗證】 |
-| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `1c29439` 開出）。v1.1.0：首次提議 `b3b6e2f`（parent `470aa0f`）、MS-R1 後 `3c240b6`、MS-R2 後 `e1b78df`、MS-R3 後 `4e294ede6c5b24b55aa4f8be38691ac283e849a7`（MS-R4 受審）。v1.2.0-rc.1：內容 commit 的 parent 是 `4e294ed`；完整 SHA 見凍結清單 `candidate_commit` | 【已驗證】 |
+| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `1c29439` 開出）。v1.1.0：首次提議 `b3b6e2f`（parent `470aa0f`）、MS-R1 後 `3c240b6`、MS-R2 後 `e1b78df`、MS-R3 後 `4e294ede6c5b24b55aa4f8be38691ac283e849a7`（MS-R4 受審）。v1.2.0-rc.1：候選（內容）commit `2d093828cafdde194812e7f5f365281c9377409c`（parent `4e294ed`），其後一個只改凍結清單與本檔的紀錄 commit | 【已驗證】 |
 | 分支角色 | 規格只看 `arch-contract-v2` 的 `docs/SAI_ACTIVE.yaml`；`m0-engineering-foundation` 是實作分支，它的 `docs/` 可能是舊規格副本，不能當規格；`main` 不是規格（`docs/SAI.md` 第 20.4 節） | 【已驗證】 |
 | `main` | `3b9fc18`（M0 基準，未變） | 【已驗證】 |
 
@@ -43,7 +43,7 @@
 | 架構契約 v2（計劃書 §25），Owner 2026-12-12 核准 | commit `694a0ea`、`fbf3071` | 【已驗證】 |
 | SAI 入口、版本登記、本檔 | commit `a59374d`（v1.0.0，已 WITHDRAWN） | 【已驗證】 |
 | `SAI-MS v1.1.0` 提議（附錄 P） | commit `b3b6e2f`（首次提議）；`3c240b6`（MS-R1 後修訂）；`e1b78df`（MS-R2 後修訂）；`4e294ed`（MS-R3 後修訂，MS-R4 受審）。已 SUPERSEDED，從未核准、從未啟用 | 【已驗證】 |
-| `SAI-MS v1.2.0-rc.1` 最終啟用候選版 | 內容 commit 見凍結清單 `candidate_commit`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`。未核准、未啟用；**SAI 品質審核不等於實作驗收**（`docs/SAI.md` 第 20.7 節） | 【已驗證】 |
+| `SAI-MS v1.2.0-rc.1` 最終啟用候選版 | 候選 commit `2d093828cafdde194812e7f5f365281c9377409c`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`。未核准、未啟用；**SAI 品質審核不等於實作驗收**（`docs/SAI.md` 第 20.7 節） | 【已驗證】 |
 
 ## 3a. 第 4～6 輪（2026-12-13 更新）
 
@@ -234,6 +234,6 @@ repo 內證據：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-a
 
 ## 14. 最後驗證更新
 
-- 時間：2026-12-14（UTC，紀錄 commit 前）。
+- 時間：2026-12-14（UTC）。候選 commit `2d093828cafdde194812e7f5f365281c9377409c` 已推到遠端 `arch-contract-v2`（`git ls-remote` 核對）；本次紀錄 commit 只改凍結清單與本檔。
 - 方法：`git ls-remote origin arch-contract-v2`（修正前遠端是 `4e294ede6c5b24b55aa4f8be38691ac283e849a7`）；`git show 4e294ed:<路徑> | git hash-object --stdin` 核對 v1.1.0 登記的 blob（全部相符）；讀 `b1037cb` 程式查證 P11 出站路徑現況（`backend/app/services/gateway_provider.py`、`backend/app/api/routers/assistant.py`、`backend/app/api/routers/lava.py`、`backend/app/core/config.py`、`backend/app/seed.py`）與 compose 綁定（`docker-compose.yml`；`git merge-base --is-ancestor 7d58c12 b1037cb` 成立）；審核紀錄資料夾的 `ms-final-checks/check.py` 比對附錄 P 需求表與追溯表（139 條逐列一致）、各 phase 數量、引用 ID 存在、PX／K 編號連續、`SAI_ACTIVE.yaml` 與凍結清單可解析且每個規範引用的 blob 與 sha256 相符；M0 部分沿用 2026-12-13T07:40:00Z 的驗證。
 - 更新者：本任務的規格修正代理（`arch-contract-v2`）。
