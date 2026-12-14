@@ -1,6 +1,6 @@
 # SAI-MS 附錄 P：產品定位、使用者體驗、前端與後端工程
 
-- 版本：隨 `SAI-MS v1.2.0-rc.1` 提議（FINAL_ACTIVATION_CANDIDATE，**未啟用**；`v1.1.0` 已 SUPERSEDED）。啟用後為 NORMATIVE，優先序與 `docs/SAI.md` 第 0 節相同。本版已依第 1 輪獨立審核（MS-R1，65/100）、第 2 輪（MS-R2，82/100）、第 3 輪（MS-R3，86.5/100）、第 4 輪（MS-R4，92/100）與 Chief Auditor 2026-12-13 整合審查修訂，修訂內容見 `docs/SAI.md` 第 19.2～19.5 節。
+- 版本：隨 `SAI-MS v1.2.0-rc.2` 提議（FINAL_ACTIVATION_CANDIDATE，**未啟用**；`v1.2.0-rc.1` 最終審查 87.5 分未通過，狀態 FAILED；`v1.1.0` 已 SUPERSEDED）。啟用後為 NORMATIVE，優先序與 `docs/SAI.md` 第 0 節相同。本版已依第 1 輪獨立審核（MS-R1，65/100）、第 2 輪（MS-R2，82/100）、第 3 輪（MS-R3，86.5/100）、第 4 輪（MS-R4，92/100）與 Chief Auditor 2026-12-13 整合審查修訂，修訂內容見 `docs/SAI.md` 第 19.2～19.6 節（第 19.6 節是 rc.2 依最終審查 MS-FINAL 與 Chief Auditor 2026-12-14 指示的修訂）。
 - 用途：把「最終產品長什麼樣、使用者看到什麼、前後端要做到什麼水準」寫成可驗收的需求。`docs/SAI.md` 是入口；本附錄補上 v1.0.0 沒有寫的產品、前端、後端工程需求。
 - 附錄 P 由四個檔案組成，四者一起構成附錄 P，一起登記在 `docs/SAI_ACTIVE.yaml`：
   1. 本檔：定位、使用者、需求表、工程規範、未決事項。
@@ -273,7 +273,7 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | IT／平台管理員 | ADMIN | 新增供應商帳號與金鑰；設定模型與限制；管理使用者 | 設定不出錯、改動可回復 |
 | 資安 | SECURITY | 看金鑰風險與安全事件；停用外洩金鑰；憑證治理 | 立即處理、證據完整 |
 | 稽核 | AUDITOR | 查稽核紀錄；匯出證據 | 唯讀、完整、不可竄改 |
-| 租戶擁有者（M1 新增） | TENANT_OWNER【提議，PX-1】 | 接受開通邀請並完成組織設定（S-056）、邀請管理員、看整體用量、同意外部資料傳送、授權支援存取（S-061） | 上手快、責任清楚、知道我方誰看過資料 |
+| 租戶擁有者（M1 新增） | TENANT_OWNER【提議，PX-1；決策相依：Owner 決定前不得實作本角色與它專屬的動作，相關動作維持關閉，見 `docs/SAI.md` 第 20.2 節】 | 接受開通邀請並完成組織設定（S-056）、邀請管理員、看整體用量、同意外部資料傳送、授權支援存取（S-061） | 上手快、責任清楚、知道我方誰看過資料 |
 
 規則：一個帳號可有多個角色（M1）；畫面依伺服器回傳的權限清單顯示，不依角色名稱寫死（MS-FE-003）。以上都是**租戶角色**；我方的平台營運角色見 P2.3，兩者不能出現在同一個帳號上。
 
@@ -538,11 +538,11 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | ID | 優先 | Phase | 需求 | 現況（b1037cb） | 驗收：情境 → 期望 → 門檻 |
 | --- | --- | --- | --- | --- | --- |
 | MS-FE-001 | Must | M1b | 型別安全的 API：由後端 OpenAPI 產生 TypeScript client；CI 檢查產生結果與提交的一致。 | 無（`frontend/src/api/endpoints.ts` 手寫） | auto：CI 重新產生 client 後 `git diff --exit-code` → 無差異；改後端回應欄位不改前端 → 型別檢查失敗 |
-| MS-FE-002 | Must | M1 | 認證採**單一模型**：伺服器端不透明 session（PX-2 選項 A，限同站同源部署），沒有獨立的存取權杖、沒有 refresh 權杖、瀏覽器不持有任何 JWT；細節與時序見 P5.1。前端不在記憶體或 storage 快取 CSRF 值，每次送出前從 cookie 讀。 | 無（G4） | auto：XSS 測試頁執行 `document.cookie` 與讀 `localStorage`／`sessionStorage`／IndexedDB → 取不到 session 值 → 0；auto：登出後用舊 cookie 呼叫 API → 401；auto：跨站頁面送 POST（無 CSRF 權杖）→ 403 `CSRF_FAILED`；auto：閒置 30 分鐘（測試時鐘加速）→ 自動登出；auto（多分頁）：開 2 個分頁，強制 session 例行輪替 → 兩個分頁在輪替後 5 秒內各送 20 個 POST → CSRF 失敗 0 次、401 0 次；auto：一個分頁登出 → 另一分頁 ≤ 2 秒內顯示登入頁 → 100% |
+| MS-FE-002 | Must | M1 | 【決策相依 PX-2，見 `docs/SAI.md` 第 20.2 節：Owner 決定前本條的認證機制不得開始實作；不論決定為何，SI-4 照樣生效】認證採**單一模型**：伺服器端不透明 session（PX-2 選項 A，限同站同源部署），沒有獨立的存取權杖、沒有 refresh 權杖、瀏覽器不持有任何 JWT；細節與時序見 P5.1。前端不在記憶體或 storage 快取 CSRF 值，每次送出前從 cookie 讀。 | 無（G4） | auto：XSS 測試頁執行 `document.cookie` 與讀 `localStorage`／`sessionStorage`／IndexedDB → 取不到 session 值 → 0；auto：登出後用舊 cookie 呼叫 API → 401；auto：跨站頁面送 POST（無 CSRF 權杖）→ 403 `CSRF_FAILED`；auto：閒置 30 分鐘（測試時鐘加速）→ 自動登出；auto（多分頁）：開 2 個分頁，強制 session 例行輪替 → 兩個分頁在輪替後 5 秒內各送 20 個 POST → CSRF 失敗 0 次、401 0 次；auto：一個分頁登出 → 另一分頁 ≤ 2 秒內顯示登入頁 → 100% |
 | MS-FE-003 | Must | M1b | 路由守衛與選單依伺服器回傳的權限清單（不是角色字串）。 | 無（`router/index.ts:82`） | auto：權限清單去掉某權限後重新登入 → 對應選單消失、直接輸入網址顯示無權限狀態 → 100% |
 | MS-FE-004 | Should | M1b | 狀態管理（已選定）：伺服器資料一律用 **TanStack Query for Vue（`@tanstack/vue-query`）**——查詢鍵含租戶與篩選條件，負責重試、取消、過期、去重與寫入後失效；跨畫面的 UI 狀態（側欄開關、語言、目前租戶設定）用 **Pinia**；單一畫面的狀態留在元件內。伺服器資料**不得**放進 Pinia。不選的理由：只用 Pinia 要自己寫快取、去重與失效，各頁會寫出不同版本；自寫 axios 包裝同理；SWR 類的其他 Vue 套件社群與型別支援較弱【假設：導入前再確認版本與授權】。登出或切換租戶時清空整個查詢快取。 | 無（`frontend/package.json` 沒有 Pinia 或查詢快取套件；各頁直接呼叫 axios） | review：架構說明＋抽查 5 個畫面 → 同一 API 在同一畫面不重複請求（網路記錄）→ 0 次重複；auto：靜態檢查 Pinia store 內沒有呼叫 API client → 0 處；auto：登出後再登入另一租戶 → 查詢快取中前一租戶的鍵 0 個 |
 | MS-FE-005 | Must | M1b | 5 種狀態用共用元件實作，不各寫一套。 | 無 | auto：掃描畫面元件 → 自行實作空狀態或錯誤狀態（不經共用元件）的畫面 0 個 |
-| MS-FE-006 | Must | M1b | 測試金字塔：元件單元測試（Vitest）＋關鍵流程 e2e（Playwright，J1～J8 各 ≥ 1 條，斷言見各畫面驗收門檻）＋視覺回歸快照；CI 必跑。 | 部分（`frontend/tests/` 有 3 個 Vitest 檔；無 e2e） | auto：CI 報告 → J1～J8 各 ≥ 1 條 e2e 通過；元件測試行覆蓋率 ≥ 70%；視覺回歸差異需人工核准 |
+| MS-FE-006 | Must | M1b | 測試金字塔：元件單元測試（Vitest）＋關鍵流程 e2e（Playwright，J1～J13 各 ≥ 1 條，斷言見各畫面驗收門檻；J1～J8 從 M1b 起、J9～J13 從各自畫面所屬的 phase 閘門起）＋視覺回歸快照；CI 必跑。 | 部分（`frontend/tests/` 有 3 個 Vitest 檔；無 e2e） | auto：CI 報告 → J1～J8 各 ≥ 1 條 e2e 通過；從各自 phase 閘門起，J9～J13 各 ≥ 1 條 e2e 通過（J11 平台開通、J12 支援存取、J13 疑似違規調查各含 1 條越權負面案例：非授權角色 → 403 且畫面不出現對方資料）；元件測試行覆蓋率 ≥ 70%；視覺回歸差異需人工核准 |
 | MS-FE-007 | Must | M1b（實驗室指標）／M5（真實使用者指標） | 效能預算分兩層，量的東西與驗收一致：(1) **實驗室**（M1b 起每次 CI）：Lighthouse 行動版預設節流（模擬中階手機＋慢速 4G）下 LCP < 2.5s、TBT < 200ms、CLS < 0.1、效能分數 ≥ 90；首次載入 JS gzip ≤ 300KB；路由懶載入。(2) **真實使用者（RUM）**（M5 起）：前端用 `web-vitals` 收 LCP、INP、CLS，經 MS-FE-009 的回報管道送到後端（不含個資），以滾動 28 天、每個路由群組計算 p75：LCP < 2.5s、INP < 200ms、CLS < 0.1。 | 無 | auto（M1b）：Lighthouse CI 在首頁、成本總覽、審核頁各跑 3 次取中位數 → LCP < 2.5s、TBT < 200ms、CLS < 0.1，效能、可及性、最佳實務各 ≥ 90；bundle 分析 → 首次載入 JS gzip ≤ 300KB；auto（M5）：RUM 管道的端到端測試 → 每次頁面瀏覽送出 1 筆含 LCP、INP、CLS 的紀錄，內容無 email、權杖樣式 → 100%；review（M5、M6）：28 天 RUM 報告（樣本 ≥ 1,000 次頁面瀏覽；不足時寫明樣本數，不判定通過）→ 三項 p75 都達標 |
 | MS-FE-008 | Must | M1b | 大表格（≥ 1 萬列）用伺服器分頁＋虛擬捲動。 | 無 | auto：載入 10,000 列，以固定速度捲到底 → 用 Performance API 量幀時間 → p95 ≤ 16.7ms、長任務（> 50ms）≤ 2 個 |
 | MS-FE-009 | Should | M1b | 前端錯誤回報：未處理錯誤送到後端錯誤收集（不含個資與權杖），附版本與 `request_id`。 | 無 | auto：觸發未處理錯誤 → 後端收到 1 筆，內容掃描無 email、權杖樣式 → 0 個 |
@@ -646,7 +646,7 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | MS-BE-011 | Must | M1 | 權限模型：角色 → **細粒度權限碼**（例：`api_key.disable`、`budget.tenant_limit.propose`）＋資料範圍（本人／部門含子部門／全租戶）。現況的「權限碼」等於角色名稱（G11），必須拆成細粒度權限。角色值在寫入時正規化並限定為登記值，資料庫有 CHECK 或外鍵限制。注意：M0 必過項 S1 的弱密碼與角色大小寫缺口仍在 M0 修，本條是 M1 的長期規範，不是把 M0 缺陷移到 M1。 | 部分（`rbac.py:7-14`：每角色 1 個 `role.<角色>` 碼） | auto：寫入 `admin`、` ADMIN`、`Admin `、未登記角色 → 資料庫拒絕 → 100%；auto：權限矩陣測試（角色 × 權限碼 × 資料範圍）與文件一致 → 不一致 0 格；auto（M0 最終審核 F M-1「審批跨部門可讀」的回歸測試，計劃書 §25.9 M1 先修）：MANAGER 列出申請 → 非轄下部門的申請 0 筆；MANAGER 以 API 與直接網址讀取、核准、拒絕非轄下部門的申請 → 403（不回申請內容）；FINANCE 只看得到、只能處理指派給自己那一層的申請 → 其他 0 筆、403 → 100% |
 | MS-BE-012 | Must | M1 | 正式模式啟動與每次登入都檢查：啟用中的帳號不得使用公開範例密碼或已知弱密碼；不合格帳號強制改密碼或停用，並寫稽核。（與 S1 的關係同 MS-BE-011。） | 部分（M0 修正中，見 `PROJECT_STATE.md` 第 3a 項） | auto：各角色 × 大小寫變化 × 停用後再啟用，共 ≥ 24 組 → 全部被強制改密碼或拒絕登入 → 100% |
 | MS-BE-013 | Must | M1 | SSO（OIDC）＋本機帳號（租戶可關閉本機帳號）；MFA（TOTP 或 WebAuthn）對 ADMIN、SECURITY、FINANCE、TENANT_OWNER 為必要；SAML 見 MS-PRD-009。 | 無（G14） | auto：測試 IdP 完成 OIDC 登入；必要 MFA 角色未設 MFA → 只能進 MFA 設定頁，其他 API 403 → 100% |
-| MS-BE-014 | Must | M1 | Session：伺服器端不透明 session（P5.1 選定模型；取代現況 480 分鐘 JWT，不另設存取權杖或 refresh）；每 15 分鐘例行輪替 session 值（舊值 60 秒寬限）；閒置 30／15 分鐘、絕對 12 小時；密碼、角色、MFA 變更與停用後該使用者全部 session 立即失效；登出端點；CSRF 綁不輪替的 `record_id`。快取方式：Redis 鍵 `t:{租戶}:sess:{session 值雜湊}`，內容只放 session 列 id、使用者 id、權限版本、到期時間，TTL ≤ 60 秒；每個使用者另有 `t:{租戶}:user:{使用者}:sessions` 集合。撤銷時在同一個請求內依序：刪除 PostgreSQL 的 session 列並提交 → 同步刪除該使用者所有 session 的 Redis 鍵 → 才回應成功；刪 Redis 失敗時回 503 並回滾（不允許「資料庫已撤銷、快取還在」）。每個請求比對快取中的權限版本與資料庫使用者列的權限版本（索引查詢），不一致即視為失效，作為快取漏刪的第二道防線。 | 部分（G12：JWT 480 分、無撤銷；停用使用者下一次請求即被拒） | auto：改密碼後用舊 session 呼叫 → 401 `SESSION_REVOKED`（≤ 1 秒）；auto：輪替後第 61 秒用舊值 → 401，第 59 秒 → 200 → 100%；auto：閒置 31 分鐘（一般）與 16 分鐘（ADMIN）→ 401；12 小時又 1 分鐘 → 401 → 100%；auto：兩分頁並行，輪替與 POST 交錯 1,000 次 → CSRF 失敗 0 次；auto：回應與瀏覽器儲存中出現 JWT 樣式字串 0 個；auto（快取失效併發）：同一使用者 2 個 session 各以 50 個並行請求持續呼叫，期間改該使用者角色 → 改角色的交易提交後送出的第 1 個請求起全部 401 `SESSION_REVOKED`（不允許任何一個提交後發出的請求以舊角色成功）→ 100%；auto：讓 Redis 刪鍵失敗（故障注入）→ 改角色 API 回 503 且交易回滾 → 100% |
+| MS-BE-014 | Must | M1 | 【決策相依 PX-2，同 MS-FE-002】Session：伺服器端不透明 session（P5.1 選定模型；取代現況 480 分鐘 JWT，不另設存取權杖或 refresh）；每 15 分鐘例行輪替 session 值（舊值 60 秒寬限）；閒置 30／15 分鐘、絕對 12 小時；密碼、角色、MFA 變更與停用後該使用者全部 session 立即失效；登出端點；CSRF 綁不輪替的 `record_id`。快取方式：Redis 鍵 `t:{租戶}:sess:{session 值雜湊}`，內容只放 session 列 id、使用者 id、權限版本、到期時間，TTL ≤ 60 秒；每個使用者另有 `t:{租戶}:user:{使用者}:sessions` 集合。撤銷時在同一個請求內依序：刪除 PostgreSQL 的 session 列並提交 → 同步刪除該使用者所有 session 的 Redis 鍵 → 才回應成功；刪 Redis 失敗時回 503 並回滾（不允許「資料庫已撤銷、快取還在」）。每個請求比對快取中的權限版本與資料庫使用者列的權限版本（索引查詢），不一致即視為失效，作為快取漏刪的第二道防線。 | 部分（G12：JWT 480 分、無撤銷；停用使用者下一次請求即被拒） | auto：改密碼後用舊 session 呼叫 → 401 `SESSION_REVOKED`（≤ 1 秒）；auto：輪替後第 61 秒用舊值 → 401，第 59 秒 → 200 → 100%；auto：閒置 31 分鐘（一般）與 16 分鐘（ADMIN）→ 401；12 小時又 1 分鐘 → 401 → 100%；auto：兩分頁並行，輪替與 POST 交錯 1,000 次 → CSRF 失敗 0 次；auto：回應與瀏覽器儲存中出現 JWT 樣式字串 0 個；auto（快取失效併發）：同一使用者 2 個 session 各以 50 個並行請求持續呼叫，期間改該使用者角色 → 改角色的交易提交後送出的第 1 個請求起全部 401 `SESSION_REVOKED`（不允許任何一個提交後發出的請求以舊角色成功）→ 100%；auto：讓 Redis 刪鍵失敗（故障注入）→ 改角色 API 回 503 且交易回滾 → 100% |
 | MS-BE-015 | Must（資料範圍）／Should（外部模型） | M1b | Ask FinOps 的資料範圍、外送最小化與 prompt injection 防護，見 P6.5。 | 部分（G16） | 見 P6.5 驗收表 |
 | MS-BE-016 | Must | M1 | 登入防暴力破解，見 P6.6。 | 無（G13） | 見 P6.6 驗收 |
 | MS-BE-017 | Must | M1 | 使用者停用的連鎖撤銷（畫面停用、SCIM 停用、SSO 停用帳號），見 P6.7。 | 部分（G12：下一次請求檢查 ACTIVE） | 見 P6.7 驗收 |
@@ -655,7 +655,7 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | MS-BE-027 | Must | M1 | 平台身分與租戶身分分離、支援存取強制（P1.7、P2.3）：平台帳號存在獨立的平台使用者表與平台 IdP，不屬任何租戶；平台 API 只在 `/platform/v1`（獨立網域）；平台角色在資料庫沒有任何租戶列的讀權（RLS 下 `app.tenant_id` 未設）；支援 session 只能由有效授權產生，伺服器在交易內設 `app.tenant_id`＋`app.support_grant_id`，RLS 政策同時檢查授權有效且範圍涵蓋該表；所有寫入在支援 session 下被拒。 | 無 | auto：平台營運帳號呼叫任何 `/api/v1` 租戶端點 → 401／403 → 100%；auto：以平台角色資料庫連線直接 SELECT 任一租戶表 → 0 列 → 100%；auto：支援 session 讀取授權範圍外的表（例：範圍是「設定」時讀 `usage_events`）→ 0 列 → 100%；auto：支援 session 任一寫入 → 403 → 100%；auto：把平台帳號 email 加入租戶邀請 → 422 `PLATFORM_ACCOUNT_NOT_ALLOWED` → 100% |
 | MS-BE-028 | Must | M1 | 帳號只能由租戶授權建立：移除公開自助註冊（G21）。M1 起帳號來源只有三種：(1) ADMIN／TENANT_OWNER 發出的邀請（一次性、7 天有效、綁 email 與租戶）；(2) SCIM（MS-PRD-009，M5）；(3) 已驗證網域的 SSO 首次登入即時建立（JIT）——租戶先在 S-023 以 DNS TXT 驗證網域，JIT 預設**關閉**，開啟後新帳號角色固定為 EMPLOYEE、部門為租戶指定的預設部門，並通知 ADMIN。舊端點處理：`GET /auth/register/options` 未登入一律 401，不回任何部門資料；`POST /auth/register` 一律 403 `SELF_REGISTRATION_DISABLED`；前端移除 `/register` 路由與登入頁的註冊連結。M0 不受影響（凍結驗收表 C2 的「註冊選項」流程在 M0 照現況驗收；本條從 M1 起生效）。 | 部分（反向：現況有公開註冊，`api/routers/auth.py:55-131`；前端 `/register` 公開，`router/index.ts:41-43`、`:84`） | auto：未登入呼叫 `GET /auth/register/options`（新舊路徑）→ 401、回應不含任何部門名稱或 id → 100%；auto：未受邀 email 呼叫註冊或接受邀請（用他人或過期 token）→ 建立帳號 0 筆；auto：邀請接受 → 帳號屬邀請的租戶與部門 → 100%；auto：網域未驗證或 JIT 關閉時 SSO 首次登入 → 不建立帳號、顯示「你的帳號還沒有被加入，請聯絡管理員」→ 100%；auto：網域 `example.com` 已被租戶 A 驗證時租戶 B 驗證同網域 → 409 `DOMAIN_CLAIMED_BY_OTHER_TENANT` → 100% |
 | MS-BE-031 | Must | M1 | 認證前的租戶解析，依 P6.10「認證前的租戶解析」：還不知道租戶的請求（瀏覽器 cookie、帳密登入、OIDC callback、邀請連結、Gateway 虛擬金鑰、服務權杖、SCIM 權杖、主網域「找到你的組織」）一律先由網址的租戶子網域或金鑰內的租戶標記找到租戶，再在 RLS 下驗證；跨租戶的索引只能經 `SECURITY DEFINER` 函式讀，只回最少欄位；**不建立任何應用程式角色可直接讀的全域表，不給任何應用程式角色 `BYPASSRLS`**；虛擬金鑰、服務權杖、SCIM 權杖帶不可猜、不可由代號推出的租戶標記。 | 無（G14：沒有租戶；`backend/app/api/deps.py` 以 JWT 找使用者，不經租戶） | 見 P6.10「認證前的租戶解析」驗收表（11 項全部 PASS） |
-| MS-BE-032 | Must | M1 | 租戶網址模型，依 P6.13：每個租戶一個子網域 `https://{租戶代號}.{產品網域}`（代號規則、保留字、改名與轉址、每租戶 OIDC redirect URI、萬用憑證、cookie 只綁該子網域）；主網域只提供「找到你的組織」；自架單租戶部署用單一網域。是否採子網域模型待 Owner 核准（P10 PX-14）；未核准前照本條設計，不影響 M0。 | 無（現況單一網址、單一公司） | 見 P6.13 驗收表（全部 PASS） |
+| MS-BE-032 | Must | M1 | 【決策相依 PX-14，見 `docs/SAI.md` 第 20.2 節：Owner 決定前本條的網址模型不得開始實作；不論決定為何，SI-1、SI-3 照樣生效】租戶網址模型，依 P6.13：每個租戶一個子網域 `https://{租戶代號}.{產品網域}`（代號規則、保留字、改名與轉址、每租戶 OIDC redirect URI、萬用憑證、cookie 只綁該子網域）；主網域只提供「找到你的組織」；自架單租戶部署用單一網域。是否採子網域模型待 Owner 核准（P10 PX-14）；未核准前照本條設計，不影響 M0。 | 無（現況單一網址、單一公司） | 見 P6.13 驗收表（全部 PASS） |
 | MS-BE-033 | Must | M4 | 用途治理與疑似違規調查（§25.8「疑似違規用途只是調查訊號，由人決定結果，不自動懲處」）：用途登記（沿用現有 `usage_purposes`，加 `tenant_id`）；疑似違規訊號由明確規則產生（例：申請用途與實際模型或資料類別不符、用途已停用仍有用量），只記錄規則 id、命中事件參照與時間，**不存 prompt 或對話內容**（§25.8）；訊號狀態只有 `NEW` → `INVESTIGATING` → `CLOSED`，或 `NEW` → `CLOSED`；結案必填原因與結果類別（無違規／資料錯誤／已提醒當事人／轉交產品外流程）；**系統沒有任何依訊號自動停權、降額度、停用金鑰或通知主管的動作**；看個人姓名與個人用量前必須填原因，寫一筆 MS-BE-019 存取紀錄；本人可在 S-055 看到自己的調查紀錄（P6.9.2 EP-V4）。 | 部分（`backend/app/models/entities.py:753` `UsagePurpose`：代碼、名稱、說明、狀態；`api/routers/usage_purposes.py:18` 列表、`:48` 建立（ADMIN、FINANCE）；沒有疑似違規或調查的資料表） | auto：以規則產生 10 個訊號 → 列表預設遮罩姓名與 email，明文 0 個 → 100%；auto：不填原因呼叫 EP-V3 看個人資料 → 422 `PERSONAL_DATA_ACCESS_REASON_REQUIRED`；填原因後 → 當事人的 MS-BE-019 存取紀錄 +1 → 100%；auto：結案不填原因 → 422 `INVESTIGATION_REASON_REQUIRED`；已結案再結案 → 409 `INVESTIGATION_ALREADY_CLOSED` → 100%；auto：掃描訊號與調查相關程式的所有寫入 → 對使用者、金鑰、限制、預算、角色的寫入 0 處（沒有自動懲處）；auto：訊號資料表欄位 → 含 prompt、回應內容的欄位 0 個；auto：當事人呼叫 EP-V4 → 看到自己的調查（狀態、時間、結案原因類別），看不到別人的 → 100%；auto：MANAGER、FINANCE、EMPLOYEE 呼叫 EP-V2 → 403 → 100% |
 
 ### P6.3 資料、背景工作、稽核
@@ -839,6 +839,8 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | EP-F3 | `POST /api-keys/{id}/rotate` | `api_key.rotate` | 租戶 | 必要 | — | `ROTATION_TEST_FAILED`（422） | S-017 | M1b | §19；現況 `api_keys.py:240` |
 | EP-F4 | `POST /api-keys/{id}/disable` | `api_key.disable` | 租戶 | 必要＋`X-Confirmation-Token` | — | `CONFIRMATION_TOKEN_REQUIRED`（428）、`CONFIRMATION_TOKEN_EXPIRED`（428）、`API_KEY_ALREADY_DISABLED`（409） | S-017、S-019 | M1b | §19；現況 `api_keys.py:293`（最後一把回 409，目標改為允許） |
 | EP-F5 | `POST /api-keys/{id}/enable` | 經 `/reviews` | 租戶 | 必要 | — | `REVIEW_REQUIRED`（409） | S-019 | M1b | 新增 |
+| EP-F6 | `GET/POST /integrations/llm-connections`、`PATCH /integrations/llm-connections/{id}`、`POST /integrations/llm-connections/{id}/deactivate` | `integration.manage`（只授與 ADMIN；其他角色 403） | 租戶 | 必要（POST、PATCH） | 游標 | `OUTBOUND_DESTINATION_NOT_ALLOWED`（422）、`OUTBOUND_PROTOCOL_NOT_ALLOWED`（422）、`CONFIRMATION_TOKEN_REQUIRED`（428，停用） | S-023（整合 > LLM 連線） | M1b | 新增（取代現況 `/lava/connection*` 設定，P6.9.4）；出站路徑 P11 OB-P03：base URL 只能是官方清單（`PLATFORM_OFFICIAL`）或部署擁有者登記給本租戶的 `DEPLOYMENT_PRIVATE`（MS-BE-042），租戶不能填任意網址；金鑰依 MS-BE-039 綁定來源與租戶 |
+| EP-F7 | `POST /integrations/llm-connections/{id}/test`、`POST /integrations/llm-connections/{id}/models`（讀取模型清單） | `integration.manage`（只授與 ADMIN） | 租戶 | — | — | `PROVIDER_AUTH_FAILED`（502）、`PROVIDER_UNAVAILABLE`（502）、`OUTBOUND_DESTINATION_NOT_ALLOWED`（422）、`OUTBOUND_REDIRECT_NOT_ALLOWED`（502）、`OUTBOUND_DNS_MISMATCH`（502）、`OUTBOUND_AUTHZ_INVALID`（502）、`OUTBOUND_PATH_DISABLED`（503）、`RATE_LIMIT_EXCEEDED`（429，每租戶每分鐘 10 次【假設】） | S-023（整合 > LLM 連線） | M1b | 新增（取代現況 `lava.py:706-711`、`:765-770`、`:939-940`，三者現況只要求登入）；出站路徑 P11 OB-P03；驗收：EMPLOYEE、MANAGER、FINANCE、SECURITY 呼叫 → 403、出口 0 次（P11 OB-T18） |
 | EP-G1 | `GET/POST /models`、`PATCH /models/{id}` | `model.read`／`model.write` | 租戶 | 必要（POST） | 游標 | — | S-051 | M1b | §19；現況 `models.py:25-82` |
 | EP-G2 | `GET /models/{id}/prices`、`POST /models/{id}/prices` | `price.read`／`price.write` | 租戶 | 必要（POST） | 游標 | `PRICE_VERSION_OVERLAP`（422）、`PRICE_VERSION_IMMUTABLE`（409） | S-051 | M1b | 現況 `models.py:124`（只有新增） |
 | EP-G3 | `POST /models/{id}/high-price-flag` | 經 `/reviews` | 租戶 | 必要 | — | `REVIEW_REQUIRED`（409） | S-051 | M1b | 新增 |
@@ -938,6 +940,8 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | `OUTBOUND_REDIRECT_NOT_ALLOWED`、`OUTBOUND_RESPONSE_TOO_LARGE` | 502 | false | 「對方的伺服器回了不允許的轉址或過大的回應，這次沒有完成。」 |
 | `OUTBOUND_DNS_FAILED` | 502 | true | 「暫時找不到這個網址，請稍後再試。」 |
 | `OUTBOUND_TIMEOUT` | 504 | false | 「對方伺服器沒有及時回應。」（是否可重送依該路徑的冪等規則） |
+| `OUTBOUND_DNS_MISMATCH`、`OUTBOUND_AUTHZ_INVALID` | 502 | false | 「這次連線沒有完成。／網址的解析結果在檢查後改變，或連線沒有通過安全檢查。／請稍後再試；一直失敗請聯絡我們。」（P11 第 5.3 節第 7 項、第 5.6 節；不顯示 IP 或票證內容） |
+| `OUTBOUND_PATH_DISABLED` | 503 | false | 「這項功能目前在你的環境沒有開放。」（P11 第 5.7 節） |
 | `CSP_REPORT_TOO_LARGE` | 413 | false | 不顯示給使用者（瀏覽器自動送出的報告） |
 
 #### P6.9.4 計劃書 §19 端點 → `/api/v1` 對照與棄用
@@ -956,6 +960,7 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | `POST /exports` | EP-N1 | 同上 |
 | `POST /gateway/chat` | EP-S1 | 同上；舊路徑接受 body 的 `idempotency_key` |
 | （非 §19）`GET /auth/register/options`、`POST /auth/register` | 無 | **不適用棄用期**，M1 起關閉（MS-BE-028、K18） |
+| （非 §19）`/lava/connection*`（設定、`/connection/test`、`/connection/fetch-models`）、`/lava/binding/test`、`/lava/*` 其餘設定端點（`api/routers/lava.py`） | EP-F6、EP-F7 | **不適用棄用期**：正式多租戶部署中從一開始就不開放（P11 第 5.7 節）；自架單租戶部署在改用 EP-F6／F7 前沿用舊路徑，但只給部署管理員，且 Google 金鑰改放標頭（MS-BE-039）；M1b 閘門後舊路徑移除 |
 
 ### P6.10 引入租戶的資料遷移與資料庫角色（MS-BE-010、MS-BE-020 細節）
 
@@ -1136,7 +1141,7 @@ RLS 要求每個交易開頭先設 `app.tenant_id`，但有些請求在認證完
 
 | ID | 優先 | Phase | 需求 | 現況（b1037cb） | 驗收：情境 → 期望 → 門檻 |
 | --- | --- | --- | --- | --- | --- |
-| MS-NFR-001 | Must | M5 | Gateway 月可用性 99.9%；Gateway p95（不含供應商）< 300ms；含供應商 p95 < 8s（計劃書 §2）。 | 無量測 | auto：負載測試 1 小時，以 mock 供應商固定延遲 → Gateway 自身 p95 < 300ms、錯誤率 < 0.1%；review：正式環境 30 天可用性報告 ≥ 99.9% |
+| MS-NFR-001 | Must | M5 | Gateway 月可用性 99.9%；Gateway p95（不含供應商）< 300ms；含供應商 p95 < 8s（計劃書 §2）。 | 無量測 | auto：負載測試 1 小時，以 mock 供應商固定延遲，拓樸包含出口代理（mock 供應商放在代理之後，P11 MS-BE-040）→ Gateway 自身 p95 < 300ms（含出口代理一跳）、錯誤率 < 0.1%；同一測試中出口代理一跳 p95 ≤ 20ms【假設】；review：正式環境 30 天可用性報告 ≥ 99.9% |
 | MS-NFR-002 | Must | M2 | 一般畫面 API p95 < 500ms；儀表板摘要 p95 < 2s；資料量：**單一租戶上限** 1 億筆用量事件、1 萬使用者（全平台容量另見 P7.5 與 MS-NFR-003）。出處：「儀表板摘要 p95 < 2s」是計劃書 §2；「一般畫面 API p95 < 500ms」與資料量是**附錄 P 新增（推導）**——1 億 ≈ §2 每日 30 萬事件 × §10 原始事件保留 12 個月（約 1.1 億），1 萬使用者【假設，PX-16】是 P1.2 目標客戶上限 5,000 人的 2 倍餘裕【假設】。啟用前這兩個數字是提議，不是 Owner 已核准的門檻。 | 無量測 | auto：以該資料量種子在**單一租戶**跑 30 分鐘混合負載（同庫另有 P7.5 M2 欄的其他資料）→ 一般 API p95 < 500ms、摘要 p95 < 2s → 兩者都達成 |
 | MS-NFR-003 | Must（M2：全平台 50 req/s）／Should（M5：全平台 150 req/s） | M2／M5 | **全平台**容量，依 P7.5：M2 持續寫入 30 萬事件／天、峰值 50 req/s 平穩（計劃書 §2；§2 是單一公司部署的系統總量，多租戶下讀成全平台總量，見 `docs/SAI.md` 第 17 節 K21）；M5 全平台 100 萬事件／天、峰值 150 req/s【假設，PX-3】。 | 無量測 | auto（M2）：全平台合計 50 req/s 持續 30 分鐘（1 個租戶）→ 錯誤率 < 0.1%、worker lag 不成長（斜率 ≤ 0）；auto（M5）：P7.5 M5 欄的租戶組合（1 個大租戶 50 req/s＋19 個租戶合計 100 req/s）同時跑 30 分鐘 → 全平台 150 req/s、錯誤率 < 0.1%、worker lag 不成長、每個租戶 Gateway 自身 p95 < 300ms → 全部達成 |
 | MS-NFR-004 | Must | M1b | 可觀測性：OpenTelemetry 追蹤（前端 → API → DB → 供應商）、RED 指標、SLO 儀表板；錯誤預算、告警門檻、取樣率見 P7.1。 | 部分（`ops.py:240` 有錯誤預算 API；無追蹤、無 SLO 告警） | auto：一次 Gateway 請求產生的 trace 含前端、API、DB、供應商 4 段 span → 100%；review：P7.1 的每條告警都有觸發測試紀錄 → 缺 0 條 |
@@ -1301,6 +1306,8 @@ RLS 要求每個交易開頭先設 `app.tenant_id`，但有些請求在認證完
 ## P10. 未決事項（交 Owner）
 
 每項都寫建議與每個選項的代價。Owner 決定後寫進 SAI 修正案；決定前照「建議」欄以外的現行規則（計劃書）運作。
+
+「建議」不是決定。rc.2 起，每項在決定前的暫行做法、分類（延後的架構決定／延後的產品功能）與必須決定的閘門，以 `docs/SAI.md` 第 20.2 節的表為準；PX-1、PX-2、PX-14 這類「規格已依建議寫成」的項目，相依需求標【決策相依】：決定前不得開始實作，也不得把建議選項當成已核准。任何待決事項都不能讓不安全的功能變成可用；`docs/SAI.md` 第 20.2 節的安全不變式 SI-1～SI-6 不受任何 PX 影響。
 
 | # | 事項 | 選項與代價 | 建議 |
 | --- | --- | --- | --- |

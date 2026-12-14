@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "purpose": "Owner authorizations for intentional removal or weakening of requirements, screen specifications, acceptance criteria or locked phrases, compared with the reviewed baseline in tools/sai_check/baseline.json. Only the Owner can add an entry. Each entry needs: id, kind, target, owner_statement (verbatim), evidence (message id or record), approved_at. kind is one of: requirement_removed, requirement_weakened, screen_removed, screen_field_removed, acceptance_reduced, phrase_removed.",
+  "authorizations": []
+}

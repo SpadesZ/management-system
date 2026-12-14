@@ -1,12 +1,12 @@
 # SAI-MS 附錄 P 第 P9 節：完整追溯表
 
-- 版本：隨 `SAI-MS v1.2.0-rc.1` 提議（FINAL_ACTIVATION_CANDIDATE，**未啟用**）。屬附錄 P 的一部分（入口 `docs/SAI_Product_Experience_and_Engineering.md`），啟用後為 NORMATIVE。`docs/SAI.md` 第 16.5 節引用本表。
+- 版本：隨 `SAI-MS v1.2.0-rc.2` 提議（FINAL_ACTIVATION_CANDIDATE，**未啟用**；`v1.2.0-rc.1` 最終審查未通過，狀態 FAILED）。屬附錄 P 的一部分（入口 `docs/SAI_Product_Experience_and_Engineering.md`），啟用後為 NORMATIVE。`docs/SAI.md` 第 16.5 節引用本表。
 - 範圍：附錄 P 全部 139 條需求（`MS-PRD/UX/FE/BE/NFR/QA-*`）。優先、phase 以附錄 P 需求表為準；本表若與需求表不一致，以需求表為準並修正本表。
 - 「計劃書」指 `docs/LLM_API_FinOps_V1.1_Strict_Plan.md`；「Owner 決定 N」指 §25 序言的 6 項決定；「Owner 2026-12-13」見 `docs/SAI.md` 第 13 節。
 - 「畫面」欄的 `S-xxx` 指 `docs/sai-p/P4_Screen_Specs.md` 的章節。
 - 「驗收種類與位置」：`auto`／`review`／`user` 定義見附錄 P 第 P0.2 節；每條的「情境 → 期望 → 門檻」寫在需求表或畫面規格的「驗收門檻」小節。
 - 實作 phase 開始後（MS-QA-001），本表加「測試位置」與「證據」兩欄。
-- 第 2 輪審核（MS-R2）後新增 13 條（MS-PRD-012～014、MS-UX-059～061、MS-BE-026～030、MS-NFR-011～012），J 擴為 J1～J12（`docs/SAI.md` 第 19.3 節）。第 3 輪審核（MS-R3）後新增 7 條（MS-PRD-015～016、MS-UX-062、MS-BE-031～033、MS-NFR-013），J 擴為 J1～J13（`docs/SAI.md` 第 19.4 節）。第 4 輪審核（MS-R4）與 Chief Auditor 2026-12-13 整合審查後新增 14 條（MS-PRD-017、MS-BE-034～045、MS-NFR-014；其中 MS-BE-034～044 在 `docs/sai-p/P11_Outbound_Connection_Security.md`），沒有刪除或降級任何既有需求（`docs/SAI.md` 第 19.5 節）。每一項審核發現到需求與驗收的對照在任務紀錄 `sai-review/MS-final-mapping.md`（不屬規格）。「K16」等指 `docs/SAI.md` 第 17 節衝突表；「PX-14」等指附錄 P 第 P10 節。
+- 第 2 輪審核（MS-R2）後新增 13 條（MS-PRD-012～014、MS-UX-059～061、MS-BE-026～030、MS-NFR-011～012），J 擴為 J1～J12（`docs/SAI.md` 第 19.3 節）。第 3 輪審核（MS-R3）後新增 7 條（MS-PRD-015～016、MS-UX-062、MS-BE-031～033、MS-NFR-013），J 擴為 J1～J13（`docs/SAI.md` 第 19.4 節）。第 4 輪審核（MS-R4）與 Chief Auditor 2026-12-13 整合審查後新增 14 條（MS-PRD-017、MS-BE-034～045、MS-NFR-014；其中 MS-BE-034～044 在 `docs/sai-p/P11_Outbound_Connection_Security.md`）；需求列沒有刪除或降級（`docs/SAI.md` 第 19.5 節）。【rc.2 更正】rc.1 原本在這裡寫「沒有刪除或降級任何既有需求」，但 rc.1 改寫 S-023 時誤刪了 S-051、S-053、S-054、S-055、S-056 五個畫面規格與 S-023 的兩項說明與驗收，使 MS-UX-051、053～056 的驗收指向不存在的章節；rc.2 從 `4e294ed` 原文還原（`docs/SAI.md` 第 19.6 節）。rc.2 沒有新增或刪除需求 ID（仍是 139 條）；新增的是 API 端點 EP-F6、EP-F7 與 P11 測試 OB-T18～OB-T23。需求列與規格、驗收的一致性由 repo 內的檢查器 `tools/sai_check/` 對照基準 `4e294ed` 驗證。每一項審核發現到需求與驗收的對照在任務紀錄 `sai-review/MS-final-mapping.md`（不屬規格）。「K16」等指 `docs/SAI.md` 第 17 節衝突表；「PX-14」等指附錄 P 第 P10 節。
 
 ## 1. 需求 → J、計劃書、畫面、phase、驗收
 
@@ -79,7 +79,7 @@
 | MS-FE-003 | Must | M1b | J1～J8 | §5 角色與資料域 | 全部 | auto |
 | MS-FE-004 | Should | M1b | 全部 | —（附錄 P 新增） | 全部 | review |
 | MS-FE-005 | Must | M1b | 全部 | —（附錄 P 新增） | 全部 | auto |
-| MS-FE-006 | Must | M1b | J1～J8 | §20 測試與驗收矩陣 | 全部 | auto |
+| MS-FE-006 | Must | M1b | J1～J13 | §20 測試與驗收矩陣 | 全部 | auto（J9～J13 自各自 phase 閘門起） |
 | MS-FE-007 | Must | M1b（實驗室指標）／M5（真實使用者指標） | J4 | §2 SLO（Dashboard） | S-009、S-013、S-012B | auto |
 | MS-FE-008 | Must | M1b | J4、J8 | §10 查詢策略 | S-052、S-020 | auto |
 | MS-FE-009 | Should | M1b | 全部 | §17 可觀測性 | — | auto |
@@ -120,18 +120,18 @@
 | MS-BE-032 | Must | M1 | J1 | §25.9 M1 身分；§25.10 CORS（K20）；Owner 決定 2；PX-14 | S-010、S-023、S-056、S-060 | auto（附錄 P 第 P6.13 節驗收表） |
 | MS-BE-033 | Must | M4 | J13 | §25.8；§25.9 M4（用途治理）；Owner 決定 5 | S-062、S-055 | auto |
 | MS-BE-034 | Must | M1 | J6、J10 | §13 API Key 安全（延伸）；§15 LLM 使用邊界（延伸）；§25.9 M1 租戶隔離（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | auto（P11 OB-T16） |
-| MS-BE-035 | Must | M1 | J6、J10 | §25.9 M1 租戶隔離（延伸）；§15；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | S-017、S-023 | auto（P11 OB-T01～OB-T11） |
+| MS-BE-035 | Must | M1 | J6、J10 | §25.9 M1 租戶隔離（延伸）；§15；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | S-017、S-023 | auto（P11 OB-T01～OB-T11、OB-T18、OB-T21） |
 | MS-BE-036 | Must | M1 | J6 | §25.9 M1 租戶隔離（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | S-017、S-023C、S-023D | auto（P11 OB-T01～OB-T04、OB-T10、OB-T11） |
-| MS-BE-037 | Must | M1 | J6 | §25.9 M1 租戶隔離（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | auto（P11 OB-T05、OB-T06） |
+| MS-BE-037 | Must | M1 | J6 | §25.9 M1 租戶隔離（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | auto（P11 OB-T05、OB-T06、OB-T20、OB-T22） |
 | MS-BE-038 | Must | M1 | J6 | §25.9 M1 租戶隔離（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | auto（P11 OB-T07） |
 | MS-BE-039 | Must | M1 | J6、J10 | §13 API Key 安全（延伸）；§15；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | auto（P11 OB-T12） |
-| MS-BE-040 | Must | M1（部署設定與預備環境）／M5（正式環境證明） | — | §2 部署（延伸）；§23 上線門檻（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | auto＋review（P11 OB-T14） |
+| MS-BE-040 | Must | M1（部署設定與預備環境）／M5（正式環境證明） | — | §2 部署（延伸）；§23 上線門檻（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | auto＋review（P11 OB-T14、OB-T19、OB-T22） |
 | MS-BE-041 | Must | M1 | J6 | §14 錯誤規範（逾時）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | auto（P11 OB-T08、OB-T09、OB-T13） |
-| MS-BE-042 | Must | M1（契約）／M3（企業私網連接器） | J6 | Owner 決定 2（多租戶）；附錄 P PX-5、PX-16；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | S-017、S-023 | auto（P11 OB-T15） |
-| MS-BE-043 | Must | M1 | — | §20 測試與驗收矩陣（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | review＋auto（P11 OB-T16） |
+| MS-BE-042 | Must | M1（契約）／M3（企業私網連接器） | J6 | Owner 決定 2（多租戶）；附錄 P PX-5、PX-16；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | S-017、S-023 | auto（P11 OB-T15、OB-T21） |
+| MS-BE-043 | Must | M1 | — | §20 測試與驗收矩陣（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | review＋auto（P11 OB-T16、OB-T23） |
 | MS-BE-044 | Must | M1 | J7 | §16 告警；§17 稽核；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | S-019、S-020 | auto（P11 OB-T17） |
 | MS-BE-045 | Must | M1 | — | §25.9 M1（「先修 M0 最終審核找到的 3 項」之一：compose 埠綁定）；`docs/SAI.md` 第 16.6 節 | — | auto＋review |
-| MS-NFR-001 | Must | M5 | — | §2 SLO | — | auto＋review |
+| MS-NFR-001 | Must | M5 | — | §2 SLO | — | auto＋review（負載測試含出口代理一跳，P11 MS-BE-040） |
 | MS-NFR-002 | Must | M2 | J4 | §2 Dashboard summary；其餘附錄 P 新增（推導） | S-009、S-013 | auto |
 | MS-NFR-003 | Must（M2：全平台 50 req/s）／Should（M5：全平台 150 req/s） | M2／M5 | — | §2 寫入能力（讀成全平台總量，K21）；PX-3 | — | auto（附錄 P 第 P7.5 節） |
 | MS-NFR-004 | Must | M1b | — | §17 核心指標 | — | auto＋review |

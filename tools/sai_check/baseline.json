@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "purpose": "Fixed inputs for tools/sai_check/check.py. Changing this file changes what the checker enforces; it is hashed in the freeze manifest and must be reviewed like a normative change.",
+  "base_commit": "4e294ede6c5b24b55aa4f8be38691ac283e849a7",
+  "candidate_version": "SAI-MS v1.2.0-rc.2",
+  "freeze_manifest": "docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml",
+  "owner_authorizations": "docs/sai-owner-authorizations.json",
+  "files": {
+    "sai": "docs/SAI.md",
+    "main": "docs/SAI_Product_Experience_and_Engineering.md",
+    "p4": "docs/sai-p/P4_Screen_Specs.md",
+    "p9": "docs/sai-p/P9_Traceability.md",
+    "p11": "docs/sai-p/P11_Outbound_Connection_Security.md",
+    "active": "docs/SAI_ACTIVE.yaml",
+    "state": "PROJECT_STATE.md"
+  },
+  "normative_paths": [
+    "docs/SAI.md",
+    "docs/SAI_Product_Experience_and_Engineering.md",
+    "docs/sai-p/P4_Screen_Specs.md",
+    "docs/sai-p/P9_Traceability.md",
+    "docs/sai-p/P11_Outbound_Connection_Security.md",
+    "docs/LLM_API_FinOps_V1.1_Strict_Plan.md",
+    "docs/M0_Acceptance_Matrix.md"
+  ],
+  "checker_paths": [
+    "tools/sai_check/check.py",
+    "tools/sai_check/test_check.py",
+    "tools/sai_check/baseline.json",
+    "docs/sai-owner-authorizations.json"
+  ],
+  "preserved_files": {
+    "docs/LLM_API_FinOps_V1.1_Strict_Plan.md": "4e294ede6c5b24b55aa4f8be38691ac283e849a7",
+    "docs/M0_Acceptance_Matrix.md": "4e294ede6c5b24b55aa4f8be38691ac283e849a7",
+    "docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml": "31a06202efcf1bc2e93367c164308394550d2acb"
+  },
+  "version_status": {
+    "SAI-MS v1.2.0-rc.2": "FINAL_ACTIVATION_CANDIDATE",
+    "SAI-MS v1.2.0-rc.1": "FAILED",
+    "SAI-MS v1.1.0": "SUPERSEDED",
+    "SAI-MS v1.0.0": "WITHDRAWN"
+  },
+  "record_commit_allowed_paths": [
+    "docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml",
+    "PROJECT_STATE.md"
+  ],
+  "expected_counts": {
+    "requirements": 139,
+    "screen_headings": 34,
+    "OB-P": 11,
+    "OB-V": 24,
+    "OB-T": 23,
+    "PX": 16,
+    "K": 22,
+    "SI": 6
+  },
+  "screen_template_fields": ["給誰", "要完成的工作", "進入點", "版面", "欄位", "主要動作", "次要動作", "5 種狀態", "鍵盤", "行動版", "危險操作", "驗收門檻"],
+  "screen_minimum_fields": [["給誰"], ["工作", "要完成的工作"], ["版面"], ["5 種狀態"], ["驗收門檻"]],
+  "merged_screens": {"S-012": "S-012A"},
+  "screen_splits": {"S-023": ["S-023", "S-023A", "S-023B", "S-023C", "S-023D"]},
+  "screens_requiring_full_template": ["S-023A", "S-023B", "S-023C", "S-023D"],
+  "screen_required_fields": {
+    "S-021": ["進入點", "鍵盤", "行動版"],
+    "S-022": ["進入點", "鍵盤", "行動版"]
+  },
+  "required_phrases": {
+    "S-023A": ["沒有公開註冊", "MS-BE-028 驗收全部 PASS"],
+    "S-023C": ["關閉或放寬 MFA 要求", "JIT", "DOMAIN_CLAIMED_BY_OTHER_TENANT"],
+    "S-023": ["EP-F6", "EP-F7", "403"]
+  },
+  "restored_screens": ["S-051", "S-053", "S-054", "S-055", "S-056"]
+}
