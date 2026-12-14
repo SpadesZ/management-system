@@ -1,0 +1,276 @@
+# SAI-MS v1.2.0-rc.1 最終候選版凍結清單（RECORD，非規範；docs/SAI.md 第 20.9 節）
+# 由 docs/SAI_ACTIVE.yaml 以路徑引用。核對方式見 candidate_commit_explanation。
+
+schema_version: 1
+kind: SAI_FREEZE_MANIFEST
+classification: RECORD（紀錄，非規範；不能用來改需求、核准或啟用）
+project: SpadesZ/management-system
+version_id: SAI-MS v1.2.0-rc.1
+status: FINAL_ACTIVATION_CANDIDATE（未核准、未啟用；active_version = null）
+frozen_at: '2026-12-14'
+spec_branch: arch-contract-v2
+parent_commit: 4e294ede6c5b24b55aa4f8be38691ac283e849a7
+candidate_commit: null
+candidate_commit_explanation:
+- 候選 commit（A）是規範內容的最後一個 commit。檔案無法寫入自己所在 commit 的 SHA，所以 A 上的本檔 candidate_commit 是 null。
+- 緊接的紀錄 commit（B）只改本檔與 PROJECT_STATE.md，把 A 的完整 40 字元 SHA 填入 candidate_commit；B 不改任何規範引用檔，所以 A 與 B 上的規範引用雜湊相同。
+- Owner 核准的是 A 的完整 SHA（docs/SAI.md 第 20.1 節）。核對：git diff --name-only A B 只含本檔與 PROJECT_STATE.md；對每個規範引用，git show A:<路徑> | git hash-object --stdin 與 git show A:<路徑> | sha256sum 等於下表。
+- 若之後任何規範引用檔再改，這個候選作廢，要發新的候選號（例 v1.2.0-rc.2）與新的凍結清單。
+implementation_baseline:
+  branch: m0-engineering-foundation
+  commit: b1037cb618e92fc8c717b6697360a41a5766018e
+  m0_status: NOT PASSED（凍結驗收義務不變；docs/SAI.md 第 20.7 節）
+main_branch:
+  commit: 3b9fc18f99b7c588e9cbfd935abe8dd7e6541a4b
+  note: 不是規範來源；SAI 核准不授權合併進 main
+normative_refs:
+- path: docs/SAI.md
+  role: 入口（NORMATIVE）
+  blob: 9b3700336ca8c66aba5aaa930b9c1069710ac100
+  sha256: ad04070733d4353019660087dbb9f2e5ab89c7506925f4f9022875ca965ae629
+- path: docs/SAI_Product_Experience_and_Engineering.md
+  role: 附錄 P 入口（NORMATIVE，啟用後）
+  blob: b6c95df388387eb99dca3fa9566cdb855b075855
+  sha256: 9124891d3b707665d16ded70b1e29f80216cc2d6185524281e939147d3c0fba5
+- path: docs/sai-p/P4_Screen_Specs.md
+  role: 附錄 P 第 P4 節（NORMATIVE，啟用後）
+  blob: 00b71fc8459af764fc7cc266473a67175e96e4b6
+  sha256: 41bee19fee418b7b1f5cb675f442b9be7f7636a3d741dd8824e08c7138b4e48f
+- path: docs/sai-p/P9_Traceability.md
+  role: 附錄 P 第 P9 節（NORMATIVE，啟用後）
+  blob: c652ddc805c8f32490c959f9d6ba6c667f84d971
+  sha256: 9c82883d61950f48e93ef745645fb4338d6a48042a5de44e139f2521049b9027
+- path: docs/sai-p/P11_Outbound_Connection_Security.md
+  role: 附錄 P 第 P11 節（NORMATIVE，啟用後）
+  blob: 297799c617ac024254282eb702996c5df0761042
+  sha256: 8955bdcb8e3f595f0d5343771db08cfdc154fde1b72ed88ede8950de8a684148
+- path: docs/LLM_API_FinOps_V1.1_Strict_Plan.md
+  role: Owner 已核准計劃書（本版未修改）
+  blob: 1d3b7767791caae80808c5c56f38a65293a5d631
+  sha256: 876aefda3803127f675a04021e231152617a5f73b2d87586c8e80e386f7b30f5
+- path: docs/M0_Acceptance_Matrix.md
+  role: M0 凍結驗收表（本版未修改）
+  blob: 70a4e799f15d4bc7f47fd8cd88a6b14f25b1576a
+  sha256: 225a8edb7978adccbccbb264f27c72c2a187e9a2140abbe9cade8d38f5bc0197
+- path: docs/SAI_ACTIVE.yaml
+  role: 版本指標（NORMATIVE）；啟用 commit 會改它，所以核對時以 candidate_commit 上的內容為準
+  blob: 49a552541c19690845cdbee03017e297fa5a0ee0
+  sha256: 5651ecc7814510476a1c4fdda229169a91e583ffdb7e116bf989bb21f7aa0ca3
+review_history:
+- round: MS-R1
+  reviewed_commit: b3b6e2f39b228b5640cfbbe748b89f595496095f
+  score: 65
+- round: MS-R2
+  reviewed_commit: 3c240b6452afeb4b3a4ed3a140db9ac9b859cd07
+  score: 82
+- round: MS-R3
+  reviewed_commit: e1b78df536190c8044011fdd9190ba9f8f582596
+  score: 86.5
+- round: MS-R4
+  reviewed_commit: 4e294ede6c5b24b55aa4f8be38691ac283e849a7
+  score: 92
+- note: 報告與修正對照（MS-R1～R4、MS-R1～R3-fixes、MS-final-mapping）保存在審核紀錄資料夾（repo 外，協調者保存）；分數是審核員報告，未由第三方重算。本候選版尚未經最終審查。
+acceptance_criteria:
+  requirements: 附錄 P 139 條需求（MS-PRD/UX/FE/BE/NFR/QA），每條的驗收欄；逐條對照見 docs/sai-p/P9_Traceability.md 第 1 節（M1 31、M1b 65、M2 10、M3 4、M4 2、M5 21、M6 2、全部 1、每個 phase 3）
+  outbound_security: docs/sai-p/P11_Outbound_Connection_Security.md 第 6 節：OB-T01～OB-T17、攻擊向量 OB-V01～OB-V24、路徑 OB-P01～OB-P11 × 測試矩陣
+  screens: docs/sai-p/P4_Screen_Specs.md 每個畫面的「驗收」欄（含 S-023A～D、S-012B 第 8 項數值斷言）
+  login_protection: 附錄 P 第 P6.6 節驗收 1～6（MS-BE-016）
+  m1_prerequisites: docs/SAI.md 第 16.6 節（MS-BE-011、MS-BE-045；?password= 屬 M0 S1）
+  m0: docs/M0_Acceptance_Matrix.md 不變（凍結版）
+  spec_consistency: 審核紀錄資料夾 ms-final-checks/check.py（P9 逐列比對、數量、引用存在、PX／K 連續、YAML 與雜湊、紀錄 commit 只改允許的檔）
+open_decisions:
+  rule: 啟用時以下全部「未生效」，直到 Owner 逐項核准（docs/SAI.md 第 20.2 節）
+  px:
+  - id: PX-1
+    topic: 是否新增 TENANT_OWNER 角色
+    recommended: A
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-2
+    topic: 瀏覽器認證方式
+    recommended: A（規格已依 A 寫定；Owner 若選 B 需改 P5.1、MS-FE-002、MS-BE-014）
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-3
+    topic: M5 全平台容量（P7.5、MS-NFR-003）：計劃書 §2 的 50 req/s 讀成全平台總量（K21）後，M5 要撐多少
+    recommended: A 作為 M5 設計目標；M5 負載測試後與 PX-5 一起由 Owner 定案
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-4
+    topic: 授權與計價模式（MS-PRD-007），以及 M6 試用要測的價格帶（V9）
+    recommended: M5 前由 Owner 選 1～2 個計價單位並改寫價格帶，寫進 M6 試用計畫（PX-15）供 V9 量測；正式決定前
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-5
+    topic: 部署型態：A SaaS 多租戶；B 客戶自架單租戶；C 兩者都提供
+    recommended: A 為主，架構保持可單租戶部署（P1.4 約束）；B 等有受監管客戶的真實需求證據再開放。代價：早期可能失去要求自架的客
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-6
+    topic: 附錄 P 的 M1b 需求放在哪個閘門（會擴大 M1 閘門）
+    recommended: B
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-7
+    topic: 背景工作方案（MS-BE-021、K14）
+    recommended: 依 P6.8 判斷條件；M2 負載測試未觸發門檻前維持 A
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-8
+    topic: 高價模型門檻與大量匯出門檻的預設值（P4.3【假設】）
+    recommended: 先用 P4.3 的假設值，M6 試用後依實際使用調整（租戶只能調低）
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-9
+    topic: RTO 是否由 4 小時加嚴為 1 小時（K10）
+    recommended: 先維持 §21 的 4 小時；有客戶合約要求時再加嚴
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-10
+    topic: 是否開放自助試用註冊（MS-PRD-012）
+    recommended: A 先上線；M6 後依試用需求證據再決定 B。不論選哪個，都不恢復「加入既有租戶」的公開註冊（MS-BE-028）
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-11
+    topic: 逐租戶加密金鑰（BYOK，MS-BE-029 的 Could 部分）
+    recommended: 先 A；有受監管客戶的真實需求再評估 B 或 C
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-12
+    topic: 第二區域（MS-NFR-006 區域故障）
+    recommended: 先 A，以第一次區域演練結果決定是否改 B；不選 C（C 等於放寬 §21，需 Owner 明確決定並列 K 表）
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-13
+    topic: 平台營運與合約數字（P1.7 時限、P7.4 事故與支援 SLA、MS-NFR-012 一般 API 可用性 99.5%）
+    recommended: 先用本附錄的【假設】值作為設計目標，第一份客戶合約前由 Owner 定案；不得在對外文件寫成已承諾的 SLA（MS-PR
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-14
+    topic: 租戶網址模型（MS-BE-032、P6.13；與 PX-5 部署型態、§25.10 CORS 有關）
+    recommended: A；自架單租戶（PX-5 B）用單一網域。未核准前規格照 A 寫，不影響 M0
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-15
+    topic: P1.8 驗證計畫的門檻（MS-PRD-006）
+    recommended: M6 試用開始前由 Owner 逐項確認或改寫並簽核；開始後不得改
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  - id: PX-16
+    topic: 大型企業與專屬部署路徑（P1.2、P7.5 規則 2；單一租戶上限 10,000 位使用者、50 req/s 是【假設】）
+    recommended: A；上限數字依 M5 負載測試結果由 Owner 定案；決定前不得對外承諾可服務 > 10,000 位使用者的單一租戶
+    status: 未生效（待 Owner 決定；決定前照附錄 P 寫明的做法）
+  conflicts:
+  - id: K1
+    disposition: 明確延後
+    deferred_to: Owner 決定（`PROJECT_STATE.md` P4）
+    interim: 照第 16.6 節：F M-1 → MS-BE-011、compose → MS-BE-045 在 M1；?password= 屬 M0 S1，不移入 M1
+  - id: K2
+    disposition: 明確延後
+    deferred_to: '`m0-engineering-foundation` 分支下次更新 `Known_Defects.md`'
+    interim: 以 Owner 2026-12-12 核准的選項 A 為準
+  - id: K3
+    disposition: 已解決
+    deferred_to: —
+    interim: 依優先順序以 §25 為準；非 Gateway 資料來源只能監控
+  - id: K4
+    disposition: 已解決
+    deferred_to: —
+    interim: §25 為準；M2 切換前照 §7
+  - id: K5
+    disposition: 已解決
+    deferred_to: —
+    interim: §8 描述現有表，新表以 §25.3 為準
+  - id: K6
+    disposition: 已解決
+    deferred_to: —
+    interim: 兩份勾選清單 HISTORICAL，不作證據
+  - id: K7
+    disposition: 明確延後
+    deferred_to: 下一個 SAI 修正案
+    interim: 驗收 2～7、11 以整組對照（第 16.2 節）
+  - id: K8
+    disposition: 已解決
+    deferred_to: —
+    interim: PDF HISTORICAL
+  - id: K9
+    disposition: 已解決
+    deferred_to: —
+    interim: PROJECT_STATE.md 交接段指定分支
+  - id: K10
+    disposition: 已解決（加嚴提議延後到 PX-9）
+    deferred_to: PX-9
+    interim: RTO 4 小時、每月演練＋PITR（§21）
+  - id: K11
+    disposition: 明確延後
+    deferred_to: Owner 決定
+    interim: §14 四欄位為準，舊路徑保留現有結構
+  - id: K12
+    disposition: 明確延後
+    deferred_to: Owner 決定
+    interim: 照 §10
+  - id: K13
+    disposition: 明確延後
+    deferred_to: PX-2
+    interim: 同站同源；不改 §25.10
+  - id: K14
+    disposition: 明確延後
+    deferred_to: PX-7
+    interim: M0～M1 不引入新基礎設施；M2 開始前決定
+  - id: K15
+    disposition: 明確延後
+    deferred_to: PX-6
+    interim: M1b 不加進 M1 閘門
+  - id: K16
+    disposition: 已解決（多租戶提議延後）
+    deferred_to: Owner 決定
+    interim: 只接受 Owner 的核准（§25.7）
+  - id: K17
+    disposition: 明確延後
+    deferred_to: Owner 決定
+    interim: §19 的根路徑與位移分頁仍是基準
+  - id: K18
+    disposition: 明確延後
+    deferred_to: Owner 決定
+    interim: M0 照現況驗收；MS-BE-028 在核准前不生效（剩餘風險：公開註冊在多租戶下會洩漏組織結構）
+  - id: K19
+    disposition: 明確延後
+    deferred_to: Owner 確認
+    interim: §1 原文不改；依優先順序 §25 優先
+  - id: K20
+    disposition: 明確延後
+    deferred_to: PX-14
+    interim: 不影響 M0；不使用萬用字元 CORS
+  - id: K21
+    disposition: 明確延後
+    deferred_to: PX-3
+    interim: M2 門檻照 §2（50 req/s）
+  - id: K22
+    disposition: 明確延後
+    deferred_to: Owner 確認
+    interim: 504 照 §11 不盲重送（較嚴），其他 502、503 照 §14
+  project_state:
+  - id: P1
+    topic: M0 第 6 輪不通過後的下一步（上報中）
+    status: 待 Owner
+  - id: P2
+    topic: 啟用 SAI-MS v1.2.0-rc.1：Chief Auditor 最終審查後，Owner 核准版本號＋完整 candidate_commit
+    status: 待 Owner
+  - id: P3
+    topic: compose 埠綁定與審批列表範圍屬 M0 還是 M1（候選版提議見 docs/SAI.md 第 16.6 節）
+    status: 待 Owner
+  - id: P4
+    topic: K1、K7 等衝突（處置見 docs/SAI.md 第 20.3 節）
+    status: 待 Owner
+  - id: P4a
+    topic: K10～K22
+    status: 待 Owner
+  - id: P4b
+    topic: PX-1～PX-16
+    status: 待 Owner
+  - id: P4c
+    topic: 確認提議的啟用條件（docs/SAI.md 第 20.8 節）
+    status: 待 Owner
+  - id: P5
+    topic: LIB 寫入權限的實際開通
+    status: 待 Owner
+proposed_activation_criteria:
+  status: Owner 提議，啟用前由 Owner 確認
+  criteria:
+  - 最終獨立審查總分 ≥ 95／100
+  - 每個評分類別 ≥ 該類別滿分的 90%
+  - 沒有未解決的 High 或 Critical 規格缺陷
+  - 所有必要的規格閘門通過（衝突全部已處置、本清單雜湊相符、一致性檢查全部通過）
+  - 沒有未經授權的既有需求放寬
+  - 完整可追溯與可重現
+  note: 分數過門檻是送審的必要條件，不是核准。
+not_authorized:
+- 啟用本 SAI
+- 宣告任何實作完成或 M0 通過
+- 上正式環境
+- 合併進 main
