@@ -1,0 +1,50 @@
+# 2026-12-14 commit 作者改寫對照（舊 SHA → 新 SHA）。只改作者與提交者（改為 SpadesZ）並移除舊簽章；每個 commit 的 tree 逐位元組相同，commit 訊息只把舊 SHA 換成新 SHA。
+old_sha	new_sha	subject
+be65fbb06d4abe9e1f04affc569d9ff905dda1bf	21092de36b03414d3d46e5bff56cf6c8430c2bce	docs: freeze M0 acceptance matrix and known defect register
+451336d85303a4243ecf1c690c7a186fdb3bd821	2565b4bd3f5e5ac46fd31cdb152825331927ee88	config: refuse insecure settings outside development
+6eff6af53abe0703a8387cd652890ea9803b5313	6143360fc8909a785ce3fe10972ed4d11be6f797	build: lock backend and frontend dependencies, add frontend tests
+e66b6c2f81113bb17a0978c1f8ee32f477bdce34	d4d6a3fd1b100ff356b15a385e808d976cd792bb	test: add known-defect reproductions and OpenAPI contract test
+60384b59f4b8d7ccc997bc12d1543aa0f0f604cd	0b207e478a575bd062f11e1aef214e17394e75a0	ci: add CI workflow and clean install checks
+8299d0bfa5989f96e2cbbd7150123ff94a42e954	e9339e0d820a091c7c1cffd64ea7288175f473f6	docs: threat model, defect register update, test and CI notes
+70a0c95fb4068913a15c46b33694955b232d80fd	58476ba179084848c7ac556a45225fcf815d854e	ci: quote pip install command in workflow
+8166698a7a1df44c418ae361e48404206d1698d7	c4c9f882a9b8249a4161c5198708cbcb24359f64	fix(config): stricter production value checks (M-2, L-1, L-2)
+c6050c0e49f2dbf97d361a0fb6af835f46a949a5	ade28ceb11b297f2db7c55370021ed53cbaf335e	fix(startup): refuse unsafe production settings without a traceback; validate before migrations (L-7, L-8)
+b2a7425178a0f22d00c21a18e76fe98e622e4cf7	7f827ddbc97c3ba2a9d9f4060e5b12bc06c4cfdd	test(kd): create MS-D09 and MS-D11 users through the admin API (M-1)
+c588c9e7c6f78aecc75bca29321b67b0cf70500d	07055f94d38c659bff1dc4739cd1c67682f8792e	test(live): normal approval flow by the proper approver (M-4)
+3fb42e1d3e87f6b60e3ece25055b34dc436f79ff	6b170a3241f13953c135182729047e97b42a9ecd	test(kd): robust MS-D10 budget spy (L-6); reproduce MS-D30, MS-D31, MS-D32
+f870a8272261bd89386ea475275c2be40859a507	ce7c2216170ddc8127d28ff504f680a0292c211d	ci: built-bundle login check (M-3); blocking dependency audits with allowlists (L-3)
+7696fe85ed159cdd62a259444b002107ea9282ef	e0ab79646e599a0e7ac5c1e83926547f632290e7	docs: register MS-D30..D33, correct MS-D27/D29, note MS-D12 deviation (L-4, L-5); document new rules
+feb46181494b75ba7fc4b57c6c321301da7347d9	0a022fbf3cd8789e56bbf041e51efd0023c449c3	fix(db): hold the startup advisory lock across migrations, partitions and seeding (MS-D34)
+85efb2c8a9bd9226cd4cee2490245ccc2da2fa45	2c5f2424039324a669dad5b17ddca4819dd5acee	test(kd): avoid a gitleaks false positive in the MS-D31 test; record the reviewed fingerprint
+f5e72c6857992c5fa312fe779bbfbbaa7549def8	2c1e996f00f57ecf8fdfed4623e6f2277ebf0107	ci(compose): print container status and backend/worker logs when the compose check fails
+cdefb22f33e703611a681f40ece156b9bcfd14f4	70ef649601534b0e87ceb402aba95152209081b8	fix(config): reject common-word and example-containing passwords, repeating JWT secrets, invalid CORS hosts
+c3a2635aef5c467078da58e44b1b7136d4af594b	a2ba73d68dffea819a4dac43dca05cd7c0c88d84	fix(startup): refuse badly formatted settings without a traceback; Alembic uses only the validated URL
+ab8000ed188e3e59c68f43354bbf5939f506468f	2ab6fa8d5d6c5facff1199762ffd89caab77441d	fix(config): warn when APP_ENV is not set; the backend image defaults to APP_ENV=production
+39f02536a76116c659d8b347be3ef997417367f0	3f71fda0e75e0424201794dc85507b9affc8964b	ci: compose check fails when the frontend is down; pin the gitleaks image by digest
+875258e10d9ffe3728e642a3ed7173e6617094a6	33b2cf3d764df4ba1a65d332a156228f5506ee84	fix(compose): publish PostgreSQL and Redis on 127.0.0.1 only
+c0e1825845eabc0aa4cf22f99d9517443a982f4a	39a2082d1bba590ddb6a1d1dfacd3c7e21235d10	chore: delete the stale root Dockerfile and requirements.txt
+b891282998690cd473fe6b8c251aaad7a3d0fc26	919051d64f7ac6bd7a7c1f1dcd54be81753cbc80	test(kd): stronger MS-D31 reproduction, MS-D35..D37 reproductions, real-PostgreSQL MS-D34 regression test
+1c294393563ba555c1593d2d10b24bf541496b73	54230e00d8e9a164978fb452c3d99473c034dcba	docs: register MS-D35..D38; document the cycle 2 rules, APP_ENV default and compose binding
+7d4227fe679f475bf4197bd61399b00a0335b34a	05630128e09a01a4414b1c5e84e3ae669c85c7ff	fix(config): refuse DATABASE_URL credential query parameters, look-alike and keyboard-run passwords, typed JWT secrets in production (MS-D41..D43, M0 gate S1)
+7d58c123454c2cef7543593602ce344a66167fb4	3ecb0186ae2aced15fcc6760212441a4d2948cff	fix(compose): publish backend and frontend on 127.0.0.1 by default; README bash steps and branch note (MS-D39)
+496cdf7fe8e84873f89239a49deca10117a8d408	8c0c5c5357c71cb4ba2b0a61c94d3f4b1d6243d1	test(known-defects): MANAGER and FINANCE read approval requests of every department (MS-D40)
+1cc170f67cc1ed1da8b342195c5f00796bf97f24	9c2540e391ff342631747feb04e12af8ea48fae5	docs: register MS-D39..D43 from the round 3 audit; threat model updates (repair cycle 3)
+6dba376e2c0a470fafb7aaaaa8dbcdd39bc79344	f5a82f476e368d5412d46c7e61408911d405cd8c	fix(config): close round 4 DATABASE_URL and secret-check bypasses (MS-D44..D46, D48..D51)
+a190b3ff0847bf3e7a9f3986cbf569d22cf6c895	c3d289276b564c1b698f74e969afab6adabb8244	test(known-defects): MS-D47 common word plus a letter is accepted; MS-D40 pages through all approval requests
+93db24ea3510c80162cf0a64435d13a28d1d988c	7a5802b58fefa1f1946209abf5c9daf5e392d4d0	ci(compose): production mode must refuse each round 4 DATABASE_URL bypass with exit code 1
+236e2bdc01946f923963f170efa52b91c60f12e7	6a9ed40b248eaa8f9632cbc1067cd0c3327e132f	docs: register MS-D44..D51 from the round 4 audit; refresh line references; README and .env.example rules (repair cycle 4)
+c61a0957a8c80685b15ddfb11e691ab79cd7388b	00853c2f45ba84dcf3801f77965d598be2c023cd	fix(seed): production start never keeps the public example admin password (MS-D52)
+03f45ada8ff9a9182618dda18190050cd410329f	df26ac436feb99b916d4a8f586c3c4bfc5333695	fix(config): round 5 password and secret rules (MS-D47, D53..D57)
+b1037cb618e92fc8c717b6697360a41a5766018e	5691a3e8babcaafa8c454bf5543b8df5d1dd2f82	docs: register MS-D52..D57 from the round 5 audit; README quick start and production rules (repair cycle 5)
+694a0ea02ff84e92fbb95219abb12d9154ca40fc	18a8adab4063ee96bfd765274144d84bd07642f2	docs: architecture contract v2 and minimal schema delta (plan §25)
+fbf30716b654d598560eec5e0eba7d905cd829f8	36069bb10e3fa45178c1e5049b055f62c8f223b7	docs: targeted owner corrections to architecture contract v2 (plan §25)
+a59374d1abec7870a8eca92a901b2176afbe6392	2e32661b00ccdeefe02974143b3e2b8ce336ffe9	docs: SAI entry point, active-version registry and PROJECT_STATE
+470aa0f659941c66c2020fa2607e316f74d768aa	b76d677174a3189292215973339350e803f6126c	docs: PROJECT_STATE after audit rounds 4-6; M0 stopped at the owner gate
+b3b6e2f39b228b5640cfbbe748b89f595496095f	b77974d71f2c84e6efee6daaf1c1fc95adee3dad	docs: SAI-MS v1.1.0 proposal with appendix P (product, UX, frontend, backend, quality bar)
+3c240b6452afeb4b3a4ed3a140db9ac9b859cd07	fa3e6526442ed8770965dd276e7b219b23b7373f	docs: revise SAI-MS v1.1.0 after review MS-R1 (screen specs, traceability, conflicts K10-K15)
+e1b78df536190c8044011fdd9190ba9f8f582596	2377877add35221e54557f1c75831c2e9ce5a9c5	docs(sai): revise SAI-MS v1.1.0 after round-2 review (MS-R2)
+4e294ede6c5b24b55aa4f8be38691ac283e849a7	7d625bc1e07719f865ecf4f46b2f390e91a64fdc	docs(sai): revise SAI-MS v1.1.0 after MS-R3 review (still PROPOSED)
+2d093828cafdde194812e7f5f365281c9377409c	300b5de747ceda3f3738e5b73fcf74e26bf78a63	docs(sai): SAI-MS v1.2.0-rc.1 final activation candidate (not activated)
+31a06202efcf1bc2e93367c164308394550d2acb	f9c16bcdda350d1f0cf71250f895440681a74d91	docs(sai): record candidate commit 300b5de747ceda3f3738e5b73fcf74e26bf78a63 for SAI-MS v1.2.0-rc.1
+85fc5a6c8ba023d85efe44359541f4ee20c376f4	b17a81c2d7efa2ff20457d7f17e84c14a42a5e09	SAI-MS v1.2.0-rc.2 candidate content
+8eeafe09df9f819de14529e6762b5de1d71ef2da	2c7bc8ed1d120eee9cfdf569bdcc597b8f5ed05f	Record SAI-MS v1.2.0-rc.2 candidate commit b17a81c2d7efa2ff20457d7f17e84c14a42a5e09

@@ -23,8 +23,8 @@ versions:
     status: FINAL_ACTIVATION_CANDIDATE   # 最終啟用候選版；未核准、未啟用、沒有拘束力；HOLD 到新的獨立最終審查與 Owner 核准
     proposed_at: "2026-12-14"
     proposed_on_branch: arch-contract-v2
-    proposed_on_parent_commit: 31a06202efcf1bc2e93367c164308394550d2acb
-    regression_baseline_commit: 4e294ede6c5b24b55aa4f8be38691ac283e849a7   # 上一次通過獨立審核的內容（MS-R4，92 分）
+    proposed_on_parent_commit: f9c16bcdda350d1f0cf71250f895440681a74d91
+    regression_baseline_commit: 7d625bc1e07719f865ecf4f46b2f390e91a64fdc   # 上一次通過獨立審核的內容（MS-R4，92 分）
     supersedes_candidate: "SAI-MS v1.2.0-rc.1"
     freeze_manifest: docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml   # 候選 commit 的完整 SHA 記在這裡（docs/SAI.md 第 20.9 節）
     amendment_record: docs/SAI.md 第 19.6 節
@@ -49,24 +49,24 @@ versions:
     normative_refs:
       - path: docs/SAI.md
         note: 入口
-        blob: 5662ff934b49605aadcc08f3fa4e4265bd603de8
-        sha256: f6ba53198355ae058581e35d1e1d2bcf8d0b14652591425a3b17f380f73607d7
+        blob: 69137af4d1bb0010012a6d9734aff9f475a1c59d
+        sha256: ede78f73d633c1641f278aa57d776a79352701461dddbde7372ac2be350615d5
       - path: docs/SAI_Product_Experience_and_Engineering.md
         note: 附錄 P 入口（第 P0～P3、P4.2～P8、P10 節）
-        blob: 2b655e1bea1543d9277a3336b186a7b17972e809
-        sha256: 6a78498123fa88d36624b0f37efe1905c1a904dd4b60a5cf5ef41a32ee33936e
+        blob: d8f1508c3e17dbe31698adc708ff3cc1d8febfc1
+        sha256: bf0adb48bb71934a35c41e9da89ce61e24e24d6ece2cad95b62f4e9ecd41d049
       - path: docs/sai-p/P4_Screen_Specs.md
         note: 附錄 P 第 P4 節畫面規格
-        blob: 7eb95f62d5c1784f112f427d45ce7c3df9dfeb03
-        sha256: d7877aa842a09593e2dd284a3178a66e6279d1398616f86cdfd14b6109c720dd
+        blob: 38d368ed2b9406ebd839fc4862cf3716fa8724ff
+        sha256: 4b3445d038a8a322538cf3a45a370c390e3a7c57eddbd5863db64122958d8fd8
       - path: docs/sai-p/P9_Traceability.md
         note: 附錄 P 第 P9 節追溯表
-        blob: de1326699a6b2576d3b3abbe9963d4090636a894
-        sha256: 0bc1a51f67432c57f8ec7af3838b860555cd6cbc50330247091cd65d3d2a109c
+        blob: 1f30907353275cc282e52e11ac01ed9bc858514c
+        sha256: b5dceb7ab3988ec5636646fc357de899cbf8e6b27df569015a016fe2fba61ad2
       - path: docs/sai-p/P11_Outbound_Connection_Security.md
         note: 附錄 P 第 P11 節出站連線安全契約
-        blob: 2e389465a4dd0d9129aa1fdc87bf7be8f6a1bf69
-        sha256: 78ff46946779ccbb7fe463c3b09668e48fab16fe3f6ab04d6000c3b737fe6e6f
+        blob: f6a12552bbddfd553f0702c1a68de5507b4c35c7
+        sha256: 1ffb07dc0bea2a09cd2300cabbb910623057cf94d387834aaecb6d8b916cb10b
       - path: docs/LLM_API_FinOps_V1.1_Strict_Plan.md
         version: "v1.1.0 + §25 架構契約 v2（Owner 2026-12-12 核准）"
         sections: "§25 全部；§1～21、§23～24 中未被 §25 取代的部分"
@@ -79,7 +79,7 @@ versions:
         sha256: 225a8edb7978adccbccbb264f27c72c2a187e9a2140abbe9cade8d38f5bc0197
     supporting_refs:
       - path: docs/Known_Defects.md
-        blob: dac6550a3fa5f4c49361e0fb1b873ccc667956b6
+        blob: 73bdf73924e397f5a488c767a7e76ed5199a441a
         note: 缺陷狀態的權威來源
       - path: docs/Threat_Model_and_Boundaries.md
         blob: 53df5c136afcbf35bbcfa105379fb50e005caf3b
@@ -113,12 +113,12 @@ versions:
   - id: "SAI-MS v1.2.0-rc.1"
     status: FAILED   # 最終審查 MS-FINAL 87.5 分不通過（F-1 High）；由 SAI-MS v1.2.0-rc.2 取代（2026-12-14）。內容、凍結清單與審查紀錄保留不改，不能再啟用。
     failed_at: "2026-12-14"
-    failed_review: {report: "審核紀錄資料夾 sai-review/MS-FINAL.md（repo 外）", score: 87.5, unresolved_high: "F-1", reviewed_candidate_commit: 2d093828cafdde194812e7f5f365281c9377409c, reviewed_record_commit: 31a06202efcf1bc2e93367c164308394550d2acb}
+    failed_review: {report: "審核紀錄資料夾 sai-review/MS-FINAL.md（repo 外）", score: 87.5, unresolved_high: "F-1", reviewed_candidate_commit: 300b5de747ceda3f3738e5b73fcf74e26bf78a63, reviewed_record_commit: f9c16bcdda350d1f0cf71250f895440681a74d91}
     superseded_by: "SAI-MS v1.2.0-rc.2"
-    candidate_commit: 2d093828cafdde194812e7f5f365281c9377409c
+    candidate_commit: 300b5de747ceda3f3738e5b73fcf74e26bf78a63
     proposed_at: "2026-12-14"
     proposed_on_branch: arch-contract-v2
-    proposed_on_parent_commit: 4e294ede6c5b24b55aa4f8be38691ac283e849a7
+    proposed_on_parent_commit: 7d625bc1e07719f865ecf4f46b2f390e91a64fdc
     supersedes_proposal: "SAI-MS v1.1.0"
     freeze_manifest: docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml   # 候選 commit 的完整 SHA 記在這裡（docs/SAI.md 第 20.9 節）
     amendment_record: docs/SAI.md 第 19.5 節
@@ -203,11 +203,11 @@ versions:
     never_activated: true
     superseded_by: "SAI-MS v1.2.0-rc.1"
     superseded_at: "2026-12-14"
-    final_reviewed_commit: 4e294ede6c5b24b55aa4f8be38691ac283e849a7   # MS-R4 受審版本（92 分）
+    final_reviewed_commit: 7d625bc1e07719f865ecf4f46b2f390e91a64fdc   # MS-R4 受審版本（92 分）
     review_scores: {MS-R1: 65, MS-R2: 82, MS-R3: 86.5, MS-R4: 92}
     proposed_at: "2026-12-13"
     proposed_on_branch: arch-contract-v2
-    proposed_on_parent_commit: 470aa0f659941c66c2020fa2607e316f74d768aa
+    proposed_on_parent_commit: b76d677174a3189292215973339350e803f6126c
     approved_at: null
     activated_at: null
     approved_by: null
@@ -216,20 +216,20 @@ versions:
     replaces_proposal: "SAI-MS v1.0.0"
     revisions:
       - at: "2026-12-13"
-        commit: b3b6e2f39b228b5640cfbbe748b89f595496095f
-        parent_commit: 470aa0f659941c66c2020fa2607e316f74d768aa
+        commit: b77974d71f2c84e6efee6daaf1c1fc95adee3dad
+        parent_commit: b76d677174a3189292215973339350e803f6126c
         note: 首次提議
       - at: "2026-12-13"
-        commit: 3c240b6452afeb4b3a4ed3a140db9ac9b859cd07
-        parent_commit: b3b6e2f39b228b5640cfbbe748b89f595496095f
+        commit: fa3e6526442ed8770965dd276e7b219b23b7373f
+        parent_commit: b77974d71f2c84e6efee6daaf1c1fc95adee3dad
         note: 第 1 輪獨立審核 MS-R1（65 分）後在同一版本號內修訂；見 docs/SAI.md 第 19.2 節。仍為 PROPOSED，未核准、未啟用。
       - at: "2026-12-13"
-        commit: e1b78df536190c8044011fdd9190ba9f8f582596
-        parent_commit: 3c240b6452afeb4b3a4ed3a140db9ac9b859cd07
+        commit: 2377877add35221e54557f1c75831c2e9ce5a9c5
+        parent_commit: fa3e6526442ed8770965dd276e7b219b23b7373f
         note: 第 2 輪獨立審核 MS-R2（82 分）後在同一版本號內修訂；見 docs/SAI.md 第 19.3 節。仍為 PROPOSED，未核准、未啟用。
       - at: "2026-12-13"
-        commit: 4e294ede6c5b24b55aa4f8be38691ac283e849a7
-        parent_commit: e1b78df536190c8044011fdd9190ba9f8f582596
+        commit: 7d625bc1e07719f865ecf4f46b2f390e91a64fdc
+        parent_commit: 2377877add35221e54557f1c75831c2e9ce5a9c5
         note: 第 3 輪獨立審核 MS-R3（86.5 分）後在同一版本號內修訂；見 docs/SAI.md 第 19.4 節。附錄 P 需求 118 → 125 條。本筆 commit SHA 當時無法在同一 commit 內自我參照，以 parent 記錄；2026-12-14 補記 commit（= MS-R4 受審 SHA）。從未核准、從未啟用。
     normative_refs:
       - path: docs/SAI.md
@@ -279,7 +279,7 @@ versions:
     status: WITHDRAWN   # 從未啟用；由 SAI-MS v1.1.0 提議取代（2026-12-13）
     proposed_at: "2026-12-12"
     proposed_on_branch: arch-contract-v2
-    proposed_on_parent_commit: fbf30716b654d598560eec5e0eba7d905cd829f8
+    proposed_on_parent_commit: 36069bb10e3fa45178c1e5049b055f62c8f223b7
     approved_at: null
     activated_at: null
     approved_by: null

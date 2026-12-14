@@ -3,7 +3,8 @@
 # Version: v0.1
 #
 # Reviewed gitleaks false positives (fingerprints: commit:file:rule:line). Each entry needs a reason.
-# 3fb42e1: the generic-api-key rule matched the keyword argument "credential_type=credential_type" in a
+# 6b170a3: the generic-api-key rule matched the keyword argument "credential_type=credential_type" in a
 # known-defect test; there is no secret. The line was rewritten in the next commit; the fingerprint stays
-# because the full git history is scanned and history is never rewritten.
-3fb42e1d3e87f6b60e3ece25055b34dc436f79ff:backend/tests/known_defects/test_kd_unit.py:generic-api-key:263
+# because the full git history is scanned. On 2026-12-14 the commit authors were rewritten
+# (docs/sai-freeze/SHA-REWRITE-2026-12-14.tsv); the fingerprint uses the new commit SHA.
+6b170a3241f13953c135182729047e97b42a9ecd:backend/tests/known_defects/test_kd_unit.py:generic-api-key:263

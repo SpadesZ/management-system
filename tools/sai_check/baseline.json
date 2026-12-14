@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "purpose": "Fixed inputs for tools/sai_check/check.py. Changing this file changes what the checker enforces; it is hashed in the freeze manifest and must be reviewed like a normative change.",
-  "base_commit": "4e294ede6c5b24b55aa4f8be38691ac283e849a7",
+  "base_commit": "7d625bc1e07719f865ecf4f46b2f390e91a64fdc",
   "candidate_version": "SAI-MS v1.2.0-rc.2",
   "freeze_manifest": "docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml",
   "owner_authorizations": "docs/sai-owner-authorizations.json",
@@ -30,9 +30,9 @@
     "docs/sai-owner-authorizations.json"
   ],
   "preserved_files": {
-    "docs/LLM_API_FinOps_V1.1_Strict_Plan.md": "4e294ede6c5b24b55aa4f8be38691ac283e849a7",
-    "docs/M0_Acceptance_Matrix.md": "4e294ede6c5b24b55aa4f8be38691ac283e849a7",
-    "docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml": "31a06202efcf1bc2e93367c164308394550d2acb"
+    "docs/LLM_API_FinOps_V1.1_Strict_Plan.md": "7d625bc1e07719f865ecf4f46b2f390e91a64fdc",
+    "docs/M0_Acceptance_Matrix.md": "7d625bc1e07719f865ecf4f46b2f390e91a64fdc",
+    "docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml": "f9c16bcdda350d1f0cf71250f895440681a74d91"
   },
   "version_status": {
     "SAI-MS v1.2.0-rc.2": "FINAL_ACTIVATION_CANDIDATE",

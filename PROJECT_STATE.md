@@ -12,12 +12,12 @@
 ## 1. 規格
 
 - SAI 版本：`SAI-MS v1.2.0-rc.2`，狀態 **FINAL_ACTIVATION_CANDIDATE（最終啟用候選版）**，**未核准、未啟用，HOLD**；`docs/SAI_ACTIVE.yaml` 的 `active_version` 仍是 null。`SAI-MS v1.2.0-rc.1` 改 **FAILED**（最終審查未通過，內容與凍結清單保留不改）；`SAI-MS v1.1.0` 是 SUPERSEDED（從未啟用）；`v1.0.0` 是 WITHDRAWN。【已驗證】（`docs/SAI_ACTIVE.yaml`）
-- rc.1 最終審查（MS-FINAL，2026-12-14）：**87.5 分，不通過**。F-1 High（rc.1 改寫 S-023 時誤刪 S-051、S-053～S-056 五個 Must 畫面規格且未揭露）、F-2～F-4 Medium、F-5～F-11 Low。報告：審核紀錄資料夾 `sai-review/MS-FINAL.md`（repo 外）。受審：內容 commit `2d093828cafdde194812e7f5f365281c9377409c`、紀錄 commit `31a06202efcf1bc2e93367c164308394550d2acb`。【分數：開發者回報（審核員報告）；SHA：已驗證】
-- 2026-12-14 依 MS-FINAL 與 Chief Auditor 2026-12-14 定點修正指示發 `v1.2.0-rc.2`（`docs/SAI.md` 第 19.6 節）：從 `4e294ed` 還原五個畫面規格與 S-023 的兩項說明／驗收；repo 內新增回歸檢查器 `tools/sai_check/`（對照 `4e294ed`）與 Owner 授權檔 `docs/sai-owner-authorizations.json`（空，沒有任何授權）；P11 加出口授權票證、DNS 交接、正面對照與分層獨立測試 OB-T18～T23、現有不安全路徑的暫行不可用；`docs/SAI.md` 第 20.2 節分出延後的架構決定、延後的產品功能、安全不變式 SI-1～SI-6；修 MS-FINAL 其餘全部發現。需求仍是 139 條。逐項對照在審核紀錄資料夾 `sai-review/MS-RC2-fixes.md`，檢查器輸出在 `sai-review/ms-rc2-checks/`（repo 外）。【已驗證：本檔所在分支】
-- 審核迴圈（v1.1.0，分數保留不改）：第 1 輪 MS-R1 65 分（受審 `b3b6e2f39b228b5640cfbbe748b89f595496095f`）、第 2 輪 MS-R2 82 分（`3c240b6452afeb4b3a4ed3a140db9ac9b859cd07`）、第 3 輪 MS-R3 86.5 分（`e1b78df536190c8044011fdd9190ba9f8f582596`）、第 4 輪 MS-R4 **92 分**（`4e294ede6c5b24b55aa4f8be38691ac283e849a7`，4 項 Medium、8 項 Low、無 High／Critical）。【分數：開發者回報（審核員報告，未由第三方重算）；SHA：已驗證】
+- rc.1 最終審查（MS-FINAL，2026-12-14）：**87.5 分，不通過**。F-1 High（rc.1 改寫 S-023 時誤刪 S-051、S-053～S-056 五個 Must 畫面規格且未揭露）、F-2～F-4 Medium、F-5～F-11 Low。報告：審核紀錄資料夾 `sai-review/MS-FINAL.md`（repo 外）。受審：內容 commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`、紀錄 commit `f9c16bcdda350d1f0cf71250f895440681a74d91`。【分數：開發者回報（審核員報告）；SHA：已驗證】
+- 2026-12-14 依 MS-FINAL 與 Chief Auditor 2026-12-14 定點修正指示發 `v1.2.0-rc.2`（`docs/SAI.md` 第 19.6 節）：從 `7d625bc` 還原五個畫面規格與 S-023 的兩項說明／驗收；repo 內新增回歸檢查器 `tools/sai_check/`（對照 `7d625bc`）與 Owner 授權檔 `docs/sai-owner-authorizations.json`（空，沒有任何授權）；P11 加出口授權票證、DNS 交接、正面對照與分層獨立測試 OB-T18～T23、現有不安全路徑的暫行不可用；`docs/SAI.md` 第 20.2 節分出延後的架構決定、延後的產品功能、安全不變式 SI-1～SI-6；修 MS-FINAL 其餘全部發現。需求仍是 139 條。逐項對照在審核紀錄資料夾 `sai-review/MS-RC2-fixes.md`，檢查器輸出在 `sai-review/ms-rc2-checks/`（repo 外）。【已驗證：本檔所在分支】
+- 審核迴圈（v1.1.0，分數保留不改）：第 1 輪 MS-R1 65 分（受審 `b77974d71f2c84e6efee6daaf1c1fc95adee3dad`）、第 2 輪 MS-R2 82 分（`fa3e6526442ed8770965dd276e7b219b23b7373f`）、第 3 輪 MS-R3 86.5 分（`2377877add35221e54557f1c75831c2e9ce5a9c5`）、第 4 輪 MS-R4 **92 分**（`7d625bc1e07719f865ecf4f46b2f390e91a64fdc`，4 項 Medium、8 項 Low、無 High／Critical）。【分數：開發者回報（審核員報告，未由第三方重算）；SHA：已驗證】
 - （歷史）2026-12-14 依 MS-R4 與 Owner／Chief Auditor 2026-12-13 整合審查做一次定點修正，發新版本號 v1.2.0-rc.1（`docs/SAI.md` 第 19.5 節）：新增出站連線安全契約 `docs/sai-p/P11_Outbound_Connection_Security.md`、MS-BE-045 compose 埠綁定、S-023A～D、MS-PRD-017、MS-NFR-014、治理第 20 節；附錄 P 125 → 139 條。逐項對照在審核紀錄資料夾的 `MS-final-mapping.md`（repo 外）。【已驗證：本檔所在分支】
-- 凍結清單（rc.2）：`docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`（版本、候選 commit 完整 SHA、每個規範引用與檢查器檔案的 git blob＋sha256、檢查指令與預期輸出、驗收清單、未決決定與安全不變式登記、提議的啟用條件）。**rc.2 候選 commit（內容）：`85fc5a6c8ba023d85efe44359541f4ee20c376f4`**（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
-- rc.1 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（候選 `2d093828cafdde194812e7f5f365281c9377409c`）原封保留，不再修改。【已驗證】
+- 凍結清單（rc.2）：`docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`（版本、候選 commit 完整 SHA、每個規範引用與檢查器檔案的 git blob＋sha256、檢查指令與預期輸出、驗收清單、未決決定與安全不變式登記、提議的啟用條件）。**rc.2 候選 commit（內容）：`b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`**（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
+- rc.1 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（候選 `300b5de747ceda3f3738e5b73fcf74e26bf78a63`）原封保留，不再修改。【已驗證】
 - 下一步：rc.2 交新的獨立最終審查（不提供先前分數、不指導審核員）；若再不通過，停下並回報未解發現，不無限重審。之後由 Owner 決定是否核准**版本號＋完整候選 SHA**。在此之前兩個候選都 HOLD，不啟用。【已驗證：Chief Auditor 2026-12-14 指示】
 - 啟用的規格 SHA：**無**（等最終審查與 Owner 核准完整 SHA）。【已驗證】
 - 啟用前有拘束力的：計劃書 §25（Owner 2026-12-12 核准）、凍結的 `docs/M0_Acceptance_Matrix.md`、`docs/SAI.md` 第 13 節的 Owner 決定。【已驗證】
@@ -30,9 +30,9 @@
 | 目前 milestone | M0 第 6 輪審核未通過，已上報 Owner（修正循環 1～5 已做；第 4、5、6 輪審核未通過） | 【開發者回報】 |
 | M0 正式驗收 | **尚未通過**（見第 3、6 項） | 【已驗證】 |
 | 實作分支 | `m0-engineering-foundation` | 【已驗證】 |
-| 實作分支遠端 HEAD | `b1037cb618e92fc8c717b6697360a41a5766018e`（修正循環 5；第 6 輪受審 SHA） | 【已驗證】 |
-| 保留的已審 SHA | `1c29439`（第 3 輪）、`1cc170f`（第 4 輪）、`236e2bd`（第 5 輪）、`b1037cb`（第 6 輪） | 【已驗證】 |
-| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `1c29439` 開出）。v1.1.0：首次提議 `b3b6e2f`（parent `470aa0f`）、MS-R1 後 `3c240b6`、MS-R2 後 `e1b78df`、MS-R3 後 `4e294ede6c5b24b55aa4f8be38691ac283e849a7`（MS-R4 受審）。v1.2.0-rc.1（FAILED）：候選（內容）commit `2d093828cafdde194812e7f5f365281c9377409c`（parent `4e294ed`）、紀錄 commit `31a06202efcf1bc2e93367c164308394550d2acb`。v1.2.0-rc.2：候選（內容）commit `85fc5a6c8ba023d85efe44359541f4ee20c376f4`（parent `31a0620`），其後一個只改凍結清單與本檔的紀錄 commit | 【已驗證】 |
+| 實作分支遠端 HEAD | `5691a3e8babcaafa8c454bf5543b8df5d1dd2f82`（修正循環 5；第 6 輪受審 SHA） | 【已驗證】 |
+| 保留的已審 SHA | `54230e0`（第 3 輪）、`9c2540e`（第 4 輪）、`6a9ed40`（第 5 輪）、`5691a3e`（第 6 輪） | 【已驗證】 |
+| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `54230e0` 開出）。v1.1.0：首次提議 `b77974d`（parent `b76d677`）、MS-R1 後 `fa3e652`、MS-R2 後 `2377877`、MS-R3 後 `7d625bc1e07719f865ecf4f46b2f390e91a64fdc`（MS-R4 受審）。v1.2.0-rc.1（FAILED）：候選（內容）commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`（parent `7d625bc`）、紀錄 commit `f9c16bcdda350d1f0cf71250f895440681a74d91`。v1.2.0-rc.2：候選（內容）commit `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`（parent `f9c16bc`），其後一個只改凍結清單與本檔的紀錄 commit | 【已驗證】 |
 | 分支角色 | 規格只看 `arch-contract-v2` 的 `docs/SAI_ACTIVE.yaml`；`m0-engineering-foundation` 是實作分支，它的 `docs/` 可能是舊規格副本，不能當規格；`main` 不是規格（`docs/SAI.md` 第 20.4 節） | 【已驗證】 |
 | `main` | `3b9fc18`（M0 基準，未變） | 【已驗證】 |
 
@@ -40,26 +40,26 @@
 
 | 交付 | 證據 | 標記 |
 | --- | --- | --- |
-| M0 工程地基程式到 `1c29439`（CI、鎖定依賴、設定檢查、已知缺陷重現、威脅模型） | CI run 48825409451：push、attempt 1、success、13/13 jobs success | 【已驗證】 |
-| 兩位獨立審核員 E、F 對 `1c29439` 各給 100/100，所有閘門 PASS | 審核報告（第 7 項） | 【開發者回報】 |
-| 但 `1c29439` **不能作為 M0 正式驗收**：之後判定 `?password=` 繞過屬 S1 必過項缺陷（第 6 項）；Owner 也要求完整審核證據 | 第 6、8 項 | 【開發者回報】 |
-| 架構契約 v2（計劃書 §25），Owner 2026-12-12 核准 | commit `694a0ea`、`fbf3071` | 【已驗證】 |
-| SAI 入口、版本登記、本檔 | commit `a59374d`（v1.0.0，已 WITHDRAWN） | 【已驗證】 |
-| `SAI-MS v1.1.0` 提議（附錄 P） | commit `b3b6e2f`（首次提議）；`3c240b6`（MS-R1 後修訂）；`e1b78df`（MS-R2 後修訂）；`4e294ed`（MS-R3 後修訂，MS-R4 受審）。已 SUPERSEDED，從未核准、從未啟用 | 【已驗證】 |
-| `SAI-MS v1.2.0-rc.1` 最終啟用候選版（**FAILED**，MS-FINAL 87.5 分） | 候選 commit `2d093828cafdde194812e7f5f365281c9377409c`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（保留不改） | 【已驗證】 |
-| `SAI-MS v1.2.0-rc.2` 最終啟用候選版 | 候選 commit `85fc5a6c8ba023d85efe44359541f4ee20c376f4`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`；檢查器 `tools/sai_check/`。未核准、未啟用、HOLD；**SAI 品質審核不等於實作驗收**（`docs/SAI.md` 第 20.7 節） | 【已驗證】 |
+| M0 工程地基程式到 `54230e0`（CI、鎖定依賴、設定檢查、已知缺陷重現、威脅模型） | CI run 48825409451：push、attempt 1、success、13/13 jobs success | 【已驗證】 |
+| 兩位獨立審核員 E、F 對 `54230e0` 各給 100/100，所有閘門 PASS | 審核報告（第 7 項） | 【開發者回報】 |
+| 但 `54230e0` **不能作為 M0 正式驗收**：之後判定 `?password=` 繞過屬 S1 必過項缺陷（第 6 項）；Owner 也要求完整審核證據 | 第 6、8 項 | 【開發者回報】 |
+| 架構契約 v2（計劃書 §25），Owner 2026-12-12 核准 | commit `18a8ada`、`36069bb` | 【已驗證】 |
+| SAI 入口、版本登記、本檔 | commit `2e32661`（v1.0.0，已 WITHDRAWN） | 【已驗證】 |
+| `SAI-MS v1.1.0` 提議（附錄 P） | commit `b77974d`（首次提議）；`fa3e652`（MS-R1 後修訂）；`2377877`（MS-R2 後修訂）；`7d625bc`（MS-R3 後修訂，MS-R4 受審）。已 SUPERSEDED，從未核准、從未啟用 | 【已驗證】 |
+| `SAI-MS v1.2.0-rc.1` 最終啟用候選版（**FAILED**，MS-FINAL 87.5 分） | 候選 commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（保留不改） | 【已驗證】 |
+| `SAI-MS v1.2.0-rc.2` 最終啟用候選版 | 候選 commit `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`；檢查器 `tools/sai_check/`。未核准、未啟用、HOLD；**SAI 品質審核不等於實作驗收**（`docs/SAI.md` 第 20.7 節） | 【已驗證】 |
 
 ## 3a. 第 4～6 輪（2026-12-13 更新）
 
-- 第 4 輪 `1cc170f`：G 94（S1 不通過）、H 98。修正循環 4 → `236e2bd`。【開發者回報】
-- 第 5 輪 `236e2bd`：I 100、J 98（S1 不通過：開發模式種子的管理員在正式模式仍可用範例密碼登入）。修正循環 5 → `b1037cb`，CI run 48961436134 13/13 success。【CI 已驗證；分數開發者回報】
-- 第 6 輪 `b1037cb`：K、L 因額度用完中斷，沒有正式分數。兩人留下的原始證據與主代理 2026-12-13 自己重現（`m0-round6-owner-repro/`）都顯示 S1 缺口：角色寫成 `admin`／` ADMIN` 或非管理員角色的帳號帶範例密碼，正式模式可登入並拿到管理員權限；開發模式用弱但非範例的種子密碼，正式模式仍可登入；改 `DEFAULT_ADMIN_EMAIL` 後正式啟動 exit 3。判定第 6 輪不通過（連續第 3 次），依規則上報 Owner，不自行再修。【已驗證：本機 PG16 重現】
+- 第 4 輪 `9c2540e`：G 94（S1 不通過）、H 98。修正循環 4 → `6a9ed40`。【開發者回報】
+- 第 5 輪 `6a9ed40`：I 100、J 98（S1 不通過：開發模式種子的管理員在正式模式仍可用範例密碼登入）。修正循環 5 → `5691a3e`，CI run 48961436134 13/13 success。【CI 已驗證；分數開發者回報】
+- 第 6 輪 `5691a3e`：K、L 因額度用完中斷，沒有正式分數。兩人留下的原始證據與主代理 2026-12-13 自己重現（`m0-round6-owner-repro/`）都顯示 S1 缺口：角色寫成 `admin`／` ADMIN` 或非管理員角色的帳號帶範例密碼，正式模式可登入並拿到管理員權限；開發模式用弱但非範例的種子密碼，正式模式仍可登入；改 `DEFAULT_ADMIN_EMAIL` 後正式啟動 exit 3。判定第 6 輪不通過（連續第 3 次），依規則上報 Owner，不自行再修。【已驗證：本機 PG16 重現】
 
 ## 4. 目前工作與寫入所有權
 
 | 範圍 | 擁有者 | 目前工作 | 標記 |
 | --- | --- | --- | --- |
-| `m0-engineering-foundation` | 本任務的實作代理（Claude，task thread） | 停在 Owner Gate：等 Owner 決定第 6 輪不通過後怎麼做。一次只有一個寫入者 | 【已驗證】 |
+| `m0-engineering-foundation` | 本任務的實作工作（task thread） | 停在 Owner Gate：等 Owner 決定第 6 輪不通過後怎麼做。一次只有一個寫入者 | 【已驗證】 |
 | `arch-contract-v2` | 同上 | SAI 與本檔（docs only） | 【已驗證】 |
 | `main` | 只有 Owner 能核准合併 | 不動 | 【已驗證】 |
 | repo 設定、權限、可見度 | Owner | 不動 | 【已驗證】 |
@@ -76,12 +76,12 @@ Owner 決定後才可能的動作：修正循環 6 → CI → 兩位新審核員
 
 已登記缺陷：權威來源是 `docs/Known_Defects.md`（不在這裡重抄）。
 
-`1c29439` 上未登記的審核發現：
+`54230e0` 上未登記的審核發現：
 
-| 來源 | 發現 | 位置（`1c29439`） | 處理 | 標記 |
+| 來源 | 發現 | 位置（`54230e0`） | 處理 | 標記 |
 | --- | --- | --- | --- | --- |
 | 審核者 F L-1 | `DATABASE_URL` 的 `?password=` 可繞過資料庫密碼檢查。檢查只讀 userinfo 的密碼；psycopg2 實際用 query 參數的 `llm_finops` 連線。F 評 Low 未扣分；之後判定屬凍結驗收表 S1 必過項的缺陷 | `backend/app/core/config.py:152-156` | M0 修正循環 3 | 位置【已驗證】；重現【開發者回報】（F 的重現紀錄，主代理再次重現） |
-| F M-2、E L-E2 | compose 把 backend `18001`、frontend `5173` 綁在所有網路介面；種子管理員密碼公開 | `docker-compose.yml:50`、`:80` | 已登記 MS-D39，M0 修正循環 3 修正（`7d58c12`，是 `b1037cb` 的祖先；`b1037cb` 的 `docker-compose.yml:15`、`:30`、`:50`、`:80` 綁 `127.0.0.1` 或 `COMPOSE_BIND_ADDRESS`，預設 `127.0.0.1`）；規格承接 MS-BE-045（M1 閘門防回歸，`docs/SAI.md` 第 16.6 節）。屬 M0 還是 M1 仍待 Owner（P3） | 位置與祖先關係【已驗證】 |
+| F M-2、E L-E2 | compose 把 backend `18001`、frontend `5173` 綁在所有網路介面；種子管理員密碼公開 | `docker-compose.yml:50`、`:80` | 已登記 MS-D39，M0 修正循環 3 修正（`3ecb018`，是 `5691a3e` 的祖先；`5691a3e` 的 `docker-compose.yml:15`、`:30`、`:50`、`:80` 綁 `127.0.0.1` 或 `COMPOSE_BIND_ADDRESS`，預設 `127.0.0.1`）；規格承接 MS-BE-045（M1 閘門防回歸，`docs/SAI.md` 第 16.6 節）。屬 M0 還是 M1 仍待 Owner（P3） | 位置與祖先關係【已驗證】 |
 | F M-1 | MANAGER／FINANCE 可讀所有部門的審批申請 | `backend/app/api/routers/approvals.py:28-29` | 候選版提議 M1，由 MS-BE-011 承接（`docs/SAI.md` 第 16.6 節）；待 Owner（P3） | 位置【已驗證】 |
 | E L-E1 | leet／鍵盤序列密碼可過常見字檢查 | `config.py` | 改善 backlog B1 | 【開發者回報】 |
 | F L-2 | JWT 與主金鑰強度規則比管理員密碼寬 | `config.py` | backlog B2 | 【開發者回報】 |
@@ -92,7 +92,7 @@ Owner 決定後才可能的動作：修正循環 6 → CI → 兩位新審核員
 - 兩位審核員都是 Opus，獨立性只靠各自全新的 session 與 brief；可能有共同盲點。【開發者回報】
 - 審核分數不代表產品可商用；M0 分數只衡量 M0 範圍。【已驗證：凍結驗收表】
 - SAI 規格審核（MS-R1～R4）全部由同一模型的不同 session 審核；最終審查也可能有共同盲點（B5）。【開發者回報】
-- 規格層剩餘風險（v1.2.0-rc.2）：rc.2 起任何多租戶部署都沒有公開註冊（安全不變式 SI-1，不等 K18）；M1 實作在 Owner 決定 PX-1、PX-2、PX-14 前不能開始（決策相依，`docs/SAI.md` 第 20.2 節）；出口授權票證與分層測試增加 M1 工作量；檢查器只能抓結構性回歸，語意上的放寬仍要靠審查員讀 diff。（rc.1 時的紀錄：）M1 閘門由 18 條增為 31 條（出站安全 11 條＋compose＋探索紀錄），工作量變大；PX-4 價格帶、探索次數、時間差 5 ms 等都是【假設】；現有 3 條出站路徑（OB-P01～P03，含 Ask FinOps 把 Google 金鑰放在網址參數）在 M1 前都要改走受控出站元件。【已驗證：讀規格與 `b1037cb` 程式】
+- 規格層剩餘風險（v1.2.0-rc.2）：rc.2 起任何多租戶部署都沒有公開註冊（安全不變式 SI-1，不等 K18）；M1 實作在 Owner 決定 PX-1、PX-2、PX-14 前不能開始（決策相依，`docs/SAI.md` 第 20.2 節）；出口授權票證與分層測試增加 M1 工作量；檢查器只能抓結構性回歸，語意上的放寬仍要靠審查員讀 diff。（rc.1 時的紀錄：）M1 閘門由 18 條增為 31 條（出站安全 11 條＋compose＋探索紀錄），工作量變大；PX-4 價格帶、探索次數、時間差 5 ms 等都是【假設】；現有 3 條出站路徑（OB-P01～P03，含 Ask FinOps 把 Google 金鑰放在網址參數）在 M1 前都要改走受控出站元件。【已驗證：讀規格與 `5691a3e` 程式】
 
 外部阻礙：
 - LIB 寫入權限尚未提供（影響 LIB，不影響本 repo）。【開發者回報】
@@ -106,24 +106,24 @@ CI（`gh api repos/SpadesZ/management-system/actions/runs?branch=m0-engineering-
 
 | run | SHA | 結果 |
 | --- | --- | --- |
-| 48961436134 | `b1037cb` | success（13/13 jobs） |
-| 48955906773 | `236e2bd` | success（13/13 jobs） |
-| 48825409451 | `1c29439` | success（13/13 jobs） |
-| 48814944718 | `f5e72c6` | success |
-| 48809782378 | `7696fe8` | failure（compose 啟動競態，修正循環 1 修好並登記 MS-D34） |
-| 48794747334 | `70a0c95` | success |
-| 48794484303 | `8299d0b` | failure（早期 workflow） |
+| 48961436134 | `5691a3e` | success（13/13 jobs） |
+| 48955906773 | `6a9ed40` | success（13/13 jobs） |
+| 48825409451 | `54230e0` | success（13/13 jobs） |
+| 48814944718 | `2c1e996` | success |
+| 48809782378 | `e0ab796` | failure（compose 啟動競態，修正循環 1 修好並登記 MS-D34） |
+| 48794747334 | `58476ba` | success |
+| 48794484303 | `e9339e0` | failure（早期 workflow） |
 
 審核分數【開發者回報】：
 
 | 審核員 | 輪次 | SHA | 分數 |
 | --- | --- | --- | --- |
-| A | 1 | `70a0c95` | 100 |
-| C、D | 2 | `f5e72c6` | 100、100 |
-| E、F | 3 | `1c29439` | 100、100 |
-| G、H | 4 | `1cc170f` | 94（S1 不通過）、98 |
-| I、J | 5 | `236e2bd` | 100、98（S1 不通過） |
-| K、L | 6 | `b1037cb` | 中斷，無分數；S1 缺口已重現 |
+| A | 1 | `58476ba` | 100 |
+| C、D | 2 | `2c1e996` | 100、100 |
+| E、F | 3 | `54230e0` | 100、100 |
+| G、H | 4 | `9c2540e` | 94（S1 不通過）、98 |
+| I、J | 5 | `6a9ed40` | 100、98（S1 不通過） |
+| K、L | 6 | `5691a3e` | 中斷，無分數；S1 缺口已重現 |
 
 證據位置：本任務工作筆記（專案共享資料夾，**不在 repo**）。檔名：
 - `audit-m0-A-round1.md`、`audit-m0-C-round2.md`、`audit-m0-D-round2.md`、`audit-m0-E-round3.md`、`audit-m0-F-round3.md`
@@ -170,10 +170,10 @@ repo 內證據：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-a
 
 分類：Hypothesis／Proposed／Under evaluation／Validated／Rejected／Deferred／Approved for implementation／Implemented and verified。
 
-- **B1** leet 與鍵盤序列密碼（E L-E1）。分類 Proposed。版本：`1c29439`。假設：正規化常見替換可擋住。條件：正式環境拒絕矩陣。結果：未評估。理由：README 寫明「不是字典檢查」，不違反驗收表字面。不確定：強度估計套件的依賴成本。重新評估：M1 開始時。
-- **B2** JWT 不得包含範例值、主金鑰熵值下限（F L-2）。Proposed。版本：`1c29439`。其餘欄位：未知。重新評估：M1 開始時。
-- **B3** README 加 bash 指令與正式環境拒絕示範（F L-3）。Proposed。版本：`1c29439`。其餘欄位：未知。重新評估：下次改 README。
-- **B4** 供應鏈與小修：actions 釘 commit SHA、pip-audit 雜湊鎖定、非 UTF-8 `.env` 訊息、compose 拒絕檢查驗結束碼（E I-E1～I-E3）。Proposed。版本：`1c29439`。其餘欄位：未知。重新評估：M5 或更早。
+- **B1** leet 與鍵盤序列密碼（E L-E1）。分類 Proposed。版本：`54230e0`。假設：正規化常見替換可擋住。條件：正式環境拒絕矩陣。結果：未評估。理由：README 寫明「不是字典檢查」，不違反驗收表字面。不確定：強度估計套件的依賴成本。重新評估：M1 開始時。
+- **B2** JWT 不得包含範例值、主金鑰熵值下限（F L-2）。Proposed。版本：`54230e0`。其餘欄位：未知。重新評估：M1 開始時。
+- **B3** README 加 bash 指令與正式環境拒絕示範（F L-3）。Proposed。版本：`54230e0`。其餘欄位：未知。重新評估：下次改 README。
+- **B4** 供應鏈與小修：actions 釘 commit SHA、pip-audit 雜湊鎖定、非 UTF-8 `.env` 訊息、compose 拒絕檢查驗結束碼（E I-E1～I-E3）。Proposed。版本：`54230e0`。其餘欄位：未知。重新評估：M5 或更早。
 - **B5** 不同模型的審核員以提高獨立性。Deferred。假設：不同模型盲點不同。條件：不額外付費。結果：未執行。不確定：同模型審核的共同盲點大小未知。重新評估：Owner 核准預算，或有免費的不同模型審核員。
 - **B6** `APP_ENV` 未設時預設 development（MS-D37）。Deferred 到 M1（已登記）。理由：改預設會改變現有開發與 CI 行為。重新評估：M1。
 
@@ -185,7 +185,7 @@ repo 內證據：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-a
 
 - **X1 Fable 審核員**。版本：2026-12-11 M0 第 3 輪前。假設：不同模型提高審核獨立性。條件：需付費 usage credits。結果：未使用。理由：不得額外付費。不確定：見 B5。重新評估：Owner 核准付費或有免費替代。
 - **X2 §22 W1～W10 工期表**。版本：計劃書 v1.1.0（2026-05-25）。假設：依週數排程可控。條件：無。結果：2026-12-12 被 §25.9 phase gate 取代，保留為歷史。理由：以證據與審核過關，不以日曆。不確定：無。重新評估：Owner 要求日曆計畫時。
-- **X3 保留 PASSWORD／COOKIE 憑證（MS-D31 的單一保管人或禁止多人授權方案）**。版本：`1c29439` 的 `ai_account_credentials`。假設：限制人數可降低風險。條件：供應商條款與產品不得支援帳號共享。結果：Owner 2026-12-12 選選項 A（移除一般用途密碼與 cookie 共享）。理由：限制人數仍是帳號共享。不確定：現有帳號遷移的實際數量【未知】。重新評估：供應商正式授權某種共享方式時。
+- **X3 保留 PASSWORD／COOKIE 憑證（MS-D31 的單一保管人或禁止多人授權方案）**。版本：`54230e0` 的 `ai_account_credentials`。假設：限制人數可降低風險。條件：供應商條款與產品不得支援帳號共享。結果：Owner 2026-12-12 選選項 A（移除一般用途密碼與 cookie 共享）。理由：限制人數仍是帳號共享。不確定：現有帳號遷移的實際數量【未知】。重新評估：供應商正式授權某種共享方式時。
 - **X4 分攤捨入差額全歸 UNATTRIBUTED**。版本：2026-12-11 架構稽核提案。結果：Owner 2026-12-12 選最大餘數法。理由：確定性、守恆、可重算。不確定：未知。重新評估：未知。
 - **X5 開發環境 CORS 預設 `*`（凍結計畫原文）**。版本：M0 凍結時。結果：Owner 2026-12-12 核准改為明確 localhost（§25.10）。理由：降低開發環境暴露。不確定：區網開發需手動設定。重新評估：未知。
 - **X6 LIB 通用收斂指標（全部 episode 5 輪內 60%／80%）**：屬 LIB，不在本 repo；Owner 2026-12-12 否決。
@@ -239,6 +239,6 @@ repo 內證據：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-a
 
 ## 14. 最後驗證更新
 
-- 時間：2026-12-14（UTC）。rc.2 候選 commit `85fc5a6c8ba023d85efe44359541f4ee20c376f4` 推到遠端 `arch-contract-v2`；推送結果記在審核紀錄 `sai-review/MS-RC2-fixes.md`（紀錄 commit 無法記載自己的推送結果）。本次紀錄 commit 只改 rc.2 凍結清單與本檔。
-- 方法：`git diff 4e294ed` 逐檔比對需求列、畫面規格、驗收、規範引用與閘門（回歸比對）；`python3 tools/sai_check/check.py` 與 `python3 -m unittest discover -s tools/sai_check -p 'test_*.py'`（輸出存在審核紀錄資料夾 `sai-review/ms-rc2-checks/`）；讀 `b1037cb` 程式查證出站路徑現況（`backend/app/api/routers/lava.py`、`backend/app/services/assistant.py`、`backend/app/services/gateway_provider.py`、`backend/app/db/seed.py`）。前一版本檔把種子路徑寫成 `backend/app/seed.py`（不存在），已更正為 `backend/app/db/seed.py`（MS-FINAL F-5）。M0 部分沿用 2026-12-13T07:40:00Z 的驗證。
+- 時間：2026-12-14（UTC）。rc.2 候選 commit `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09` 推到遠端 `arch-contract-v2`；推送結果記在審核紀錄 `sai-review/MS-RC2-fixes.md`（紀錄 commit 無法記載自己的推送結果）。本次紀錄 commit 只改 rc.2 凍結清單與本檔。
+- 方法：`git diff 7d625bc` 逐檔比對需求列、畫面規格、驗收、規範引用與閘門（回歸比對）；`python3 tools/sai_check/check.py` 與 `python3 -m unittest discover -s tools/sai_check -p 'test_*.py'`（輸出存在審核紀錄資料夾 `sai-review/ms-rc2-checks/`）；讀 `5691a3e` 程式查證出站路徑現況（`backend/app/api/routers/lava.py`、`backend/app/services/assistant.py`、`backend/app/services/gateway_provider.py`、`backend/app/db/seed.py`）。前一版本檔把種子路徑寫成 `backend/app/seed.py`（不存在），已更正為 `backend/app/db/seed.py`（MS-FINAL F-5）。M0 部分沿用 2026-12-13T07:40:00Z 的驗證。
 - 更新者：本任務的規格修正代理（`arch-contract-v2`）。

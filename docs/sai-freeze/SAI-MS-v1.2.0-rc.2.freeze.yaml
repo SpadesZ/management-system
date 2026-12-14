@@ -10,24 +10,30 @@ version_id: SAI-MS v1.2.0-rc.2
 status: FINAL_ACTIVATION_CANDIDATE（未核准、未啟用、HOLD；active_version = null）
 frozen_at: '2026-12-14'
 spec_branch: arch-contract-v2
-parent_commit: 31a06202efcf1bc2e93367c164308394550d2acb
-regression_baseline_commit: 4e294ede6c5b24b55aa4f8be38691ac283e849a7
-candidate_commit: 85fc5a6c8ba023d85efe44359541f4ee20c376f4
+parent_commit: 2c7bc8ed1d120eee9cfdf569bdcc597b8f5ed05f
+regression_baseline_commit: 7d625bc1e07719f865ecf4f46b2f390e91a64fdc
+candidate_commit: null
 candidate_commit_explanation:
   - 候選 commit（A）是規範內容的最後一個 commit。檔案無法寫入自己所在 commit 的 SHA，所以 A 上的本檔 candidate_commit 是 null。
   - 緊接的紀錄 commit（B）只改本檔與 PROJECT_STATE.md，把 A 的完整 40 字元 SHA 填入 candidate_commit；B 不改任何規範引用檔、版本指標或檢查器檔案，所以 A 與 B 上這些檔案的雜湊相同。
   - Owner 核准的是 A 的完整 SHA（docs/SAI.md 第 20.1 節）。核對：python3 tools/sai_check/check.py --record-diff A；或對每個檔案 git show A:<路徑> | git hash-object --stdin 與 git show A:<路徑> | sha256sum 等於下表。
   - 若之後任何規範引用檔再改，這個候選作廢，要發新的候選號與新的凍結清單。
+author_rewrite:
+  date: '2026-12-14'
+  reason: Owner 要求 GitHub 上不能有任何 AI 署名。arch-contract-v2 與 m0-engineering-foundation 共 48 個 commit 的作者與提交者改為 SpadesZ，舊簽章移除，強制推送。
+  map: docs/sai-freeze/SHA-REWRITE-2026-12-14.tsv（舊 SHA → 新 SHA；每個 commit 的 tree 逐位元組相同）
+  reviewed_content_commit: b17a81c2d7efa2ff20457d7f17e84c14a42a5e09（改寫前 85fc5a6c8ba023d85efe44359541f4ee20c376f4；最終獨立審核 MS-RC2-REVIEW 審的是這份內容）
+  candidate_vs_reviewed: 本候選 commit 與受審內容的差異只有：(1) 文件內的舊 commit SHA 換成新 SHA（docs/evidence/ 原始輸出不改）；(2) PROJECT_STATE.md 一行改掉 AI 名稱；(3) P11 第 2 節一處本機路徑改寫為「本機唯讀拷貝」；(4) .gitleaksignore 指紋換成新 SHA 與註解；(5) 新增本對照檔；(6) 本凍結清單的 parent_commit、雜湊與本節。沒有任何需求、驗收或規則的文字改變。核對方式見審核紀錄 sai-review/ms-rewrite-2026-12-14/equivalence.txt（repo 外）。
 failed_predecessor:
   version_id: SAI-MS v1.2.0-rc.1
   status: FAILED
-  candidate_commit: 2d093828cafdde194812e7f5f365281c9377409c
-  record_commit: "31a06202efcf1bc2e93367c164308394550d2acb"
+  candidate_commit: 300b5de747ceda3f3738e5b73fcf74e26bf78a63
+  record_commit: "f9c16bcdda350d1f0cf71250f895440681a74d91"
   freeze_manifest: docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml
   final_review: MS-FINAL 87.5 分；F-1 High（五個 Must 畫面規格被刪）；報告在審核紀錄資料夾 sai-review/MS-FINAL.md（repo 外）
 implementation_baseline:
   branch: m0-engineering-foundation
-  commit: b1037cb618e92fc8c717b6697360a41a5766018e
+  commit: 5691a3e8babcaafa8c454bf5543b8df5d1dd2f82
   m0_status: NOT PASSED（凍結驗收義務不變；docs/SAI.md 第 20.7 節、SI-6）
 main_branch:
   commit: 3b9fc18f99b7c588e9cbfd935abe8dd7e6541a4b
@@ -35,37 +41,37 @@ main_branch:
 normative_refs:
 - path: docs/SAI.md
   role: 入口（NORMATIVE）
-  blob: 5662ff934b49605aadcc08f3fa4e4265bd603de8
-  sha256: f6ba53198355ae058581e35d1e1d2bcf8d0b14652591425a3b17f380f73607d7
+  blob: 69137af4d1bb0010012a6d9734aff9f475a1c59d
+  sha256: ede78f73d633c1641f278aa57d776a79352701461dddbde7372ac2be350615d5
 - path: docs/SAI_Product_Experience_and_Engineering.md
   role: 附錄 P 入口（NORMATIVE，啟用後）
-  blob: 2b655e1bea1543d9277a3336b186a7b17972e809
-  sha256: 6a78498123fa88d36624b0f37efe1905c1a904dd4b60a5cf5ef41a32ee33936e
+  blob: d8f1508c3e17dbe31698adc708ff3cc1d8febfc1
+  sha256: bf0adb48bb71934a35c41e9da89ce61e24e24d6ece2cad95b62f4e9ecd41d049
 - path: docs/sai-p/P4_Screen_Specs.md
   role: 附錄 P 第 P4 節（NORMATIVE，啟用後）
-  blob: 7eb95f62d5c1784f112f427d45ce7c3df9dfeb03
-  sha256: d7877aa842a09593e2dd284a3178a66e6279d1398616f86cdfd14b6109c720dd
+  blob: 38d368ed2b9406ebd839fc4862cf3716fa8724ff
+  sha256: 4b3445d038a8a322538cf3a45a370c390e3a7c57eddbd5863db64122958d8fd8
 - path: docs/sai-p/P9_Traceability.md
   role: 附錄 P 第 P9 節（NORMATIVE，啟用後）
-  blob: de1326699a6b2576d3b3abbe9963d4090636a894
-  sha256: 0bc1a51f67432c57f8ec7af3838b860555cd6cbc50330247091cd65d3d2a109c
+  blob: 1f30907353275cc282e52e11ac01ed9bc858514c
+  sha256: b5dceb7ab3988ec5636646fc357de899cbf8e6b27df569015a016fe2fba61ad2
 - path: docs/sai-p/P11_Outbound_Connection_Security.md
   role: 附錄 P 第 P11 節（NORMATIVE，啟用後）
-  blob: 2e389465a4dd0d9129aa1fdc87bf7be8f6a1bf69
-  sha256: 78ff46946779ccbb7fe463c3b09668e48fab16fe3f6ab04d6000c3b737fe6e6f
+  blob: f6a12552bbddfd553f0702c1a68de5507b4c35c7
+  sha256: 1ffb07dc0bea2a09cd2300cabbb910623057cf94d387834aaecb6d8b916cb10b
 - path: docs/LLM_API_FinOps_V1.1_Strict_Plan.md
-  role: Owner 已核准計劃書（本版未修改；與 4e294ed 逐位元組相同）
+  role: Owner 已核准計劃書（本版未修改；與 7d625bc 逐位元組相同）
   blob: 1d3b7767791caae80808c5c56f38a65293a5d631
   sha256: 876aefda3803127f675a04021e231152617a5f73b2d87586c8e80e386f7b30f5
 - path: docs/M0_Acceptance_Matrix.md
-  role: M0 凍結驗收表（本版未修改；與 4e294ed 逐位元組相同）
+  role: M0 凍結驗收表（本版未修改；與 7d625bc 逐位元組相同）
   blob: 70a4e799f15d4bc7f47fd8cd88a6b14f25b1576a
   sha256: 225a8edb7978adccbccbb264f27c72c2a187e9a2140abbe9cade8d38f5bc0197
 version_pointer:
   path: docs/SAI_ACTIVE.yaml
   role: 版本指標（NORMATIVE）。紀錄 commit 與啟用 commit 會改它；核對時只比對 SAI-MS v1.2.0-rc.2 的 normative_refs 區塊與允許改動的欄位（docs/SAI.md 第 18.2 節第 2 項；check.py --activation-diff A）
-  blob: bcb909091bc82da1ade48a50c073d1ef82a73c9e
-  sha256: 05afde78af601a0c900aca830b212d7174e2173c6ecdcef68ca16b63724e2182
+  blob: 5f9ff17573d2466eaf8fd4f027a5397966083e1b
+  sha256: dfc3db79997a6a600e542b00af8e69806969cbf77203d903f7ca97739822b546
 checker_refs:
 - path: tools/sai_check/check.py
   role: 一致性與回歸檢查器
@@ -77,35 +83,39 @@ checker_refs:
   sha256: 130105929dc0afad28ef1f39d5b91d92224340dcdc74bb77141d05220ab13ff6
 - path: tools/sai_check/baseline.json
   role: 檢查器的固定輸入（基準 commit、預期數量、鎖定項目）
-  blob: 914d1147d54a6a3ebfc8c1a9b3c5ec7a32e94059
-  sha256: 3256e467c70d595a470a64a198d3e8b1e67f92890ca4e1194c0834dc927456af
+  blob: 5dbd4bddd24f156c7c20a69410fc7a101d9905e1
+  sha256: 8646b6f8fa69cd266535fff98fc5e1d8e3e10b7fe0d86c26024071a1fea9be60
 - path: docs/sai-owner-authorizations.json
   role: Owner 授權檔（目前沒有任何授權）
   blob: 1b183e56e42fbabb71a8966dd63249126018808c
   sha256: 22dccb42a00d3fcf1e427f49d9af43d1b8bb97ed7fcd0f0f8345dec30f16046a
 checks:
-  consistency: "python3 tools/sai_check/check.py（預期最後一行 RESULT: PASS；需要含 4e294ed 的 git 歷史）"
+  consistency: "python3 tools/sai_check/check.py（預期最後一行 RESULT: PASS；需要含 7d625bc 的 git 歷史）"
   unit_tests: "python3 -m unittest discover -s tools/sai_check -p 'test_*.py'（預期 OK；含五個還原畫面各自移除、懸空引用、缺驗收、未授權刪除需求等負向對照）"
   record_commit: python3 tools/sai_check/check.py --record-diff <A>（在紀錄 commit B 上執行）
-  semantic_review: "檢查器抓不到的語意變更，由審查員讀 git diff 4e294ed <A>；rc.2 的語意審查筆記在審核紀錄資料夾 sai-review/MS-RC2-fixes.md（repo 外）"
+  semantic_review: "檢查器抓不到的語意變更，由審查員讀 git diff 7d625bc <A>；rc.2 的語意審查筆記在審核紀錄資料夾 sai-review/MS-RC2-fixes.md（repo 外）"
 review_history:
   - round: MS-R1
-    reviewed_commit: b3b6e2f39b228b5640cfbbe748b89f595496095f
+    reviewed_commit: b77974d71f2c84e6efee6daaf1c1fc95adee3dad
     score: 65
   - round: MS-R2
-    reviewed_commit: 3c240b6452afeb4b3a4ed3a140db9ac9b859cd07
+    reviewed_commit: fa3e6526442ed8770965dd276e7b219b23b7373f
     score: 82
   - round: MS-R3
-    reviewed_commit: e1b78df536190c8044011fdd9190ba9f8f582596
+    reviewed_commit: 2377877add35221e54557f1c75831c2e9ce5a9c5
     score: 86.5
   - round: MS-R4
-    reviewed_commit: 4e294ede6c5b24b55aa4f8be38691ac283e849a7
+    reviewed_commit: 7d625bc1e07719f865ecf4f46b2f390e91a64fdc
     score: 92
   - round: MS-FINAL
-    reviewed_commit: 2d093828cafdde194812e7f5f365281c9377409c
+    reviewed_commit: 300b5de747ceda3f3738e5b73fcf74e26bf78a63
     score: 87.5
     result: FAILED（rc.1）
-  - note: 分數是審核員報告，未由第三方重算。本候選版尚未經最終審查。
+  - round: MS-RC2-REVIEW
+    reviewed_commit: b17a81c2d7efa2ff20457d7f17e84c14a42a5e09
+    score: 95.25
+    result: 提議的六項啟用條件全部 PASS（審核員判定）；High／Critical 0；Medium 2（F-1 裝置 cookie、F-2 P11 第 5.7 節自架欄）
+  - note: 分數是審核員報告，未由第三方重算。MS-RC2-REVIEW 審的是 b17a81c（作者改寫前 85fc5a6）；本候選 commit 與它的差異見 author_rewrite。
 acceptance_criteria:
   requirements: 附錄 P 139 條需求，每條的驗收欄；逐條對照見 docs/sai-p/P9_Traceability.md 第 1 節（M1 31、M1b 65、M2 10、M3 4、M4 2、M5 21、M6 2、全部 1、每個 phase 3）
   screens: docs/sai-p/P4_Screen_Specs.md 34 個畫面標題的驗收門檻（含還原的 S-051、S-053～S-056，S-023A～D，S-021、S-022 新增的鍵盤與行動版驗收）
