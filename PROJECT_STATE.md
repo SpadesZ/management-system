@@ -18,7 +18,7 @@
 - 2026-12-15 依 MS-RC2-REVIEW 與 Chief Auditor 2026-12-15 定點收斂指示發 `v1.2.0-rc.3`（`docs/SAI.md` 第 19.7 節）：附錄 P 新增 P6.6.1（已知裝置 cookie 規則）與 P6.14（帳號復原，含只有一位 ADMIN 的情況），新增需求 MS-BE-046（需求 139 → 140 條，M1 31 → 32 條）與安全不變式 SI-7；P11 第 5.7 節改依正式環境區分（自架正式環境不再「照現況可用」，OB-P02 全部正式環境關閉，OB-P03 只給 ADMIN）、新增第 5.8 節（HTTPS CONNECT 通道下憑證範圍由憑證注入點執行，代理只驗主機＋埠、SNI 與票證範圍綁定）、第 5.9 節（正式環境出站 fail closed）、OB-T24～OB-T26；檢查器加 rc.2 內容 `65946e2` 為第二個比較基準、數字門檻與新規則鎖定、禁止說法、必要 ID，rc.1／rc.2 凍結清單、SHA 對照表與 `docs/evidence/` 列為保留檔；F-3、F-5～F-10 能安全處理的已處理，F-4 與 F-6、F-7 的放寬部分留給 Owner（OC-6～OC-8）。逐項對照在審核紀錄資料夾 `sai-review/MS-RC3-fixes.md`，檢查器輸出在 `sai-review/ms-rc3-checks/`（repo 外）。【已驗證：本檔所在分支】
 - 審核迴圈（v1.1.0，分數保留不改）：第 1 輪 MS-R1 65 分（受審 `b77974d71f2c84e6efee6daaf1c1fc95adee3dad`）、第 2 輪 MS-R2 82 分（`fa3e6526442ed8770965dd276e7b219b23b7373f`）、第 3 輪 MS-R3 86.5 分（`2377877add35221e54557f1c75831c2e9ce5a9c5`）、第 4 輪 MS-R4 **92 分**（`7d625bc1e07719f865ecf4f46b2f390e91a64fdc`，4 項 Medium、8 項 Low、無 High／Critical）。【分數：開發者回報（審核員報告，未由第三方重算）；SHA：已驗證】
 - （歷史）2026-12-14 依 MS-R4 與 Owner／Chief Auditor 2026-12-13 整合審查做一次定點修正，發新版本號 v1.2.0-rc.1（`docs/SAI.md` 第 19.5 節）：新增出站連線安全契約 `docs/sai-p/P11_Outbound_Connection_Security.md`、MS-BE-045 compose 埠綁定、S-023A～D、MS-PRD-017、MS-NFR-014、治理第 20 節；附錄 P 125 → 139 條。逐項對照在審核紀錄資料夾的 `MS-final-mapping.md`（repo 外）。【已驗證：本檔所在分支】
-- 凍結清單（rc.3）：`docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml`（parent `bd44ea165493e1787d8115327976a7a2dab439d5`）。**rc.3 候選 commit（內容）：見凍結清單 `candidate_commit`**（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
+- 凍結清單（rc.3）：`docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml`（parent `bd44ea165493e1787d8115327976a7a2dab439d5`）。**rc.3 候選 commit（內容）：`1c3e5b94a941291919fe5b96908f50423b86e34b`**（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
 - （歷史）凍結清單（rc.2，SUPERSEDED，原封保留）：`docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`（版本、候選 commit 完整 SHA、每個規範引用與檢查器檔案的 git blob＋sha256、檢查指令與預期輸出、驗收清單、未決決定與安全不變式登記、提議的啟用條件）。**rc.2 候選 commit（內容）：`65946e2876d271a71c04954d9c318b4934eda362`**（2026-12-14 commit 作者改寫後重新紀錄；最終獨立審核 MS-RC2-REVIEW 95.25 分審的內容是 `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`（改寫前 `85fc5a6`），與本候選 commit 的差異只有 commit 識別碼、一行文字與雜湊，見凍結清單 author_rewrite 與 `docs/sai-freeze/SHA-REWRITE-2026-12-14.tsv`）（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。rc.2 已由 rc.3 取代，不能再啟用。【已驗證】
 - rc.1 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（候選 `300b5de747ceda3f3738e5b73fcf74e26bf78a63`）原封保留，不再修改。【已驗證】
 - 下一步：rc.3 交新的獨立最終審查（不提供先前分數、不指導審核員）；若再不通過，停下並回報未解發現，不無限重審。之後由 Owner 決定是否核准**版本號＋完整候選 SHA**，並確認 `docs/SAI.md` 第 19.7 節的 OC-1～OC-8。在此之前 rc.3 HOLD，不啟用；rc.1、rc.2 都不能再啟用。【已驗證：Chief Auditor 2026-12-15 指示】
@@ -36,7 +36,7 @@
 | 實作分支遠端 HEAD | `13b5fd496b83f67f7b5816292520108e8342fa5b`：`5691a3e` 的紀錄型後繼 commit（parent = `5691a3e`），只改 `.gitleaksignore` 與 `docs/Known_Defects.md` 的 SHA 引用，程式、測試、compose 與腳本都和 `5691a3e` 相同（2026-12-15 `git ls-remote` 與 `git diff 5691a3e 13b5fd4 --stat` 核對） | 【已驗證】 |
 | M0 實作基準（程式內容） | `5691a3e8babcaafa8c454bf5543b8df5d1dd2f82`（修正循環 5；第 6 輪受審 SHA）；M0 仍 **NOT PASSED** | 【已驗證】 |
 | 保留的已審 SHA | `54230e0`（第 3 輪）、`9c2540e`（第 4 輪）、`6a9ed40`（第 5 輪）、`5691a3e`（第 6 輪） | 【已驗證】 |
-| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `54230e0` 開出）。v1.1.0：首次提議 `b77974d`（parent `b76d677`）、MS-R1 後 `fa3e652`、MS-R2 後 `2377877`、MS-R3 後 `7d625bc1e07719f865ecf4f46b2f390e91a64fdc`（MS-R4 受審）。v1.2.0-rc.1（FAILED）：候選（內容）commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`（parent `7d625bc`）、紀錄 commit `f9c16bcdda350d1f0cf71250f895440681a74d91`。v1.2.0-rc.2：受審內容 commit `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`（parent `f9c16bc`）與其紀錄 commit `2c7bc8e`；2026-12-14 作者改寫後的候選（內容）commit `65946e2876d271a71c04954d9c318b4934eda362`（parent `2c7bc8e`），其後一個只改凍結清單與本檔的紀錄 commit `bd44ea165493e1787d8115327976a7a2dab439d5`。v1.2.0-rc.3：候選（內容）commit 的 parent 是 `bd44ea1`，完整 SHA 記在 rc.3 凍結清單，其後一個只改凍結清單與本檔的紀錄 commit | 【已驗證】 |
+| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `54230e0` 開出）。v1.1.0：首次提議 `b77974d`（parent `b76d677`）、MS-R1 後 `fa3e652`、MS-R2 後 `2377877`、MS-R3 後 `7d625bc1e07719f865ecf4f46b2f390e91a64fdc`（MS-R4 受審）。v1.2.0-rc.1（FAILED）：候選（內容）commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`（parent `7d625bc`）、紀錄 commit `f9c16bcdda350d1f0cf71250f895440681a74d91`。v1.2.0-rc.2：受審內容 commit `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`（parent `f9c16bc`）與其紀錄 commit `2c7bc8e`；2026-12-14 作者改寫後的候選（內容）commit `65946e2876d271a71c04954d9c318b4934eda362`（parent `2c7bc8e`），其後一個只改凍結清單與本檔的紀錄 commit `bd44ea165493e1787d8115327976a7a2dab439d5`。v1.2.0-rc.3：候選（內容）commit `1c3e5b94a941291919fe5b96908f50423b86e34b`（parent `bd44ea1`），其後一個只改凍結清單與本檔的紀錄 commit | 【已驗證】 |
 | 分支角色 | 規格只看 `arch-contract-v2` 的 `docs/SAI_ACTIVE.yaml`；`m0-engineering-foundation` 是實作分支，它的 `docs/` 可能是舊規格副本，不能當規格；`main` 不是規格（`docs/SAI.md` 第 20.4 節） | 【已驗證】 |
 | `main` | `3b9fc18`（M0 基準，未變） | 【已驗證】 |
 
@@ -52,7 +52,7 @@
 | `SAI-MS v1.1.0` 提議（附錄 P） | commit `b77974d`（首次提議）；`fa3e652`（MS-R1 後修訂）；`2377877`（MS-R2 後修訂）；`7d625bc`（MS-R3 後修訂，MS-R4 受審）。已 SUPERSEDED，從未核准、從未啟用 | 【已驗證】 |
 | `SAI-MS v1.2.0-rc.1` 最終啟用候選版（**FAILED**，MS-FINAL 87.5 分） | 候選 commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（保留不改） | 【已驗證】 |
 | `SAI-MS v1.2.0-rc.2` 最終啟用候選版（**SUPERSEDED**，從未啟用；MS-RC2-REVIEW 95.25 分） | 候選 commit `65946e2876d271a71c04954d9c318b4934eda362`、紀錄 commit `bd44ea165493e1787d8115327976a7a2dab439d5`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`（保留不改） | 【已驗證】 |
-| `SAI-MS v1.2.0-rc.3` 最終啟用候選版 | 候選 commit 見凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml` 的 `candidate_commit`；檢查器 `tools/sai_check/`。未核准、未啟用、HOLD；**SAI 品質審核不等於實作驗收**（`docs/SAI.md` 第 20.7 節） | 【已驗證】 |
+| `SAI-MS v1.2.0-rc.3` 最終啟用候選版 | 候選 commit `1c3e5b94a941291919fe5b96908f50423b86e34b`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml`；檢查器 `tools/sai_check/`。未核准、未啟用、HOLD；**SAI 品質審核不等於實作驗收**（`docs/SAI.md` 第 20.7 節） | 【已驗證】 |
 
 ## 3a. 第 4～6 輪（2026-12-13 更新）
 
@@ -245,7 +245,7 @@ repo 內證據：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-a
 
 ## 14. 最後驗證更新
 
-- 時間：2026-12-15（UTC）。rc.3 內容 commit 推到遠端 `arch-contract-v2`（parent `bd44ea1`）；推送結果記在審核紀錄 `sai-review/MS-RC3-fixes.md`（紀錄 commit 無法記載自己的推送結果）。紀錄 commit 只改 rc.3 凍結清單與本檔。
+- 時間：2026-12-15（UTC）。rc.3 內容 commit `1c3e5b94a941291919fe5b96908f50423b86e34b` 推到遠端 `arch-contract-v2`（parent `bd44ea1`）；推送結果記在審核紀錄 `sai-review/MS-RC3-fixes.md`（紀錄 commit 無法記載自己的推送結果）。紀錄 commit 只改 rc.3 凍結清單與本檔。
 - 方法：`git ls-remote origin`（`arch-contract-v2` = `bd44ea1` 起點、`m0-engineering-foundation` = `13b5fd4`、`main` = `3b9fc18`）；`git diff 5691a3e 13b5fd4 --stat`（只有 `.gitleaksignore`、`docs/Known_Defects.md`）；讀 `13b5fd4` 的 `backend/app/api/routers/lava.py:706-711`、`:765-770`、`:939-940`（仍只要求 `CurrentUserDep`）、`backend/app/api/routers/auth.py`（沒有密碼重設或復原）、`backend/app/db/seed.py:34-66`；`python3 tools/sai_check/check.py --record-diff <A> --activation-diff <A>` 與單元測試（輸出存在審核紀錄資料夾 `sai-review/ms-rc3-checks/`）。
 
 以下是 2026-12-14 的紀錄（保留）：
