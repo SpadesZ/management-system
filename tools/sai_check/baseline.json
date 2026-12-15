@@ -2,8 +2,11 @@
   "schema_version": 1,
   "purpose": "Fixed inputs for tools/sai_check/check.py. Changing this file changes what the checker enforces; it is hashed in the freeze manifest and must be reviewed like a normative change.",
   "base_commit": "7d625bc1e07719f865ecf4f46b2f390e91a64fdc",
-  "candidate_version": "SAI-MS v1.2.0-rc.2",
-  "freeze_manifest": "docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml",
+  "regression_bases": [
+    "65946e2876d271a71c04954d9c318b4934eda362"
+  ],
+  "candidate_version": "SAI-MS v1.2.0-rc.3",
+  "freeze_manifest": "docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml",
   "owner_authorizations": "docs/sai-owner-authorizations.json",
   "files": {
     "sai": "docs/SAI.md",
@@ -32,41 +35,445 @@
   "preserved_files": {
     "docs/LLM_API_FinOps_V1.1_Strict_Plan.md": "7d625bc1e07719f865ecf4f46b2f390e91a64fdc",
     "docs/M0_Acceptance_Matrix.md": "7d625bc1e07719f865ecf4f46b2f390e91a64fdc",
-    "docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml": "f9c16bcdda350d1f0cf71250f895440681a74d91"
+    "docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml": "f9c16bcdda350d1f0cf71250f895440681a74d91",
+    "docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml": "bd44ea165493e1787d8115327976a7a2dab439d5",
+    "docs/sai-freeze/SHA-REWRITE-2026-12-14.tsv": "bd44ea165493e1787d8115327976a7a2dab439d5",
+    "docs/evidence/npm-audit-2026-12-11.txt": "bd44ea165493e1787d8115327976a7a2dab439d5",
+    "docs/evidence/pip-audit-2026-12-11.txt": "bd44ea165493e1787d8115327976a7a2dab439d5"
+  },
+  "preserved_version_blocks": {
+    "SAI-MS v1.2.0-rc.2": "bd44ea165493e1787d8115327976a7a2dab439d5",
+    "SAI-MS v1.2.0-rc.1": "bd44ea165493e1787d8115327976a7a2dab439d5"
   },
   "version_status": {
-    "SAI-MS v1.2.0-rc.2": "FINAL_ACTIVATION_CANDIDATE",
+    "SAI-MS v1.2.0-rc.3": "FINAL_ACTIVATION_CANDIDATE",
+    "SAI-MS v1.2.0-rc.2": "SUPERSEDED",
     "SAI-MS v1.2.0-rc.1": "FAILED",
     "SAI-MS v1.1.0": "SUPERSEDED",
     "SAI-MS v1.0.0": "WITHDRAWN"
   },
   "record_commit_allowed_paths": [
-    "docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml",
+    "docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml",
     "PROJECT_STATE.md"
   ],
   "expected_counts": {
-    "requirements": 139,
+    "requirements": 140,
     "screen_headings": 34,
     "OB-P": 11,
     "OB-V": 24,
-    "OB-T": 23,
+    "OB-T": 26,
     "PX": 16,
     "K": 22,
-    "SI": 6
+    "SI": 7
   },
-  "screen_template_fields": ["給誰", "要完成的工作", "進入點", "版面", "欄位", "主要動作", "次要動作", "5 種狀態", "鍵盤", "行動版", "危險操作", "驗收門檻"],
-  "screen_minimum_fields": [["給誰"], ["工作", "要完成的工作"], ["版面"], ["5 種狀態"], ["驗收門檻"]],
-  "merged_screens": {"S-012": "S-012A"},
-  "screen_splits": {"S-023": ["S-023", "S-023A", "S-023B", "S-023C", "S-023D"]},
-  "screens_requiring_full_template": ["S-023A", "S-023B", "S-023C", "S-023D"],
+  "screen_template_fields": [
+    "給誰",
+    "要完成的工作",
+    "進入點",
+    "版面",
+    "欄位",
+    "主要動作",
+    "次要動作",
+    "5 種狀態",
+    "鍵盤",
+    "行動版",
+    "危險操作",
+    "驗收門檻"
+  ],
+  "screen_minimum_fields": [
+    [
+      "給誰"
+    ],
+    [
+      "工作",
+      "要完成的工作"
+    ],
+    [
+      "版面"
+    ],
+    [
+      "5 種狀態"
+    ],
+    [
+      "驗收門檻"
+    ]
+  ],
+  "merged_screens": {
+    "S-012": "S-012A"
+  },
+  "screen_splits": {
+    "S-023": [
+      "S-023",
+      "S-023A",
+      "S-023B",
+      "S-023C",
+      "S-023D"
+    ]
+  },
+  "screens_requiring_full_template": [
+    "S-023A",
+    "S-023B",
+    "S-023C",
+    "S-023D"
+  ],
   "screen_required_fields": {
-    "S-021": ["進入點", "鍵盤", "行動版"],
-    "S-022": ["進入點", "鍵盤", "行動版"]
+    "S-021": [
+      "進入點",
+      "鍵盤",
+      "行動版"
+    ],
+    "S-022": [
+      "進入點",
+      "鍵盤",
+      "行動版"
+    ]
   },
   "required_phrases": {
-    "S-023A": ["沒有公開註冊", "MS-BE-028 驗收全部 PASS"],
-    "S-023C": ["關閉或放寬 MFA 要求", "JIT", "DOMAIN_CLAIMED_BY_OTHER_TENANT"],
-    "S-023": ["EP-F6", "EP-F7", "403"]
+    "S-023A": [
+      "沒有公開註冊",
+      "MS-BE-028 驗收全部 PASS"
+    ],
+    "S-023C": [
+      "關閉或放寬 MFA 要求",
+      "JIT",
+      "DOMAIN_CLAIMED_BY_OTHER_TENANT"
+    ],
+    "S-023": [
+      "EP-F6",
+      "EP-F7",
+      "403"
+    ]
   },
-  "restored_screens": ["S-051", "S-053", "S-054", "S-055", "S-056"]
+  "restored_screens": [
+    "S-051",
+    "S-053",
+    "S-054",
+    "S-055",
+    "S-056"
+  ],
+  "p11_matrix_sections": [
+    [
+      "6.3",
+      "^### 6\\.3",
+      "^### 6\\.4"
+    ],
+    [
+      "6.4",
+      "^### 6\\.4",
+      "^### 6\\.5"
+    ],
+    [
+      "6.5",
+      "^### 6\\.5",
+      "^## 7\\."
+    ]
+  ],
+  "locked_phrases": [
+    {
+      "id": "P6.6",
+      "file": "main",
+      "start": "^### P6\\.6 ",
+      "end": "^### P6\\.6\\.1",
+      "phrases": [
+        "連續失敗 5 次",
+        "鎖 15 分鐘",
+        "上限 24 小時"
+      ]
+    },
+    {
+      "id": "P6.6.1",
+      "file": "main",
+      "start": "^### P6\\.6\\.1",
+      "end": "^### P6\\.7",
+      "phrases": [
+        "只在 EP-A1",
+        "不能略過的東西",
+        "不能建立或延長 session",
+        "任何 API 收到它都不改變授權結果",
+        "SSO 登入、接受邀請、帳號復原（P6.14）的那一次登入不發",
+        "用在其他帳號的登入時視為未知來源",
+        "自發放起絕對 90 天，使用不會延長",
+        "每次經該裝置成功登入，伺服器換新值",
+        "視為 cookie 被複製：撤銷該裝置紀錄",
+        "24 小時內累計失敗 10 次",
+        "最多 10 個有效已知裝置",
+        "改密碼、密碼重設、改或重設 MFA、重新產生復原碼、帳號復原（P6.14）、使用者停用（P6.7）",
+        "`HttpOnly`",
+        "`SameSite=Strict`",
+        "≤ 10"
+      ]
+    },
+    {
+      "id": "P6.7",
+      "file": "main",
+      "start": "^### P6\\.7",
+      "end": "^### P6\\.8",
+      "phrases": [
+        "最大值 ≤ 60 秒",
+        "撤銷該使用者全部已知裝置"
+      ]
+    },
+    {
+      "id": "P6.14",
+      "file": "main",
+      "start": "^### P6\\.14",
+      "end": "^## P7\\.",
+      "phrases": [
+        "不直接建立 session",
+        "都不會知道或指定別人的密碼",
+        "沒有萬用密碼",
+        "不可刪除",
+        "不略過 MFA",
+        "30 分鐘、只能用 1 次",
+        "只存雜湊、只顯示 1 次",
+        "24 小時冷卻期",
+        "執行者不能是目標本人",
+        "兩位不同的平台營運人員核准",
+        "不能只寄到受影響帳號的 email",
+        "只在 `self_hosted_single_tenant` 部署模式可執行",
+        "最後一位啟用中的 ADMIN 不能被手動停用或移除 ADMIN 角色",
+        "LAST_ADMIN_PROTECTED",
+        "SI-7"
+      ]
+    },
+    {
+      "id": "MS-BE-014",
+      "file": "main",
+      "line": "^\\| MS-BE-014 \\|",
+      "phrases": [
+        "≤ 1 秒"
+      ]
+    },
+    {
+      "id": "MS-BE-046",
+      "file": "main",
+      "line": "^\\| MS-BE-046 \\|",
+      "phrases": [
+        "| Must | M1 |",
+        "不設定或得知別人的密碼",
+        "SI-7"
+      ]
+    },
+    {
+      "id": "P5.1",
+      "file": "main",
+      "start": "^### P5\\.1",
+      "end": "^### P5\\.2",
+      "phrases": [
+        "它**不是**登入憑證",
+        "`__Host-ms_device`"
+      ]
+    },
+    {
+      "id": "MS-BE-036",
+      "file": "p11",
+      "line": "^\\| MS-BE-036 \\|",
+      "phrases": [
+        "**任一個**"
+      ]
+    },
+    {
+      "id": "MS-BE-039",
+      "file": "p11",
+      "line": "^\\| MS-BE-039 \\|",
+      "phrases": [
+        "由憑證注入點在 TLS 加密前執行",
+        "OB-T25"
+      ]
+    },
+    {
+      "id": "MS-BE-040",
+      "file": "p11",
+      "line": "^\\| MS-BE-040 \\|",
+      "phrases": [
+        "SNI 等於票證主機",
+        "OB-T24"
+      ]
+    },
+    {
+      "id": "MS-BE-043",
+      "file": "p11",
+      "line": "^\\| MS-BE-043 \\|",
+      "phrases": [
+        "客戶自架單租戶的正式環境",
+        "fail closed",
+        "OB-T26"
+      ]
+    },
+    {
+      "id": "P11-5.6",
+      "file": "p11",
+      "start": "^### 5\\.6",
+      "end": "^### 5\\.7",
+      "phrases": [
+        "【rc.3 更正】",
+        "**不是**由代理驗證",
+        "沒有 SNI 或使用 ECH"
+      ]
+    },
+    {
+      "id": "P11-5.7-OB-P02",
+      "file": "p11",
+      "start": "^### 5\\.7",
+      "end": "^### 5\\.8",
+      "line": "^\\| OB-P02 \\|",
+      "phrases": [
+        "SI-5",
+        "PX-1 決定前沒有人能開啟外部模型"
+      ]
+    },
+    {
+      "id": "P11-5.7-OB-P03",
+      "file": "p11",
+      "start": "^### 5\\.7",
+      "end": "^### 5\\.8",
+      "line": "^\\| OB-P03 \\|",
+      "phrases": [
+        "`integration.manage`（只授與 ADMIN）",
+        "只給 ADMIN",
+        "OB-T26"
+      ]
+    },
+    {
+      "id": "P11-5.7-header",
+      "file": "p11",
+      "start": "^### 5\\.7",
+      "end": "^### 5\\.8",
+      "line": "^\\| 路徑 \\|",
+      "phrases": [
+        "客戶自架單租戶正式環境",
+        "開發與測試環境（只限合成資料）"
+      ]
+    },
+    {
+      "id": "P11-5.8",
+      "file": "p11",
+      "start": "^### 5\\.8",
+      "end": "^### 5\\.9",
+      "phrases": [
+        "代理看不到",
+        "本節不假設代理能看到通道內任何東西",
+        "ClientHello 有 SNI 且等於票證主機",
+        "ECH",
+        "只有憑證注入點能解密",
+        "`Host` 標頭與 TLS SNI 都設為票證主機",
+        "移除呼叫者帶的 `Authorization`",
+        "不得寫成代理的保證",
+        "不依賴任何標頭檢查",
+        "QUIC",
+        "剩餘風險"
+      ]
+    },
+    {
+      "id": "P11-5.9",
+      "file": "p11",
+      "start": "^### 5\\.9",
+      "end": "^## 6\\.",
+      "phrases": [
+        "未設定或無法辨識 → 以 `saas_multi_tenant` 的規則處理",
+        "有 2 個以上租戶 → 拒絕啟動",
+        "未設定或無法辨識 → 視為正式環境",
+        "預設關閉",
+        "拒絕啟動",
+        "只給 `integration.manage`（ADMIN）"
+      ]
+    },
+    {
+      "id": "SI-2",
+      "file": "sai",
+      "line": "^\\| SI-2 \\|",
+      "phrases": [
+        "客戶自架單租戶的正式環境"
+      ]
+    },
+    {
+      "id": "SI-4",
+      "file": "sai",
+      "line": "^\\| SI-4 \\|",
+      "phrases": [
+        "必須 MFA"
+      ]
+    },
+    {
+      "id": "SI-5",
+      "file": "sai",
+      "line": "^\\| SI-5 \\|",
+      "phrases": [
+        "PX-1 決定前沒有人能開啟它",
+        "包含客戶自架部署的部署者"
+      ]
+    },
+    {
+      "id": "SI-7",
+      "file": "sai",
+      "line": "^\\| SI-7 \\|",
+      "phrases": [
+        "沒有萬用密碼",
+        "不能略過密碼、MFA 或 step-up",
+        "不可刪除"
+      ]
+    },
+    {
+      "id": "S-011",
+      "file": "p4",
+      "start": "^### S-011",
+      "end": "^### S-012A",
+      "phrases": [
+        "我的登入裝置",
+        "不顯示 cookie 值或雜湊"
+      ]
+    },
+    {
+      "id": "S-023A",
+      "file": "p4",
+      "start": "^### S-023A",
+      "end": "^### S-023B",
+      "phrases": [
+        "只有 1 位管理員",
+        "LAST_ADMIN_PROTECTED",
+        "SELF_RECOVERY_FORBIDDEN"
+      ]
+    }
+  ],
+  "forbidden_phrases": [
+    {
+      "id": "P11-5.7-rows",
+      "file": "p11",
+      "start": "^### 5\\.7",
+      "end": "^### 5\\.8",
+      "line": "^\\| OB-P",
+      "phrases": [
+        "照現況可用",
+        "只給部署管理員",
+        "部署者決定"
+      ],
+      "why": "rc.2 的自架欄「照現況可用」與 SI-5 衝突且讓任何登入者觸發對外呼叫（MS-RC2-REVIEW F-2）；正式環境不得恢復"
+    },
+    {
+      "id": "P6.6.1-no-extend",
+      "file": "main",
+      "start": "^### P6\\.6\\.1",
+      "end": "^### P6\\.7",
+      "phrases": [
+        "滑動",
+        "使用時延長",
+        "可略過 MFA",
+        "代替密碼"
+      ],
+      "why": "已知裝置 cookie 不得延長效期或略過驗證"
+    }
+  ],
+  "required_ids": [
+    "MS-BE-046",
+    "SI-7",
+    "OB-T24",
+    "OB-T25",
+    "OB-T26",
+    "EP-A13",
+    "EP-A14",
+    "EP-A15",
+    "EP-A16",
+    "EP-C6",
+    "EP-U10"
+  ]
 }

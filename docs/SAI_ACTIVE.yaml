@@ -5,6 +5,7 @@
 # WITHDRAWN：從未啟用就被新提議取代的版本；SUPERSEDED＋never_activated：有審核紀錄、從未啟用、由新版本號取代的版本。兩者都保留不刪，不能再啟用。
 # FINAL_ACTIVATION_CANDIDATE：內容凍結，不在同一版本號內修訂；要改就發新的候選號。
 # FAILED：最終審查未通過的候選；內容、凍結清單與審查證據原封保留，不能再啟用。
+# 候選版通過審查但在啟用前由新候選號取代時標 SUPERSEDED＋never_activated（例：SAI-MS v1.2.0-rc.2）。
 # 啟用程序（docs/SAI.md 第 18.2 節、第 20.1 節）：Owner 以自己的話核准版本號＋完整 commit SHA；在該 SHA 上核對
 #   每個規範引用的 blob 與 sha256；填 approval_record；status 改 ACTIVE、active_version 指向它；
 #   用一個只改本檔與 PROJECT_STATE.md 的 commit 記錄。
@@ -19,8 +20,105 @@ state_entry: PROJECT_STATE.md
 active_version: null   # 目前沒有 ACTIVE 版本（生效 SHA：無）
 
 versions:
-  - id: "SAI-MS v1.2.0-rc.2"
+  - id: "SAI-MS v1.2.0-rc.3"
     status: FINAL_ACTIVATION_CANDIDATE   # 最終啟用候選版；未核准、未啟用、沒有拘束力；HOLD 到新的獨立最終審查與 Owner 核准
+    proposed_at: "2026-12-15"
+    proposed_on_branch: arch-contract-v2
+    proposed_on_parent_commit: bd44ea165493e1787d8115327976a7a2dab439d5
+    regression_baseline_commit: 7d625bc1e07719f865ecf4f46b2f390e91a64fdc   # MS-R4（92 分）
+    regression_baseline_commits_additional: [65946e2876d271a71c04954d9c318b4934eda362]   # rc.2 內容（MS-RC2-REVIEW 95.25 分）
+    supersedes_candidate: "SAI-MS v1.2.0-rc.2"
+    freeze_manifest: docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml   # 候選 commit 的完整 SHA 記在這裡（docs/SAI.md 第 20.9 節）
+    amendment_record: docs/SAI.md 第 19.7 節
+    consistency_check: python3 tools/sai_check/check.py   # 預期最後一行 RESULT: PASS
+    owner_authorizations: docs/sai-owner-authorizations.json   # 目前沒有任何授權
+    approved_at: null
+    activated_at: null
+    approved_by: null
+    spec_commit: null   # 啟用時 = approval_record.candidate_commit
+    approval_record:    # docs/SAI.md 第 20.1 節；全部欄位由 Owner 核准後填入，現在全是 null
+      version_id: null
+      candidate_commit: null        # 完整 40 字元 SHA；短 SHA、分支名、標籤都不算
+      freeze_manifest: null
+      normative_refs_verified: null # 在 candidate_commit 上重算每個規範引用的 blob 與 sha256 的結果
+      approved_by: null             # 只有 Owner
+      approved_at: null
+      approval_statement: null      # Owner 原話，必須同時寫出版本號與完整 SHA
+      approval_evidence: null
+      chief_auditor_review: null    # 報告位置、結論、受審 SHA（= candidate_commit）
+      activation_criteria_check: null
+      open_decisions_not_effective: null   # 啟用當下的未決決定清單，全部「未生效」（第 20.2 節）
+    normative_refs:
+      - path: docs/SAI.md
+        note: 入口
+        blob: 9dec8f316c86120859b593abca5db20ae69c2537
+        sha256: a37da540af780978ae813eab6e8baeab989106e226d2b3c6dc8f7e7ca2781d09
+      - path: docs/SAI_Product_Experience_and_Engineering.md
+        note: 附錄 P 入口（第 P0～P3、P4.2～P8、P10 節）
+        blob: 16571a258753baac9604285fd9b529aa1598a129
+        sha256: 3669234692ec8c302f6fec50dfb9a06030dfb486b98edbe37022f39175f7160a
+      - path: docs/sai-p/P4_Screen_Specs.md
+        note: 附錄 P 第 P4 節畫面規格
+        blob: 824b3f6e36ebab3d8e5156e3ece60abda507d903
+        sha256: 6d461f5562846371810961c6e2b680cf704a8220491f7e7f5c8ae6b757d575e9
+      - path: docs/sai-p/P9_Traceability.md
+        note: 附錄 P 第 P9 節追溯表
+        blob: 6c34cc38586a4a61a44971492b926455732ba658
+        sha256: 6c0ab148b73bd0ca0967628f62bd9e22078ef96713aac7a7658b925c5181e6ea
+      - path: docs/sai-p/P11_Outbound_Connection_Security.md
+        note: 附錄 P 第 P11 節出站連線安全契約
+        blob: c2bf130fb28fa801337acb57b7fa298b9a32cce4
+        sha256: ed8c624eec39e0ac149806a734cc310c909f41c05a1a137f80d5f34d12063386
+      - path: docs/LLM_API_FinOps_V1.1_Strict_Plan.md
+        version: "v1.1.0 + §25 架構契約 v2（Owner 2026-12-12 核准）"
+        sections: "§25 全部；§1～21、§23～24 中未被 §25 取代的部分"
+        historical_sections: "§22 W1～W10 工期表；docs/SAI.md 第 17 節列出的被取代條文"
+        blob: 1d3b7767791caae80808c5c56f38a65293a5d631
+        sha256: 876aefda3803127f675a04021e231152617a5f73b2d87586c8e80e386f7b30f5
+      - path: docs/M0_Acceptance_Matrix.md
+        version: "2026-12-11 凍結版（內容不可改）"
+        blob: 70a4e799f15d4bc7f47fd8cd88a6b14f25b1576a
+        sha256: 225a8edb7978adccbccbb264f27c72c2a187e9a2140abbe9cade8d38f5bc0197
+    supporting_refs:
+      - path: docs/Known_Defects.md
+        blob: 73bdf73924e397f5a488c767a7e76ed5199a441a
+        note: 缺陷狀態的權威來源
+      - path: docs/Threat_Model_and_Boundaries.md
+        blob: 53df5c136afcbf35bbcfa105379fb50e005caf3b
+      - path: README.md
+        blob: f5f6559e3ddcce35db93dbc4e92e6cb135c886dc
+      - path: docs/Runbook_Backup_Restore.md
+        blob: 6d43b8f07b03e9527c7bc74f0e2ed940aca31c78
+      - path: docs/Restore_Drill_Log.md
+        blob: 8ebe822b971508815d0f31366ffdae419f3e927f
+      - path: docs/evidence/npm-audit-2026-12-11.txt
+        blob: d958c49e513eac284d51327e17ea818c277dcae6
+      - path: docs/evidence/pip-audit-2026-12-11.txt
+        blob: 800a43e9a7abb4e80c9e30be2654ce7c9e9f68b3
+      - path: user使用流程.md
+        blob: d0f04d540dc50f31cf96911eb73151da3439fc53
+      - path: tools/sai_check/
+        note: 一致性與回歸檢查器；各檔雜湊記在凍結清單 checker_refs
+    record_refs:
+      - path: docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml
+        note: 凍結清單（RECORD，非規範）；本檔只以路徑引用它，避免雜湊互相引用
+      - path: docs/sai-owner-authorizations.json
+        note: Owner 對刻意刪除或放寬的逐項授權（RECORD）；目前為空
+      - path: PROJECT_STATE.md
+        note: 動態狀態（描述性，非規範來源；docs/SAI.md 第 20.6 節）
+    historical_refs:
+      - path: docs/GoLive_Acceptance_Checklist.md
+      - path: GoLive_Acceptance_Checklist.md
+      - path: TokenButler_開發設計規劃說明書.pdf
+      - path: docs/Workflow_Packaging_Review_2026-05-25.md
+
+  - id: "SAI-MS v1.2.0-rc.2"
+    status: SUPERSEDED   # 從未啟用；最終審查 MS-RC2-REVIEW 95.25 分通過，但 Chief Auditor 2026-12-15 指示先修 2 項 Medium；由 SAI-MS v1.2.0-rc.3 取代（2026-12-15）。內容、凍結清單與審查紀錄保留不改，不能再啟用。
+    never_activated: true
+    superseded_at: "2026-12-15"
+    superseded_by: "SAI-MS v1.2.0-rc.3"
+    final_review: {report: "審核紀錄資料夾 sai-review/MS-RC2-REVIEW.md（repo 外）", score: 95.25, result: PASS, open_medium: "F-1、F-2", reviewed_content_commit: b17a81c2d7efa2ff20457d7f17e84c14a42a5e09, candidate_commit: 65946e2876d271a71c04954d9c318b4934eda362, record_commit: bd44ea165493e1787d8115327976a7a2dab439d5, note: "受審內容與候選 commit 的差異只有作者改寫的 SHA 更新，見 rc.2 凍結清單 author_rewrite"}
+    candidate_commit: 65946e2876d271a71c04954d9c318b4934eda362
     proposed_at: "2026-12-14"
     proposed_on_branch: arch-contract-v2
     proposed_on_parent_commit: f9c16bcdda350d1f0cf71250f895440681a74d91

@@ -1,12 +1,12 @@
 # SAI-MS 附錄 P 第 P9 節：完整追溯表
 
-- 版本：隨 `SAI-MS v1.2.0-rc.2` 提議（FINAL_ACTIVATION_CANDIDATE，**未啟用**；`v1.2.0-rc.1` 最終審查未通過，狀態 FAILED）。屬附錄 P 的一部分（入口 `docs/SAI_Product_Experience_and_Engineering.md`），啟用後為 NORMATIVE。`docs/SAI.md` 第 16.5 節引用本表。
-- 範圍：附錄 P 全部 139 條需求（`MS-PRD/UX/FE/BE/NFR/QA-*`）。優先、phase 以附錄 P 需求表為準；本表若與需求表不一致，以需求表為準並修正本表。
+- 版本：隨 `SAI-MS v1.2.0-rc.3` 提議（FINAL_ACTIVATION_CANDIDATE，**未啟用**；`v1.2.0-rc.2` 由本版取代，狀態 SUPERSEDED，從未啟用；`v1.2.0-rc.1` 最終審查未通過，狀態 FAILED）。屬附錄 P 的一部分（入口 `docs/SAI_Product_Experience_and_Engineering.md`），啟用後為 NORMATIVE。`docs/SAI.md` 第 16.5 節引用本表。
+- 範圍：附錄 P 全部 140 條需求（`MS-PRD/UX/FE/BE/NFR/QA-*`）。優先、phase 以附錄 P 需求表為準；本表若與需求表不一致，以需求表為準並修正本表。
 - 「計劃書」指 `docs/LLM_API_FinOps_V1.1_Strict_Plan.md`；「Owner 決定 N」指 §25 序言的 6 項決定；「Owner 2026-12-13」見 `docs/SAI.md` 第 13 節。
 - 「畫面」欄的 `S-xxx` 指 `docs/sai-p/P4_Screen_Specs.md` 的章節。
 - 「驗收種類與位置」：`auto`／`review`／`user` 定義見附錄 P 第 P0.2 節；每條的「情境 → 期望 → 門檻」寫在需求表或畫面規格的「驗收門檻」小節。
 - 實作 phase 開始後（MS-QA-001），本表加「測試位置」與「證據」兩欄。
-- 第 2 輪審核（MS-R2）後新增 13 條（MS-PRD-012～014、MS-UX-059～061、MS-BE-026～030、MS-NFR-011～012），J 擴為 J1～J12（`docs/SAI.md` 第 19.3 節）。第 3 輪審核（MS-R3）後新增 7 條（MS-PRD-015～016、MS-UX-062、MS-BE-031～033、MS-NFR-013），J 擴為 J1～J13（`docs/SAI.md` 第 19.4 節）。第 4 輪審核（MS-R4）與 Chief Auditor 2026-12-13 整合審查後新增 14 條（MS-PRD-017、MS-BE-034～045、MS-NFR-014；其中 MS-BE-034～044 在 `docs/sai-p/P11_Outbound_Connection_Security.md`）；需求列沒有刪除或降級（`docs/SAI.md` 第 19.5 節）。【rc.2 更正】rc.1 原本在這裡寫「沒有刪除或降級任何既有需求」，但 rc.1 改寫 S-023 時誤刪了 S-051、S-053、S-054、S-055、S-056 五個畫面規格與 S-023 的兩項說明與驗收，使 MS-UX-051、053～056 的驗收指向不存在的章節；rc.2 從 `7d625bc` 原文還原（`docs/SAI.md` 第 19.6 節）。rc.2 沒有新增或刪除需求 ID（仍是 139 條）；新增的是 API 端點 EP-F6、EP-F7 與 P11 測試 OB-T18～OB-T23。需求列與規格、驗收的一致性由 repo 內的檢查器 `tools/sai_check/` 對照基準 `7d625bc` 驗證。每一項審核發現到需求與驗收的對照在任務紀錄 `sai-review/MS-final-mapping.md`（不屬規格）。「K16」等指 `docs/SAI.md` 第 17 節衝突表；「PX-14」等指附錄 P 第 P10 節。
+- 第 2 輪審核（MS-R2）後新增 13 條（MS-PRD-012～014、MS-UX-059～061、MS-BE-026～030、MS-NFR-011～012），J 擴為 J1～J12（`docs/SAI.md` 第 19.3 節）。第 3 輪審核（MS-R3）後新增 7 條（MS-PRD-015～016、MS-UX-062、MS-BE-031～033、MS-NFR-013），J 擴為 J1～J13（`docs/SAI.md` 第 19.4 節）。第 4 輪審核（MS-R4）與 Chief Auditor 2026-12-13 整合審查後新增 14 條（MS-PRD-017、MS-BE-034～045、MS-NFR-014；其中 MS-BE-034～044 在 `docs/sai-p/P11_Outbound_Connection_Security.md`）；需求列沒有刪除或降級（`docs/SAI.md` 第 19.5 節）。【rc.2 更正】rc.1 原本在這裡寫「沒有刪除或降級任何既有需求」，但 rc.1 改寫 S-023 時誤刪了 S-051、S-053、S-054、S-055、S-056 五個畫面規格與 S-023 的兩項說明與驗收，使 MS-UX-051、053～056 的驗收指向不存在的章節；rc.2 從 `7d625bc` 原文還原（`docs/SAI.md` 第 19.6 節）。rc.2 沒有新增或刪除需求 ID（仍是 139 條）；新增的是 API 端點 EP-F6、EP-F7 與 P11 測試 OB-T18～OB-T23。需求列與規格、驗收的一致性由 repo 內的檢查器 `tools/sai_check/` 對照基準 `7d625bc` 驗證。每一項審核發現到需求與驗收的對照在任務紀錄 `sai-review/MS-final-mapping.md`（不屬規格）。rc.3 依 rc.2 最終審查 MS-RC2-REVIEW 與 Chief Auditor 2026-12-15 指示新增 1 條 MS-BE-046（帳號復原，M1 Must），需求共 140 條；新增 API 端點 EP-A13～EP-A16、EP-C6、EP-U10，P11 測試 OB-T24～OB-T26，安全不變式 SI-7；沒有刪除或降級任何需求（`docs/SAI.md` 第 19.7 節）。檢查器另以 rc.2 內容 `65946e2` 為第二個比較基準。「K16」等指 `docs/SAI.md` 第 17 節衝突表；「PX-14」等指附錄 P 第 P10 節。
 
 ## 1. 需求 → J、計劃書、畫面、phase、驗收
 
@@ -131,6 +131,7 @@
 | MS-BE-043 | Must | M1 | — | §20 測試與驗收矩陣（延伸）；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | — | review＋auto（P11 OB-T16、OB-T23） |
 | MS-BE-044 | Must | M1 | J7 | §16 告警；§17 稽核；附錄 P 新增（P11；MS-R4 F4-1；Chief Auditor 2026-12-13 第 2 節） | S-019、S-020 | auto（P11 OB-T17） |
 | MS-BE-045 | Must | M1 | — | §25.9 M1（「先修 M0 最終審核找到的 3 項」之一：compose 埠綁定）；`docs/SAI.md` 第 16.6 節 | — | auto＋review |
+| MS-BE-046 | Must | M1 | J1 | §25.9 M1 身分；附錄 P 新增（P6.14 帳號復原；Chief Auditor 2026-12-15、MS-RC2-REVIEW F-1）；`docs/SAI.md` 第 20.2 節 SI-7 | S-010、S-023A | auto（P6.14 驗收） |
 | MS-NFR-001 | Must | M5 | — | §2 SLO | — | auto＋review（負載測試含出口代理一跳，P11 MS-BE-040） |
 | MS-NFR-002 | Must | M2 | J4 | §2 Dashboard summary；其餘附錄 P 新增（推導） | S-009、S-013 | auto |
 | MS-NFR-003 | Must（M2：全平台 50 req/s）／Should（M5：全平台 150 req/s） | M2／M5 | — | §2 寫入能力（讀成全平台總量，K21）；PX-3 | — | auto（附錄 P 第 P7.5 節） |
@@ -158,7 +159,7 @@
 
 | J | 工作 | 畫面路徑 | 關鍵驗收門檻 | 專屬需求 ID |
 | --- | --- | --- | --- | --- |
-| J1 | 第一次登入，知道自己能用什麼 | S-010 → S-009 → S-011 | 登入後 ≤ 1 次點擊到「我的 API 存取」；內部測試中位數 ≤ 90 秒；未受邀建立帳號 0 筆 | MS-PRD-009、MS-BE-028、MS-UX-009、MS-UX-010、MS-UX-011、MS-UX-055、MS-FE-002、MS-BE-012、MS-BE-013、MS-BE-014、MS-BE-016、MS-BE-017、MS-BE-019、MS-BE-031、MS-BE-032 |
+| J1 | 第一次登入，知道自己能用什麼 | S-010 → S-009 → S-011 | 登入後 ≤ 1 次點擊到「我的 API 存取」；內部測試中位數 ≤ 90 秒；未受邀建立帳號 0 筆 | MS-PRD-009、MS-BE-028、MS-UX-009、MS-UX-010、MS-UX-011、MS-UX-055、MS-FE-002、MS-BE-012、MS-BE-013、MS-BE-014、MS-BE-016、MS-BE-017、MS-BE-019、MS-BE-031、MS-BE-032、MS-BE-046 |
 | J2 | 申請新模型或提高額度 | S-011 → S-012A | ≤ 3 步送出；審核者 ≤ 10 秒收到通知；送出前看到完整審核鏈 | MS-UX-012、MS-UX-059、MS-BE-005、MS-BE-026 |
 | J3 | 審核申請（含多層審核） | S-057 → S-012B；規則在 S-059 | 通知到核准每層 ≤ 2 次點擊（1280px 與 360px）；少一層就生效 0 次 | MS-UX-012、MS-UX-034、MS-UX-057、MS-UX-059、MS-BE-005、MS-BE-026、MS-NFR-010 |
 | J4 | 這個月花多少、花在哪 | S-009 → S-013 → S-052（不經 Gateway 時資料由 S-023 資料來源或 S-016 匯入） | ≤ 3 層到單筆；畫面合計＝API＝帳本，差異 0；標籤錯誤 0；不設 Gateway 時 24 小時內首頁出現本月花費 | MS-PRD-015、MS-UX-003、MS-UX-004、MS-UX-009、MS-UX-013、MS-UX-014、MS-UX-015、MS-UX-018、MS-UX-024、MS-UX-032、MS-UX-042、MS-UX-052、MS-FE-007、MS-FE-008、MS-BE-004、MS-BE-022、MS-NFR-002、MS-NFR-014 |
@@ -184,7 +185,7 @@ Phase 依需求表「Phase」欄的第一個標記計算（例如「M1b（配額
 
 | Phase（第一個標記） | 需求數 | Must | Should | Could |
 | --- | --- | --- | --- | --- |
-| M1 | 31 | 30 | 1 | 0 |
+| M1 | 32 | 31 | 1 | 0 |
 | M1b | 65 | 57 | 8 | 0 |
 | M2 | 10 | 9 | 0 | 1 |
 | M3 | 4 | 3 | 1 | 0 |
@@ -193,9 +194,9 @@ Phase 依需求表「Phase」欄的第一個標記計算（例如「M1b（配額
 | M6 | 2 | 2 | 0 | 0 |
 | 全部 | 1 | 1 | 0 | 0 |
 | 每個 phase | 3 | 3 | 0 | 0 |
-| 合計 | 139 | 126 | 12 | 1 |
+| 合計 | 140 | 127 | 12 | 1 |
 
-**對 M1 閘門的影響（Owner 待決 PX-6）**：§25.9 核准的 M1 範圍在附錄 P 對應 31 條（標 `M1`；第 3 輪後新增的 MS-BE-031 認證前租戶解析、MS-BE-032 租戶網址模型，以及 v1.2.0-rc.1 新增的出站安全 MS-BE-034～044 都直接支撐 §25.9 M1 的租戶隔離與身分；MS-BE-045 compose 埠綁定是 §25.9 M1 列的先修項；MS-PRD-017 探索紀錄是 Should）。v1.1.0 是 18 條，增加的 13 條都來自 MS-R4 與 Chief Auditor 2026-12-13 的發現，不是放寬也不是無關需求。若把 `M1b` 的 65 條全部併入 M1（PX-6 選項 A），M1 閘門要驗收的附錄 P 需求會從 31 條變 96 條，約 3.1 倍。建議選項 B（獨立 UX 閘門），見附錄 P 第 P10 節。
+**對 M1 閘門的影響（Owner 待決 PX-6）**：§25.9 核准的 M1 範圍在附錄 P 對應 32 條（標 `M1`；第 3 輪後新增的 MS-BE-031 認證前租戶解析、MS-BE-032 租戶網址模型，以及 v1.2.0-rc.1 新增的出站安全 MS-BE-034～044 都直接支撐 §25.9 M1 的租戶隔離與身分；MS-BE-045 compose 埠綁定是 §25.9 M1 列的先修項；rc.3 新增的 MS-BE-046 帳號復原屬 §25.9 M1 身分，補上本機帳號與 MFA 遺失時的安全復原；MS-PRD-017 探索紀錄是 Should）。v1.1.0 是 18 條，增加的 14 條都來自 MS-R4、Chief Auditor 2026-12-13 與 2026-12-15 的發現，不是放寬也不是無關需求。若把 `M1b` 的 65 條全部併入 M1（PX-6 選項 A），M1 閘門要驗收的附錄 P 需求會從 32 條變 97 條，約 3.0 倍。建議選項 B（獨立 UX 閘門），見附錄 P 第 P10 節。
 
 ## 4. 計劃書章節 → 附錄 P 需求（反向覆蓋）
 
@@ -232,10 +233,11 @@ Phase 依需求表「Phase」欄的第一個標記計算（例如「M1b（配額
 | §25.6 | 財務權威與遷移 | MS-UX-013、MS-UX-016、MS-UX-024、MS-BE-020 |
 | §25.7 | 憑證治理 | MS-UX-017、MS-UX-054（第 3 步核准者依原文為 Owner；K16 提議）、MS-BE-017 |
 | §25.8 | 任務、產出與價值 | MS-UX-021、MS-UX-055、MS-BE-019、MS-UX-062、MS-BE-033（疑似違規只是調查訊號、由人決定、不自動懲處） |
-| §25.9 | Phase 驗收 | MS-PRD-001、MS-PRD-003、MS-PRD-004、MS-PRD-006、MS-PRD-009、MS-UX-010、MS-UX-021、MS-UX-054、MS-UX-055、MS-FE-002、MS-BE-010、MS-BE-012、MS-BE-013、MS-BE-014、MS-BE-016、MS-BE-017、MS-BE-019、MS-BE-027、MS-BE-028、MS-BE-031、MS-BE-032、MS-BE-034～044（M1 租戶隔離：出站不得跨租戶或碰到平台基礎設施）、MS-BE-045（M1 先修項 compose 埠綁定，`docs/SAI.md` 第 16.6 節）、MS-PRD-017（每個閘門的探索紀錄）、MS-PRD-015（M3）、MS-UX-062、MS-BE-033（M4）、MS-NFR-007、MS-QA-001、MS-QA-004 |
+| §25.9 | Phase 驗收 | MS-PRD-001、MS-PRD-003、MS-PRD-004、MS-PRD-006、MS-PRD-009、MS-UX-010、MS-UX-021、MS-UX-054、MS-UX-055、MS-FE-002、MS-BE-010、MS-BE-012、MS-BE-013、MS-BE-014、MS-BE-016、MS-BE-017、MS-BE-019、MS-BE-027、MS-BE-028、MS-BE-031、MS-BE-032、MS-BE-046（M1 身分：帳號復原）、MS-BE-034～044（M1 租戶隔離：出站不得跨租戶或碰到平台基礎設施）、MS-BE-045（M1 先修項 compose 埠綁定，`docs/SAI.md` 第 16.6 節）、MS-PRD-017（每個閘門的探索紀錄）、MS-PRD-015（M3）、MS-UX-062、MS-BE-033（M4）、MS-NFR-007、MS-QA-001、MS-QA-004 |
 | §25.10 | CORS 設定 | MS-FE-002、MS-BE-032（租戶子網域不使用萬用字元來源，K20） |
 | Owner 決定 1 憑證選項 A | — | MS-UX-054 |
 | Owner 決定 2 先租戶隔離 | — | MS-PRD-001、MS-PRD-012、MS-PRD-013、MS-PRD-014、MS-UX-060、MS-BE-010、MS-BE-027、MS-BE-028、MS-BE-029、MS-BE-031、MS-BE-032、MS-NFR-009 |
 | Owner 決定 5 個人效率與 AI 分數 | — | MS-UX-021、MS-UX-055、MS-BE-019、MS-UX-062、MS-BE-033 |
 | Owner 2026-12-13 頂級水準與商用定位 | — | MS-PRD-002、MS-PRD-006、MS-PRD-012、MS-PRD-013、MS-PRD-014、MS-PRD-015、MS-PRD-016、MS-UX-060、MS-UX-061、MS-NFR-011、MS-NFR-012、MS-NFR-013、MS-QA-003、MS-QA-004、MS-PRD-017（MS-R4 F1-1） |
 | Owner 與 Chief Auditor 2026-12-13 最終候選版指示 | — | MS-BE-034～044（第 2 節出站安全）、MS-BE-045（MS-R4 F7-1）；治理第 4～6 節見 `docs/SAI.md` 第 20 節（不是附錄 P 需求） |
+| Chief Auditor 2026-12-15 定點收斂指示 | — | MS-BE-046（帳號復原）、MS-BE-016（P6.6.1 已知裝置 cookie）、MS-BE-039、MS-BE-040、MS-BE-043（P11 第 5.7～5.9 節）；SI-7 見 `docs/SAI.md` 第 20.2 節 |

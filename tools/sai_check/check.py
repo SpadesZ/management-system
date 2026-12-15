@@ -10,7 +10,9 @@ Usage (from any directory inside the repository):
                                                         # normative_refs block is unchanged since A
 
 Read only. Exit code 0 = every check passed, 1 = at least one failure.
-The reviewed baseline commit, expected counts and locked items are in baseline.json.
+The reviewed baseline commits (base_commit plus regression_bases), expected counts and locked
+items (required phrases, locked phrases, forbidden phrases, required IDs, preserved files and
+preserved version blocks) are in baseline.json.
 Intentional removals or weakening must be listed in the Owner authorization file;
 without an entry they fail.
 """
@@ -30,7 +32,7 @@ ASSERT_WORD = re.compile(r'\b(?:auto|review|manual|user)\b')
 PHASE_ORDER = ['全部', '每個 phase', 'M0', 'M1', 'M1b', 'M2', 'M3', 'M4', 'M5', 'M6']
 PRIO_RANK = {'Must': 3, 'Should': 2, 'Could': 1}
 AUTH_KINDS = {'requirement_removed', 'requirement_weakened', 'screen_removed',
-              'screen_field_removed', 'acceptance_reduced', 'phrase_removed'}
+              'screen_field_removed', 'acceptance_reduced', 'phrase_removed', 'phrase_reintroduced'}
 
 
 # ---------------------------------------------------------------- utilities
@@ -293,25 +295,35 @@ def run(repo, rev=None, overrides=None, record_diff=None, activation_diff=None, 
         res.ok('[REQ] 需求 %d 條（入口 %d、P11 %d）' % (len(cur), sum(1 for v in cur.values() if v['path'] == F['main']),
                                                     sum(1 for v in cur.values() if v['path'] == F['p11'])))
     cur_scr, old_scr = screens(T['p4']), screens(base.text(F['p4']))
-    for rid, o in sorted(old.items()):
-        c = cur.get(rid)
-        if c is None:
-            regression(res, 'requirement_removed', rid, '基準有、候選版沒有', allowed)
-            continue
-        why = []
-        if PRIO_RANK.get(first_prio(c['prio']), 0) < PRIO_RANK.get(first_prio(o['prio']), 0):
-            why.append('優先 %s → %s' % (first_prio(o['prio']), first_prio(c['prio'])))
-        po, pc = first_phase(o['phase']), first_phase(c['phase'])
-        if po in PHASE_ORDER and pc in PHASE_ORDER and PHASE_ORDER.index(pc) > PHASE_ORDER.index(po):
-            why.append('phase %s → %s（延後）' % (po, pc))
-        if pc not in PHASE_ORDER:
-            why.append('phase 無法辨識：%s' % c['phase'])
-        no, nc = len(ASSERT_WORD.findall(o['acc'])), len(ASSERT_WORD.findall(c['acc']))
-        if nc < no:
-            why.append('驗收斷言 %d → %d' % (no, nc))
-        if why:
-            regression(res, 'requirement_weakened', rid, '；'.join(why), allowed)
-    res.ok('[REQ] 對照基準 %s：%d 條基準需求逐條比對 ID、優先、phase、驗收斷言數' % (cfg['base_commit'][:12], len(old)), since=m_req)
+    bases = [(cfg['base_commit'], old, old_scr)]
+    for extra in cfg.get('regression_bases', []):
+        xs = Source(repo, extra)
+        xr, _ = requirements([(F['main'], xs.text(F['main'])), (F['p11'], xs.text(F['p11']))])
+        if not xr:
+            res.fail('BASE', '讀不到比較基準 %s 的需求表（需要完整 git 歷史）' % extra)
+        bases.append((extra, xr, screens(xs.text(F['p4']) or '')))
+    for bc, bold, _ in bases:
+        tag = '' if bc == cfg['base_commit'] else '（對照 %s）' % bc[:12]
+        for rid, o in sorted(bold.items()):
+            c = cur.get(rid)
+            if c is None:
+                regression(res, 'requirement_removed', rid, '基準有、候選版沒有' + tag, allowed)
+                continue
+            why = []
+            if PRIO_RANK.get(first_prio(c['prio']), 0) < PRIO_RANK.get(first_prio(o['prio']), 0):
+                why.append('優先 %s → %s' % (first_prio(o['prio']), first_prio(c['prio'])))
+            po, pc = first_phase(o['phase']), first_phase(c['phase'])
+            if po in PHASE_ORDER and pc in PHASE_ORDER and PHASE_ORDER.index(pc) > PHASE_ORDER.index(po):
+                why.append('phase %s → %s（延後）' % (po, pc))
+            if pc not in PHASE_ORDER:
+                why.append('phase 無法辨識：%s' % c['phase'])
+            no, nc = len(ASSERT_WORD.findall(o['acc'])), len(ASSERT_WORD.findall(c['acc']))
+            if nc < no:
+                why.append('驗收斷言 %d → %d' % (no, nc))
+            if why:
+                regression(res, 'requirement_weakened', rid, '；'.join(why) + tag, allowed)
+    res.ok('[REQ] 對照基準 %s：%d 條基準需求逐條比對 ID、優先、phase、驗收斷言數' % (
+        '、'.join('%s（%d 條）' % (b[0][:12], len(b[1])) for b in bases), len(old)), since=m_req)
 
     p_heads = headings(T['main']) | {'P4', 'P9', 'P11'}
     m_acc = len(res.fails)
@@ -393,17 +405,21 @@ def run(repo, rev=None, overrides=None, record_diff=None, activation_diff=None, 
     if heads_n != cfg['expected_counts']['screen_headings']:
         res.fail('SCREEN', '畫面標題 %d 個 ≠ 預期 %d' % (heads_n, cfg['expected_counts']['screen_headings']))
     merged = cfg['merged_screens']
-    for sid, o in sorted(old_scr.items()):
-        if sid not in cur_scr:
-            regression(res, 'screen_removed', sid, '基準有完整畫面規格，候選版沒有這個標題', allowed)
-            continue
-        for lab in o['labels']:
-            if lab not in cur_scr[sid]['labels']:
-                regression(res, 'screen_field_removed', '%s/%s' % (sid, lab), '欄位被刪', allowed)
-        family = cfg['screen_splits'].get(sid, [sid])
-        now = sum(cur_scr[s]['asserts'] for s in family if s in cur_scr)
-        if now < o['asserts']:
-            regression(res, 'acceptance_reduced', sid, '驗收斷言 %d → %d' % (o['asserts'], now), allowed)
+    for bc, _, bscr in bases:
+        tag = '' if bc == cfg['base_commit'] else '（對照 %s）' % bc[:12]
+        for sid, o in sorted(bscr.items()):
+            if sid not in cur_scr:
+                regression(res, 'screen_removed', sid, '基準有完整畫面規格，候選版沒有這個標題' + tag, allowed)
+                continue
+            for lab in o['labels']:
+                if lab not in cur_scr[sid]['labels']:
+                    regression(res, 'screen_field_removed', '%s/%s' % (sid, lab), '欄位被刪' + tag, allowed)
+            family = cfg['screen_splits'].get(sid, [sid])
+            if bc != cfg['base_commit']:
+                family = [sid]
+            now = sum(cur_scr[s]['asserts'] for s in family if s in cur_scr)
+            if now < o['asserts']:
+                regression(res, 'acceptance_reduced', sid, '驗收斷言 %d → %d%s' % (o['asserts'], now, tag), allowed)
     for sid, s in sorted(cur_scr.items()):
         if sid in merged:
             if merged[sid] not in cur_scr or '併入' not in s['body']:
@@ -433,8 +449,37 @@ def run(repo, rev=None, overrides=None, record_diff=None, activation_diff=None, 
             res.fail('SCREEN', '%s 是必須還原的畫面，候選版沒有' % sid)
         elif sid in cur_scr and sid in old_scr and cur_scr[sid]['body'].strip('\n -') != old_scr[sid]['body'].strip('\n -'):
             res.fail('SCREEN', '%s 與基準原文不同（還原的畫面應逐字等於基準）' % sid)
-    res.ok('[SCREEN] 畫面標題 %d 個；基準 %d 個畫面逐一比對標題、欄位、驗收斷言數；還原的 %s 與基準逐字相同'
-           % (heads_n, len(old_scr), '、'.join(cfg['restored_screens'])), since=m_scr)
+    res.ok('[SCREEN] 畫面標題 %d 個；基準 %s 的畫面逐一比對標題、欄位、驗收斷言數；還原的 %s 與基準逐字相同'
+           % (heads_n, '、'.join('%s（%d 個）' % (b[0][:12], len(b[2])) for b in bases),
+              '、'.join(cfg['restored_screens'])), since=m_scr)
+
+    # 4b. locked phrases, forbidden phrases, required IDs -----------------
+    m_lock = len(res.fails)
+
+    def scoped(rule):
+        text = T[rule['file']]
+        if rule.get('start'):
+            text = section(text, rule['start'], rule.get('end') or r'\Z(?!x)')
+        if rule.get('line'):
+            text = '\n'.join(l for l in text.splitlines() if re.match(rule['line'], l))
+        return text
+
+    for rule in cfg.get('locked_phrases', []):
+        body = scoped(rule)
+        for ph in rule['phrases']:
+            if ph not in body:
+                regression(res, 'phrase_removed', '%s/%s' % (rule['id'], ph), '鎖定的規則或數字門檻不見了或被改', allowed)
+    for rule in cfg.get('forbidden_phrases', []):
+        body = scoped(rule)
+        for ph in rule['phrases']:
+            if ph in body:
+                regression(res, 'phrase_reintroduced', '%s/%s' % (rule['id'], ph), rule.get('why', '禁止的說法又出現'), allowed)
+    allt = '\n'.join(T[k] for k in ('sai', 'main', 'p4', 'p9', 'p11'))
+    for ident in cfg.get('required_ids', []):
+        if not re.search(r'^\| %s \|' % re.escape(ident), allt, re.M):
+            res.fail('REQUIRED', '%s 沒有定義列（rc.3 新增的規範項目不得刪除）' % ident)
+    res.ok('[LOCK] 鎖定規則 %d 組、禁止說法 %d 組、必要 ID %d 個都符合' % (
+        len(cfg.get('locked_phrases', [])), len(cfg.get('forbidden_phrases', [])), len(cfg.get('required_ids', []))), since=m_lock)
 
     # 5. references resolve ---------------------------------------------------
     sai_hist = section(T['sai'], r'^### 19\.1', r'^### 19\.5')
@@ -536,14 +581,13 @@ def run(repo, rev=None, overrides=None, record_diff=None, activation_diff=None, 
         if not c or len(c) < 3 or not c[1] or not c[2] or c[2] == '—':
             res.fail('GATE', 'PX-%s 在第 20.2 節沒有暫行做法與必須決定的閘門' % p)
     p11 = T['p11']
-    m63 = section(p11, r'^### 6\.3', r'^### 6\.4')
-    m64 = section(p11, r'^### 6\.4', r'^## 7\.')
+    blocks = [(name, section(p11, s, e)) for name, s, e in cfg['p11_matrix_sections']]
     for i in range(1, ec['OB-P'] + 1):
         pid = 'OB-P%02d' % i
-        for name, block in (('6.3', m63), ('6.4', m64)):
+        for name, block in blocks:
             if not re.search(r'^\| %s \|' % pid, block, re.M):
                 res.fail('GATE', 'P11 第 %s 節沒有 %s 的列' % (name, pid))
-    hdr = set(re.findall(r'\bT(\d{2})\b', (m63.split('\n| ---')[0]) + (m64.split('\n| ---')[0])))
+    hdr = set(re.findall(r'\bT(\d{2})\b', ''.join(b.split('\n| ---')[0] for _, b in blocks)))
     lack = [t for t in ('%02d' % i for i in range(1, ec['OB-T'] + 1)) if t not in hdr]
     if lack:
         res.fail('GATE', 'P11 矩陣沒有涵蓋測試 OB-T%s' % '、OB-T'.join(lack))
@@ -605,7 +649,16 @@ def run(repo, rev=None, overrides=None, record_diff=None, activation_diff=None, 
         want, now = Source(repo, rv).raw(path), src.raw(path)
         if want is None or now is None or blob_sha1(want) != blob_sha1(now):
             res.fail('PRESERVED', '%s 與 %s 上的內容不同（不得修改）' % (path, rv[:12]))
-    res.ok('[PRESERVED] 計劃書、M0 驗收表與 rc.1 凍結清單和受保護的 commit 逐位元組相同', since=m)
+    vb = cfg.get('preserved_version_blocks', {})
+    for vid, rv in vb.items():
+        then = Source(repo, rv).text(F['active'])
+        tv = {v.get('id'): v for v in parse_yaml(then).get('versions', [])} if then else {}
+        a = (tv.get(vid) or {}).get('normative_refs')
+        b = (vers.get(vid) or {}).get('normative_refs')
+        if a is None or a != b:
+            res.fail('PRESERVED', 'SAI_ACTIVE.yaml 中 %s 的 normative_refs 與 %s 上不同（不得修改）' % (vid, rv[:12]))
+    res.ok('[PRESERVED] %d 個受保護檔案（計劃書、M0 驗收表、rc.1 與 rc.2 凍結清單、SHA 改寫對照表、docs/evidence）與受保護的 commit 逐位元組相同；SAI_ACTIVE.yaml 中 %s 的 normative_refs 未改'
+           % (len(cfg['preserved_files']), '、'.join(vb)), since=m)
 
     ft = src.text(cfg['freeze_manifest'])
     if ft is None:

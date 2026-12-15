@@ -1,6 +1,6 @@
 # SAI-MS 附錄 P：產品定位、使用者體驗、前端與後端工程
 
-- 版本：隨 `SAI-MS v1.2.0-rc.2` 提議（FINAL_ACTIVATION_CANDIDATE，**未啟用**；`v1.2.0-rc.1` 最終審查 87.5 分未通過，狀態 FAILED；`v1.1.0` 已 SUPERSEDED）。啟用後為 NORMATIVE，優先序與 `docs/SAI.md` 第 0 節相同。本版已依第 1 輪獨立審核（MS-R1，65/100）、第 2 輪（MS-R2，82/100）、第 3 輪（MS-R3，86.5/100）、第 4 輪（MS-R4，92/100）與 Chief Auditor 2026-12-13 整合審查修訂，修訂內容見 `docs/SAI.md` 第 19.2～19.6 節（第 19.6 節是 rc.2 依最終審查 MS-FINAL 與 Chief Auditor 2026-12-14 指示的修訂）。
+- 版本：隨 `SAI-MS v1.2.0-rc.3` 提議（FINAL_ACTIVATION_CANDIDATE，**未啟用**；`v1.2.0-rc.2` 最終審查 95.25 分、由本版取代（SUPERSEDED，從未啟用）；`v1.2.0-rc.1` 最終審查 87.5 分未通過，狀態 FAILED；`v1.1.0` 已 SUPERSEDED）。啟用後為 NORMATIVE，優先序與 `docs/SAI.md` 第 0 節相同。本版已依第 1 輪獨立審核（MS-R1，65/100）、第 2 輪（MS-R2，82/100）、第 3 輪（MS-R3，86.5/100）、第 4 輪（MS-R4，92/100）與 Chief Auditor 2026-12-13 整合審查修訂，修訂內容見 `docs/SAI.md` 第 19.2～19.7 節（第 19.6 節是 rc.2 依最終審查 MS-FINAL 與 Chief Auditor 2026-12-14 指示的修訂；第 19.7 節是 rc.3 依 rc.2 最終審查 MS-RC2-REVIEW 與 Chief Auditor 2026-12-15 指示的定點修訂）。
 - 用途：把「最終產品長什麼樣、使用者看到什麼、前後端要做到什麼水準」寫成可驗收的需求。`docs/SAI.md` 是入口；本附錄補上 v1.0.0 沒有寫的產品、前端、後端工程需求。
 - 附錄 P 由四個檔案組成，四者一起構成附錄 P，一起登記在 `docs/SAI_ACTIVE.yaml`：
   1. 本檔：定位、使用者、需求表、工程規範、未決事項。
@@ -558,18 +558,21 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 
 **選定的模型**：伺服器端不透明 session。瀏覽器只持有一個隨機 session 值（cookie，`HttpOnly`）與一個 CSRF 值（cookie，前端可讀）；伺服器以 session 值的雜湊查 session 列。**沒有**獨立的存取權杖、**沒有** refresh 權杖、瀏覽器不持有 JWT。理由：撤銷即時（刪除 session 列即可，MS-BE-017 的 ≤ 60 秒不靠權杖過期）、XSS 讀不到任何憑證、少一組權杖輪替的狀態機。代價：每個請求查一次 session（Redis 快取，失效時查 PostgreSQL；p95 額外 ≤ 2ms 的設計目標）。
 
+【rc.3 更正（MS-RC2-REVIEW F-1）】上段「瀏覽器只持有」指能代表登入狀態、能用來呼叫 API 的東西：只有 session cookie。瀏覽器另外可能持有第三個 cookie `__Host-ms_device`（已知裝置標記，第 P6.6.1 節）；它**不是**登入憑證，伺服器在任何 API 請求都不用它判定身分或權限，只在 EP-A1、EP-A2 判斷 P6.6 登入防暴力破解的來源。本節表格與時序中的「兩個 cookie」指 session 與 CSRF cookie；已知裝置 cookie 的發放、輪替、清除與撤銷以第 P6.6.1 節為準。
+
 | 項目 | 值 |
 | --- | --- |
 | Session cookie | 名稱 `__Host-ms_session`；`HttpOnly`、`Secure`、`SameSite=Lax`、`Path=/`、不設 `Domain`；值是 256 位元隨機數（base64url），伺服器只存它的 SHA-256 |
 | Session 列 | `record_id`（不對外）、`secret_hash`、`prev_secret_hash`＋`prev_valid_until`（輪替寬限）、`user_id`、`tenant_id`、`created_at`、`last_seen_at`、`secret_issued_at`、`csrf_epoch`、`auth_level`（是否完成 MFA、最近 step-up 時間）、`ip`、`user_agent` |
 | 例行輪替 | session 值年齡 ≥ 15 分鐘時，下一個請求由伺服器換新值（列鎖，只有一個請求會換），回 `Set-Cookie`；舊值保留 60 秒寬限，只接受仍在寬限內且等於 `prev_secret_hash` 的值 |
-| 權限變更 | 改密碼、改角色、改 MFA、管理員停用：刪除該使用者全部 session 列 → 所有分頁下一個請求 401 `SESSION_REVOKED`（≤ 1 秒） |
+| 權限變更 | 改密碼、改角色、改 MFA、管理員停用：刪除該使用者全部 session 列 → 所有分頁下一個請求 401 `SESSION_REVOKED`（≤ 1 秒）。（rc.3 加嚴）改密碼、密碼重設、改或重設 MFA、帳號復原（第 P6.14 節）與停用另撤銷該使用者全部已知裝置（第 P6.6.1 節） |
 | CSRF | 雙重提交＋綁定 session：`__Host-ms_csrf`（非 HttpOnly，`Secure`、`SameSite=Lax`、`Path=/`），值 = HMAC-SHA256(伺服器密鑰, `record_id` ‖ `csrf_epoch`)。綁的是**不輪替**的 `record_id`，所以例行輪替時 CSRF 值不變，其他分頁不受影響；`csrf_epoch` 只在登入與 MFA step-up 時加 1，加 1 後前一個 epoch 的值有 60 秒寬限（避免換值當下已送出的請求失敗）。前端在所有非 GET／HEAD／OPTIONS 請求帶 `X-CSRF-Token`，值在送出當下從 cookie 讀（不快取）；伺服器比對 header＝cookie＝重算值，並檢查 `Origin`（或 `Sec-Fetch-Site: same-origin`）。GET 一律不改狀態 |
 | 為何 `Lax` 而不是 `Strict` | SSO（OIDC）登入時 IdP 以跨站導回；`Strict` 會讓導回後第一個請求不帶 cookie。狀態改變的請求另由 CSRF 權杖保護 |
 | 機器呼叫 | Gateway 與整合 API 用 `Authorization: Bearer`（虛擬金鑰或服務帳號權杖），不讀 cookie，所以不受 CSRF 影響；帶 cookie 而無 Bearer 的請求打 Gateway 一律拒絕 |
 | 閒置逾時 | 伺服器以 `last_seen_at` 判定：一般角色 30 分鐘；ADMIN、SECURITY、FINANCE、TENANT_OWNER 15 分鐘。前端在到期前 2 分鐘顯示「即將登出」對話框，[繼續使用] 送 `POST /api/v1/auth/session/keepalive`；多分頁以 BroadcastChannel 同步最後活動時間與對話框 |
 | 絕對逾時 | `created_at` 起 12 小時一律重新登入 |
 | 登出 | `POST /api/v1/auth/logout` 刪除 session 列、清除兩個 cookie，並以 BroadcastChannel 通知其他分頁回登入頁 |
+| 已知裝置 cookie（rc.3 新增，MS-BE-016） | 名稱 `__Host-ms_device`；`HttpOnly`、`Secure`、`SameSite=Strict`、`Path=/`、不設 `Domain`；值是 256 位元隨機數，伺服器只存 SHA-256。不是登入憑證：不能建立或延長 session，不能取代密碼、MFA、step-up 或 CSRF。只在本機帳號登入完全成功後發；登出時預設保留，登出對話框勾選「同時忘記這台裝置」時清除並撤銷。綁定、效期、輪替、上限、撤銷與竊取的影響上限見第 P6.6.1 節 |
 
 **時序（文字時序圖）**
 
@@ -582,6 +585,7 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 分頁1 ── POST /auth/mfa/verify {ticket, code} ▶ 驗證 MFA ───────────────────────────▶ 新增 session 列（csrf_epoch=1）
        ◀── 200；Set-Cookie: __Host-ms_session=S1；__Host-ms_csrf=C1（=HMAC(record_id‖1)）
 （SSO：/auth/oidc/callback 驗證 IdP 回應後同樣建立 session 列並設兩個 cookie）
+（rc.3：本機帳號登入完全成功時另設 `__Host-ms_device`，使用者勾選「這是共用電腦」時不設；SSO 登入不設，第 P6.6.1 節）
 
 [一般請求]
 分頁2 ── GET /costs/summary（cookie S1）──▶ 查 hash(S1) ──────────────────────────────▶ 檢查閒置、絕對逾時；更新 last_seen_at
@@ -604,6 +608,7 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 
 [登出]
 分頁1 ── POST /auth/logout（S2、C2）──▶ 刪除 session 列；清除兩個 cookie；BroadcastChannel 通知分頁2 回登入頁
+（rc.3：`__Host-ms_device` 預設保留；勾選「同時忘記這台裝置」時一併清除並撤銷該裝置紀錄，第 P6.6.1 節）
 ```
 
 ### P5.2 安全標頭組（MS-FE-011 細節）
@@ -648,8 +653,9 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | MS-BE-013 | Must | M1 | SSO（OIDC）＋本機帳號（租戶可關閉本機帳號）；MFA（TOTP 或 WebAuthn）對 ADMIN、SECURITY、FINANCE、TENANT_OWNER 為必要；SAML 見 MS-PRD-009。 | 無（G14） | auto：測試 IdP 完成 OIDC 登入；必要 MFA 角色未設 MFA → 只能進 MFA 設定頁，其他 API 403 → 100% |
 | MS-BE-014 | Must | M1 | 【決策相依 PX-2，同 MS-FE-002】Session：伺服器端不透明 session（P5.1 選定模型；取代現況 480 分鐘 JWT，不另設存取權杖或 refresh）；每 15 分鐘例行輪替 session 值（舊值 60 秒寬限）；閒置 30／15 分鐘、絕對 12 小時；密碼、角色、MFA 變更與停用後該使用者全部 session 立即失效；登出端點；CSRF 綁不輪替的 `record_id`。快取方式：Redis 鍵 `t:{租戶}:sess:{session 值雜湊}`，內容只放 session 列 id、使用者 id、權限版本、到期時間，TTL ≤ 60 秒；每個使用者另有 `t:{租戶}:user:{使用者}:sessions` 集合。撤銷時在同一個請求內依序：刪除 PostgreSQL 的 session 列並提交 → 同步刪除該使用者所有 session 的 Redis 鍵 → 才回應成功；刪 Redis 失敗時回 503 並回滾（不允許「資料庫已撤銷、快取還在」）。每個請求比對快取中的權限版本與資料庫使用者列的權限版本（索引查詢），不一致即視為失效，作為快取漏刪的第二道防線。 | 部分（G12：JWT 480 分、無撤銷；停用使用者下一次請求即被拒） | auto：改密碼後用舊 session 呼叫 → 401 `SESSION_REVOKED`（≤ 1 秒）；auto：輪替後第 61 秒用舊值 → 401，第 59 秒 → 200 → 100%；auto：閒置 31 分鐘（一般）與 16 分鐘（ADMIN）→ 401；12 小時又 1 分鐘 → 401 → 100%；auto：兩分頁並行，輪替與 POST 交錯 1,000 次 → CSRF 失敗 0 次；auto：回應與瀏覽器儲存中出現 JWT 樣式字串 0 個；auto（快取失效併發）：同一使用者 2 個 session 各以 50 個並行請求持續呼叫，期間改該使用者角色 → 改角色的交易提交後送出的第 1 個請求起全部 401 `SESSION_REVOKED`（不允許任何一個提交後發出的請求以舊角色成功）→ 100%；auto：讓 Redis 刪鍵失敗（故障注入）→ 改角色 API 回 503 且交易回滾 → 100% |
 | MS-BE-015 | Must（資料範圍）／Should（外部模型） | M1b | Ask FinOps 的資料範圍、外送最小化與 prompt injection 防護，見 P6.5。 | 部分（G16） | 見 P6.5 驗收表 |
-| MS-BE-016 | Must | M1 | 登入防暴力破解，見 P6.6。 | 無（G13） | 見 P6.6 驗收 |
+| MS-BE-016 | Must | M1 | 登入防暴力破解，見 P6.6；已知裝置 cookie 的規則（唯一用途、不能略過的驗證、綁定、效期、輪替與重送偵測、每人上限、撤銷）見 P6.6.1（rc.3 新增）。 | 無（G13） | 見 P6.6 驗收 |
 | MS-BE-017 | Must | M1 | 使用者停用的連鎖撤銷（畫面停用、SCIM 停用、SSO 停用帳號），見 P6.7。 | 部分（G12：下一次請求檢查 ACTIVE） | 見 P6.7 驗收 |
+| MS-BE-046 | Must | M1 | 帳號復原，含租戶只有一位 ADMIN 的情況（rc.3 新增，細節見 P6.14）：忘記密碼以一次性連結重設，但不略過 MFA；遺失 MFA 用註冊時產生的一次性復原碼；另一位 ADMIN 協助重設特權帳號的 MFA 有 24 小時冷卻期與通知；租戶最後一位啟用中的 ADMIN 不能被手動停用或降級；租戶沒有可用的 ADMIN 時，SaaS 由平台營運依合約聯絡人查核身分、兩人核准並經 72 小時【假設】冷卻期後寄出一次性復原連結，客戶自架單租戶由部署擁有者在主機上執行復原工具產生一次性復原權杖。任何途徑都不設定或得知別人的密碼、不給平台人員租戶資料存取、不能無聲執行（`docs/SAI.md` 第 20.2 節 SI-7）：每次都寫不可刪除的稽核、通知本人與全部 ADMIN、SECURITY，並撤銷該帳號全部 session 與已知裝置。 | 無（`backend/app/api/routers/auth.py` 只有登入、註冊與 `/me`，沒有密碼重設、復原碼或復原程序；正式啟動時若種子管理員仍用公開範例密碼，`backend/app/db/seed.py:57-61` 會改成 `DEFAULT_ADMIN_PASSWORD`，這是 M0 MS-D52 的處置，照 M0 驗收表，SI-6） | 見 P6.14 驗收（全部 auto，門檻 100%）；auto：任一途徑完成後該帳號的舊 session、舊已知裝置 cookie、舊密碼、舊 MFA、舊復原碼與未用的重設連結 → 全部無效 → 100%；auto：掃描程式、映像與設定範本 → 能讓啟動程序改寫既有帳號密碼、MFA 或角色的環境變數、旗標或命令 0 個 → 100% |
 | MS-BE-019 | Must | M1 | 個人資料讀取紀錄：任何人查看他人的個人用量、產出、品質評估、個人效率時寫一筆存取紀錄（誰、看了誰、哪一類、時間），供本人在 MS-UX-055 查看（§25.8、Owner 決定 5、驗收 10）。 | 無 | auto：主管查看員工個人頁 3 次 → 員工的存取紀錄出現 3 筆，含主管姓名與時間 → 3/3；未授權者查看 → 403 且記一筆拒絕紀錄 |
 | MS-BE-026 | Must | M1b | 審核鏈引擎（計劃書 §4「申請與多層審核流程」）：依 P6.11 的規則語意，申請送出時依審核政策產生審核鏈快照（每層：審核者來源、層內「任一人」或「全部」、逾時動作）；依序推進；代理人；逾時提醒與升級；同一人不得核准自己的申請，也不得在同一條鏈核准兩層；政策版本化，進行中的申請照送出時的版本走完。 | 無（`api/routers/approvals.py:103-195`：單筆核准、拒絕、退回，沒有層級） | 見 P6.11 驗收表 |
 | MS-BE-027 | Must | M1 | 平台身分與租戶身分分離、支援存取強制（P1.7、P2.3）：平台帳號存在獨立的平台使用者表與平台 IdP，不屬任何租戶；平台 API 只在 `/platform/v1`（獨立網域）；平台角色在資料庫沒有任何租戶列的讀權（RLS 下 `app.tenant_id` 未設）；支援 session 只能由有效授權產生，伺服器在交易內設 `app.tenant_id`＋`app.support_grant_id`，RLS 政策同時檢查授權有效且範圍涵蓋該表；所有寫入在支援 session 下被拒。 | 無 | auto：平台營運帳號呼叫任何 `/api/v1` 租戶端點 → 401／403 → 100%；auto：以平台角色資料庫連線直接 SELECT 任一租戶表 → 0 列 → 100%；auto：支援 session 讀取授權範圍外的表（例：範圍是「設定」時讀 `usage_events`）→ 0 列 → 100%；auto：支援 session 任一寫入 → 403 → 100%；auto：把平台帳號 email 加入租戶邀請 → 422 `PLATFORM_ACCOUNT_NOT_ALLOWED` → 100% |
@@ -734,17 +740,17 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | 規則 | 數字 |
 | --- | --- |
 | 來源的定義 | 有該帳號有效「已知裝置」cookie 的請求 = 已知來源（以裝置 id 計）；其他 = 未知來源，以 IP 計（IPv4 的 /32、IPv6 的 /64） |
-| 已知裝置 | 該帳號成功登入（必要 MFA 的角色要含 MFA）後發給瀏覽器的 cookie `__Host-ms_device`（HttpOnly、Secure、SameSite=Strict、90 天；伺服器只存雜湊並綁定使用者）；密碼重設、使用者停用（MS-BE-017）或本人在 S-011 撤銷時全部失效。它只用來判斷來源，**不是**登入憑證：仍要密碼（與 MFA） |
+| 已知裝置 | 該帳號成功登入（必要 MFA 的角色要含 MFA）後發給瀏覽器的 cookie `__Host-ms_device`（HttpOnly、Secure、SameSite=Strict、90 天；伺服器只存雜湊並綁定使用者）；密碼重設、使用者停用（MS-BE-017）或本人在 S-011 撤銷時全部失效。它只用來判斷來源，**不是**登入憑證：仍要密碼（與 MFA）。（rc.3）完整規則（唯一用途、不能略過的驗證、綁定、效期、輪替與重送偵測、每人上限、撤銷、竊取的影響上限）見第 P6.6.1 節 |
 | 帳號＋來源鎖定 | 同一帳號、同一來源 15 分鐘內連續失敗 5 次 → 該帳號**只對這個來源**鎖 15 分鐘（鎖定期間即使密碼正確也拒絕）；再次觸發時加倍，上限 24 小時；在該來源成功登入後重設。其他來源不受影響 |
 | 帳號層級漸進延遲 | 同一帳號（不論來源）連續失敗第 6 次起，下一次可驗證密碼的時間 = 上次失敗後 min(2^(連續失敗數−5), 30) 秒；延遲期間的請求直接回同一錯誤，不驗證密碼（不計入失敗）；任何來源成功登入後重設 |
 | 帳號層級未知來源上限 | 同一帳號 24 小時（滑動）內來自未知來源的失敗累計 20 次 → 之後 24 小時內只接受已知裝置的密碼登入或 SSO；未知來源一律回同一錯誤（不驗證密碼）。通知本人與 SECURITY |
 | 單一來源 IP | 5 分鐘內失敗 20 次（不論帳號）→ 該 IP 的登入請求回 429，持續 15 分鐘 |
 | 全租戶 | 1 分鐘內失敗 > 200 次 → 產生「疑似撞庫」告警給 SECURITY（不鎖全租戶） |
 | 回應一致 | 帳號不存在、密碼錯、對該來源鎖定、延遲中、未知來源上限都回同一回應碼與同一訊息（「帳號或密碼錯誤，或帳號暫時鎖定」）；回應時間差的量法與門檻與 P6.10、P6.13 相同：兩組各 ≥ 1,000 次、中位數差 ≤ 5ms【假設】 |
-| 通知與解鎖 | 每次鎖定通知本人（站內＋email）；ADMIN 可在 S-023A 解鎖（清除該帳號所有來源的鎖與未知來源計數，寫稽核；EP-C2） |
+| 通知與解鎖 | 每次鎖定通知本人（站內＋email）；ADMIN 可在 S-023A 解鎖（清除該帳號所有來源的鎖與未知來源計數，寫稽核；EP-C2）。（rc.3）ADMIN 不能解鎖自己；租戶只有一位 ADMIN、而他沒有可用的已知裝置時，等鎖定到期（最長 24 小時）或走第 P6.14 節的復原途徑，沒有其他繞過方式 |
 | SSO 使用者 | 由 IdP 管；本機帳號關閉時登入端點直接拒絕密碼登入 |
 
-與 v1.1.0 比較（不是放寬）：v1.1.0 只以帳號計，攻擊者 24 小時內大約可試 35 次密碼（每輪 5 次，鎖定 15、30、60、120、240、480 分鐘），而且可以讓本人整天無法登入；本版攻擊者從未知來源 24 小時內最多可讓伺服器驗證 20 次密碼（再加上漸進延遲），本人在已知裝置或 SSO 上照常登入，新裝置可請另一位 ADMIN 解鎖。
+與 v1.1.0 比較（不是放寬）：v1.1.0 只以帳號計，攻擊者 24 小時內大約可試 35 次密碼（每輪 5 次，鎖定 15、30、60、120、240、480 分鐘），而且可以讓本人整天無法登入；本版攻擊者從未知來源 24 小時內最多可讓伺服器驗證 20 次密碼（再加上漸進延遲），本人在已知裝置或 SSO 上照常登入，新裝置可請另一位 ADMIN 解鎖。（rc.3）租戶只有一位 ADMIN 時沒有「另一位 ADMIN」，處理方式見上表「通知與解鎖」與第 P6.14 節。
 
 驗收（全部 auto，門檻 100%）：
 
@@ -754,6 +760,33 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 4. 同 IP 第 21 次失敗 → 429。
 5. 不存在帳號與存在帳號（含被鎖、延遲中、未知來源上限）各 1,000 次 → 回應碼與內容相同，中位數差 ≤ 5ms。
 6. 每次鎖定、解鎖、未知來源上限觸發都有稽核紀錄；密碼重設後舊的已知裝置 cookie → 視為未知來源。
+7. （rc.3）只帶有效已知裝置 cookie、不帶 session 呼叫任何 API（含 `GET /me`、Gateway）→ 401；必要 MFA 的角色帶已知裝置 cookie、密碼正確但不送 MFA → 沒有建立 session、回應沒有 `__Host-ms_session` → 100%。
+8. （rc.3）已知裝置成功登入後，把換掉的舊值再送一次 → 該次以未知來源處理、該裝置紀錄撤銷、本人與 SECURITY 各收到 1 則通知、安全事件 1 筆 → 100%。
+9. （rc.3）同一已知裝置 24 小時內失敗 10 次 → 伺服器經這個裝置驗證密碼的次數 ≤ 10；第 11 次起該 cookie 以未知來源處理 → 100%。
+10. （rc.3）第 11 個裝置登入成功 → 最久未使用的裝置失效、稽核 1 筆；改密碼、密碼重設、重設 MFA、帳號復原、停用、ADMIN 撤銷全部各觸發 1 次 → 每次之後該使用者有效已知裝置 0 個 → 100%。
+11. （rc.3）發放後第 90 天又 1 分鐘（測試時鐘）→ 以未知來源處理；勾選「這是共用電腦」登入、以 SSO 登入 → 回應都沒有 `__Host-ms_device` → 100%。
+12. （rc.3）把使用者 A 的已知裝置 cookie 用在使用者 B 的登入 → 以未知來源計；EP-A13 與 S-011 的回應與 DOM 中出現 cookie 值或其雜湊 0 次 → 100%。
+
+### P6.6.1 已知裝置 cookie（`__Host-ms_device`）的規則（rc.3 新增，MS-RC2-REVIEW F-1）
+
+P6.6 的「已知裝置」只用來決定一次登入請求算哪一個「來源」：讓本人在攻擊者從別處猜密碼時仍能登入。它不能讓任何人少做任何一步驗證。本表是規範；P5.1、S-011、S-023A、P6.9.2 與本表不一致時，以本表為準並修正那些地方。
+
+| 項目 | 規則 |
+| --- | --- |
+| 唯一用途 | 只在 EP-A1（`POST /auth/login`）與 EP-A2（`POST /auth/mfa/verify`）判斷 P6.6 的來源：帶有效已知裝置 cookie 的請求以該裝置計，不計入該帳號的 IP 來源失敗，不受「帳號層級未知來源上限」限制。除此之外伺服器不讀它 |
+| 不能略過的東西 | 密碼；必要 MFA 角色的 MFA；MS-BE-018 的 step-up 與雙人覆核；P5.1 的閒置與絕對逾時；P6.6 的「帳號層級漸進延遲」、「單一來源 IP」429 與「全租戶」告警；本表的「裝置層級鎖定」。它不能建立或延長 session、不能代替 CSRF、不能當 API 或 Gateway 的認證；任何 API 收到它都不改變授權結果 |
+| 發放條件 | 只在本機帳號登入完全成功後發（密碼正確；必要 MFA 的角色 MFA 也通過）。SSO 登入、接受邀請、帳號復原（P6.14）的那一次登入不發；登入頁勾選「這是共用電腦」時不發 |
+| 綁定 | 伺服器存一筆裝置紀錄：`device_id`、`tenant_id`、`user_id`、值的 SHA-256、`created_at`、`last_used_at`、`expires_at`、發放時的瀏覽器摘要與 IP 前綴（IPv4 /24、IPv6 /48，只給本人辨認用）。cookie 只對發給它的那一位使用者、那一個租戶有效；用在其他帳號的登入時視為未知來源。不綁 IP（避免行動網路換 IP 就失效） |
+| 效期 | 自發放起絕對 90 天，使用不會延長；到期後視為未知來源，下一次成功登入再發新的（新的 `device_id`） |
+| 輪替與重送偵測 | 每次經該裝置成功登入，伺服器換新值（舊值立即失效，`expires_at` 不變）。之後收到已被換掉的舊值 → 視為 cookie 被複製：撤銷該裝置紀錄、該次請求以未知來源處理、通知本人與 SECURITY、寫安全事件 |
+| 裝置層級鎖定 | 已知裝置是獨立的來源，照 P6.6「帳號＋來源鎖定」（同一裝置 15 分鐘內連續失敗 5 次鎖 15 分鐘，再次觸發加倍，上限 24 小時）；另外同一裝置 24 小時內累計失敗 10 次 → 撤銷該裝置紀錄（之後是未知來源）並通知本人 |
+| 每人上限 | 每位使用者最多 10 個有效已知裝置；發第 11 個時撤銷 `last_used_at` 最舊的一個並寫稽核 |
+| 撤銷 | 以下任一發生，該使用者全部已知裝置立即失效：改密碼、密碼重設、改或重設 MFA、重新產生復原碼、帳號復原（P6.14）、使用者停用（P6.7）、ADMIN 在 S-023A 執行「撤銷全部已知裝置」（EP-C6）。本人可在 S-011「我的登入裝置」撤銷單一或全部（EP-A13）；登出時勾選「同時忘記這台裝置」只撤銷目前這台。撤銷後的值送來一律視為未知來源 |
+| 登出 | 預設保留：它只代表「這台瀏覽器曾成功登入」，不代表登入狀態；登出後沒有任何 API 因它而可用 |
+| 稽核與通知 | 發放、輪替、撤銷（記原因：本人、ADMIN、上限淘汰、到期、重送偵測、失敗過多、連鎖撤銷）都寫稽核；新裝置第一次發放時通知本人（站內＋email：時間、瀏覽器摘要、IP 前綴） |
+| 竊取的影響上限 | 偷到 cookie 的人只得到「已知來源」的分類：仍要密碼與必要的 MFA；裝置層級鎖定、帳號層級漸進延遲與單一 IP 限制照常適用；24 小時內經這個 cookie 能讓伺服器驗證密碼的次數 ≤ 10。前端腳本讀不到它（`HttpOnly`），跨站請求不帶它（`SameSite=Strict`） |
+
+驗收：第 P6.6 節驗收第 7～12 項。
 
 ### P6.7 使用者停用的連鎖撤銷（MS-BE-017 細節）
 
@@ -765,8 +798,9 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 4. 待他審核的申請改派給其上級主管（無上級則給租戶 ADMIN），通知新審核者。
 5. 他提出且未完成的雙人覆核作廢；他排定的匯出工作取消。
 6. 寫一筆連鎖撤銷稽核，列出每一步的結果。
+7. （rc.3）撤銷該使用者全部已知裝置（第 P6.6.1 節）並作廢他進行中的帳號復原（第 P6.14 節）；他是租戶最後一位啟用中的 ADMIN 時，手動停用回 409 `LAST_ADMIN_PROTECTED`（SCIM 或 IdP 停用照常執行，並通知 SECURITY 與合約聯絡人、產生平台告警，第 P6.14 節）。
 
-驗收：auto：停用 20 次（混合畫面、SCIM、SSO 三種觸發）→ 每次量測從停用到「Gateway 呼叫被拒、session 401、席位數更新」的時間 → 最大值 ≤ 60 秒，失敗 0 次；auto：被停用者的待審申請 100% 改派且新審核者收到通知。
+驗收：auto：停用 20 次（混合畫面、SCIM、SSO 三種觸發）→ 每次量測從停用到「Gateway 呼叫被拒、session 401、席位數更新」的時間 → 最大值 ≤ 60 秒，失敗 0 次；auto：被停用者的待審申請 100% 改派且新審核者收到通知。（rc.3）auto：停用後該使用者有效已知裝置 0 個、進行中的帳號復原 0 筆 → 100%。
 
 ### P6.8 背景工作方案的判斷條件（MS-BE-021；Owner 待決 PX-7）
 
@@ -812,6 +846,10 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | EP-A10 | `GET/POST /me/personal-keys`、`POST /me/personal-keys/{id}/revoke` | `personal_key.manage` | 本人 | 必要（POST） | 游標 | `PERSONAL_KEY_LIMIT_REACHED`（409） | S-011 | M1b | 新增 |
 | EP-A11 | `GET /auth/register/options`、`POST /auth/register`（舊根路徑） | — | — | — | — | 未登入 401；`SELF_REGISTRATION_DISABLED`（403） | — | M1（關閉） | 現況 `auth.py:55-131`（公開）；MS-BE-028 |
 | EP-A12 | `POST /auth/find-organization`（只在主網域 `https://{產品網域}/api/v1`） | 公開 | — | — | — | 無：一律回 202 與相同內容（不洩漏 email 是否存在）；超過速率限制也回 202，只是不寄信 | S-010（主網域） | M1 | 新增（MS-BE-032、P6.13） |
+| EP-A13 | `GET /me/devices`、`POST /me/devices/{id}/revoke`、`POST /me/devices/revoke-all` | 已登入 | 本人 | 必要（POST） | 游標 | — | S-011 | M1 | 新增（rc.3，MS-BE-016、P6.6.1）；回應只有裝置 id、瀏覽器摘要、IP 前綴、建立與最後使用時間、到期日、是否為目前這台，不回 cookie 值或雜湊 |
+| EP-A14 | `POST /auth/password-reset/request`、`POST /auth/password-reset/confirm` | 公開（confirm 憑一次性連結） | — | — | — | request：無（一律回 202 與相同內容，不洩漏帳號是否存在）；confirm：`PASSWORD_RESET_TOKEN_INVALID`（410）、`PASSWORD_POLICY_FAILED`（422） | S-010 | M1 | 新增（rc.3，MS-BE-046、P6.14 R1） |
+| EP-A15 | `POST /auth/mfa/recovery-code`、`POST /me/mfa/recovery-codes/regenerate` | `mfa_ticket`／已登入（regenerate 需 step-up） | 本人 | — | — | `RECOVERY_CODE_INVALID`（401）、`MFA_TICKET_EXPIRED`（401）、`MFA_STEP_UP_REQUIRED`（401） | S-010 | M1 | 新增（rc.3，MS-BE-046、P6.14 R2） |
+| EP-A16 | `GET /auth/account-recovery/{token}`、`POST /auth/account-recovery/{token}/complete` | 公開（憑一次性復原連結或權杖） | — | 必要（POST） | — | `ACCOUNT_RECOVERY_INVALID`（410）、`PASSWORD_POLICY_FAILED`（422） | S-010 | M1 | 新增（rc.3，MS-BE-046、P6.14 R3～R5 的完成步驟：設新密碼並註冊新 MFA；不直接建立 session） |
 | EP-B1 | `POST /invitations`、`GET /invitations`、`POST /invitations/{id}/revoke` | `user.invite` | 租戶 | 必要（POST） | 游標 | `INVITATION_EMAIL_EXISTS`（409）、`PLATFORM_ACCOUNT_NOT_ALLOWED`（422） | S-023A、S-056 | M1 | 新增 |
 | EP-B2 | `GET /invitations/by-token/{token}`、`POST /invitations/by-token/{token}/accept` | 公開（憑 token） | — | 必要（POST） | — | `INVITATION_INVALID`（404）、`INVITATION_EXPIRED`（410）、`PASSWORD_POLICY_FAILED`（422） | S-010 | M1 | 新增 |
 | EP-B3 | `GET/POST /tenant/domains`、`POST /tenant/domains/{id}/verify`、`PATCH /tenant/identity`（JIT 開關、本機帳號開關、必要 MFA、OIDC issuer 與 client 設定、OIDC redirect URI 顯示，P6.13）、`POST /tenant/identity/oidc/test` | `tenant.identity.write` | 租戶 | 必要（POST） | 游標（`GET /tenant/domains`） | `DOMAIN_VERIFICATION_FAILED`（422）、`DOMAIN_CLAIMED_BY_OTHER_TENANT`（409）、`OUTBOUND_DESTINATION_NOT_ALLOWED`（422，issuer 依 P11 OB-P07）、`LOCAL_LOGIN_DISABLE_BLOCKED`（409，還沒有 ADMIN 用 SSO 登入過）、`REVIEW_REQUIRED`（409，JIT、登入方式） | S-023C | M1 | 新增 |
@@ -819,8 +857,9 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | EP-B5 | `GET /tenant/setup-checklist` | `tenant.settings.read` | 租戶 | — | — | — | S-056 | M1b | 新增 |
 | EP-B6 | `GET/POST /support-access-grants`、`POST /support-access-grants/{id}/revoke` | `support_access.read`（GET）／`support_access.grant` | 租戶 | 必要（POST） | 游標 | `SUPPORT_GRANT_DURATION_EXCEEDED`（422）、`CONFIRMATION_TOKEN_REQUIRED`（428） | S-061 | M5 | 新增 |
 | EP-B7 | `GET /tenant/retention`、`POST /tenant/retention/preview`（回各資料類別預估刪除筆數與最早日期）、`PATCH /tenant/retention`（經 `/reviews`） | `tenant.settings.read`／`tenant.retention.write` | 租戶 | 必要（POST、PATCH） | — | `RETENTION_OUT_OF_RANGE`（422）、`REVIEW_REQUIRED`（409） | S-023D | M5 | 新增（MS-NFR-008、P7.2） |
-| EP-C1 | `GET/POST /users`、`PATCH /users/{id}` | `user.read`／`user.write` | 租戶（MANAGER：部門唯讀） | 必要（POST） | 游標 | `ROLE_NOT_REGISTERED`（422） | S-023A | M1b | §19 `GET/POST/PATCH /users`；現況 `users.py:20-98` |
-| EP-C2 | `POST /users/{id}/deactivate`、`POST /users/{id}/unlock` | `user.deactivate`、`user.unlock` | 租戶 | 必要 | — | `CONFIRMATION_TOKEN_REQUIRED`（428） | S-023A | M1 | 新增（MS-BE-017、P6.6） |
+| EP-C1 | `GET/POST /users`、`PATCH /users/{id}` | `user.read`／`user.write` | 租戶（MANAGER：部門唯讀） | 必要（POST） | 游標 | `ROLE_NOT_REGISTERED`（422）、`LAST_ADMIN_PROTECTED`（409，rc.3：移除最後一位啟用中 ADMIN 的角色） | S-023A | M1b | §19 `GET/POST/PATCH /users`；現況 `users.py:20-98` |
+| EP-C2 | `POST /users/{id}/deactivate`、`POST /users/{id}/unlock` | `user.deactivate`、`user.unlock` | 租戶 | 必要 | — | `CONFIRMATION_TOKEN_REQUIRED`（428）、`LAST_ADMIN_PROTECTED`（409，rc.3：手動停用最後一位啟用中的 ADMIN）、`SELF_RECOVERY_FORBIDDEN`（403，rc.3：解鎖自己） | S-023A | M1 | 新增（MS-BE-017、P6.6） |
+| EP-C6 | `POST /users/{id}/mfa/reset`、`POST /users/{id}/password-reset/send`、`POST /users/{id}/devices/revoke-all`、`GET /account-recoveries`、`POST /account-recoveries/{id}/cancel` | `user.security.reset`（只授與 ADMIN；需 step-up）；cancel：目標本人或任何其他 ADMIN | 租戶 | 必要（POST） | 游標（GET） | `SELF_RECOVERY_FORBIDDEN`（403）、`ACCOUNT_RECOVERY_PENDING`（409）、`MFA_STEP_UP_REQUIRED`（401） | S-023A | M1 | 新增（rc.3，MS-BE-016、MS-BE-046：P6.6.1、P6.14 R3） |
 | EP-C3 | `GET/POST /departments`、`PATCH /departments/{id}` | `department.read`／`department.write` | 租戶 | 必要（POST） | 游標 | `DEPARTMENT_CYCLE`（422） | S-023B | M1b | §19；現況 `departments.py` |
 | EP-C4 | `GET/POST /projects`、`PATCH /projects/{id}` | `project.read`／`project.write` | 部門／租戶 | 必要（POST） | 游標 | — | S-023B | M1b | §19；現況 `projects.py` |
 | EP-C5 | `POST /departments/{id}/move/preview`（回影響人數、可見範圍變化、規則隨移／停止適用／開始適用、會改派的待審、`preview_hash`）、`POST /departments/{id}/move`（帶 `preview_hash`）、`POST /departments/{id}/deactivate` | `department.write` | 租戶 | 必要（move、deactivate） | — | `DEPARTMENT_CYCLE`（422）、`DEPARTMENT_PREVIEW_STALE`（409）、`DEPARTMENT_NOT_EMPTY`（409） | S-023B | M1b | 新增（搬移後可見範圍依新部門樹立即計算，MS-BE-011） |
@@ -886,6 +925,7 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | EP-U7 | `GET /platform/v1/audit-logs` | `platform.audit.read` | 平台 | — | 游標 | `TIME_RANGE_REQUIRED`（422） | S-060 | M5 | 新增 |
 | EP-U8 | `GET /status`（公開狀態頁資料，獨立網域） | 公開 | — | — | — | — | 狀態頁 | M5 | 新增（MS-NFR-011） |
 | EP-U9 | `POST /platform/v1/tenants/{id}/rename-slug`（經平台 `/platform/v1/reviews`） | `platform.tenant.lifecycle` | 平台 | 必要 | — | `TENANT_SLUG_TAKEN`（409）、`TENANT_SLUG_RESERVED`（422）、`REVIEW_REQUIRED`（409） | S-060 | M5 | 新增（P6.13 改名與轉址） |
+| EP-U10 | `POST /platform/v1/tenants/{id}/account-recoveries`、`POST /platform/v1/account-recoveries/{id}/approve`、`POST /platform/v1/account-recoveries/{id}/cancel` | `platform.account_recovery`（提出與核准必須是兩位不同的平台營運人員） | 平台 | 必要 | — | `REVIEW_SELF_APPROVAL_FORBIDDEN`（403）、`ACCOUNT_RECOVERY_PENDING`（409） | S-060 | M1 | 新增（rc.3，MS-BE-046、P6.14 R4）；不建立支援 session、不讀租戶業務資料 |
 | EP-V1 | `GET /usage-purposes`、`POST /usage-purposes`、`PATCH /usage-purposes/{id}` | `purpose.read`（所有已登入者）／`purpose.write` | 租戶 | 必要（POST） | 游標 | `PURPOSE_CODE_TAKEN`（409） | S-062（用途登記）、S-012A（申請時選用途） | M1b | 現況 `usage_purposes.py:18`（列表，無分頁）、`:48`（建立，ADMIN／FINANCE） |
 | EP-V2 | `GET /misuse-signals`、`GET /misuse-signals/{id}`、`POST /misuse-signals/{id}/investigate`、`POST /misuse-signals/{id}/close` | `misuse.read`／`misuse.investigate` | 租戶（預設 SECURITY；AUDITOR 唯讀；加給 ADMIN 須雙人覆核） | 必要（POST） | 游標 | `INVESTIGATION_REASON_REQUIRED`（422）、`INVESTIGATION_ALREADY_CLOSED`（409） | S-062（疑似違規調查） | M4 | 新增（MS-BE-033；回應預設遮罩姓名與 email） |
 | EP-V3 | `POST /misuse-signals/{id}/reveal`（填原因後取得該訊號的姓名與個人用量，有效 15 分鐘） | `misuse.reveal_personal` | 租戶（SECURITY） | 必要 | — | `PERSONAL_DATA_ACCESS_REASON_REQUIRED`（422） | S-062 | M4 | 新增（寫 MS-BE-019 存取紀錄） |
@@ -943,6 +983,10 @@ P1.2、P1.3 的定位與價值主張都是假設。本表定義 M6 試用時「�
 | `OUTBOUND_DNS_MISMATCH`、`OUTBOUND_AUTHZ_INVALID` | 502 | false | 「這次連線沒有完成。／網址的解析結果在檢查後改變，或連線沒有通過安全檢查。／請稍後再試；一直失敗請聯絡我們。」（P11 第 5.3 節第 7 項、第 5.6 節；不顯示 IP 或票證內容） |
 | `OUTBOUND_PATH_DISABLED` | 503 | false | 「這項功能目前在你的環境沒有開放。」（P11 第 5.7 節） |
 | `CSP_REPORT_TOO_LARGE` | 413 | false | 不顯示給使用者（瀏覽器自動送出的報告） |
+| `PASSWORD_RESET_TOKEN_INVALID`、`ACCOUNT_RECOVERY_INVALID` | 410 | false | 「這個連結無效、已使用或已過期。／為了保護帳號，連結只能用一次。／請重新申請。」（rc.3，P6.14） |
+| `RECOVERY_CODE_INVALID` | 401 | false | 「復原碼不正確或已使用過。」（失敗次數計入 P6.6；rc.3） |
+| `LAST_ADMIN_PROTECTED` | 409 | false | 「這是最後一位管理員，不能停用或移除管理員角色。／停用後沒有人能管理這個組織。／請先指派另一位管理員。」（rc.3，P6.14） |
+| `ACCOUNT_RECOVERY_PENDING`、`SELF_RECOVERY_FORBIDDEN` | 409／403 | false | 「這個帳號已有進行中的復原，冷卻期到 {時間} 結束。」／「不能對自己的帳號執行協助復原或解鎖，請改用忘記密碼或復原碼。」（rc.3，P6.14） |
 
 #### P6.9.4 計劃書 §19 端點 → `/api/v1` 對照與棄用
 
@@ -1135,6 +1179,43 @@ RLS 要求每個交易開頭先設 `app.tenant_id`，但有些請求在認證完
 | auto：OIDC 用 A 的 redirect URI 完成登入但 `iss` 是 B 的 IdP | `SSO_FAILED`，不建立 session | 100% |
 | auto：讀取正式環境 CORS 設定 | 沒有萬用字元來源 | 0 個 |
 
+### P6.14 帳號復原（MS-BE-046 細節；rc.3 新增，Chief Auditor 2026-12-15）
+
+目標：本人遺失密碼或 MFA 時能安全拿回帳號，包含租戶只有一位 ADMIN 的情況；同時不留下任何能繞過密碼與 MFA 的隱藏通道（`docs/SAI.md` 第 20.2 節 SI-7）。
+
+原則：
+
+1. 復原只給「設定新密碼並註冊新 MFA」的一次性機會，不直接建立 session，也不設定或回傳密碼；ADMIN、平台營運、部署擁有者都不會知道或指定別人的密碼。
+2. 沒有萬用密碼、沒有寫死的帳號、沒有能讓啟動程序改寫既有帳號密碼、MFA 或角色的環境變數、旗標或命令；種子只在空資料庫建立第一個帳號（M0 實作基準的 MS-D52 處置照 M0 驗收表，SI-6）。
+3. 每一次復原的每一步（請求、核准、取消、完成、失敗）都寫不可刪除的租戶稽核（租戶與平台都不能刪除，保留期依 P7.2 稽核類別），並通知本人（email）與該租戶全部 ADMIN、SECURITY（站內＋email）。完成時該帳號全部 session（MS-BE-014）、已知裝置（P6.6.1）、復原碼與未用的重設連結失效。
+4. 復原不授與任何人租戶資料存取；平台營運協助復原不是支援存取，支援存取另依 MS-PRD-014。
+5. 回應一致：請求重設或復原時，帳號存不存在、是否停用，回應碼與內容相同（量法同 P6.6）。
+
+| 途徑 | 給誰 | 流程 | 限制 |
+| --- | --- | --- | --- |
+| R1 忘記密碼 | 本機帳號 | S-010「忘記密碼」→ EP-A14 寄出一次性連結（256 位元隨機、只存雜湊、30 分鐘、只能用 1 次，新請求使舊連結失效）→ 設新密碼（MS-BE-012 規則）→ 必要 MFA 的角色仍要通過 MFA（或 R2 復原碼）才算完成 | 不略過 MFA；同帳號每小時 3 次、同 IP 每小時 10 次【假設】，超過仍回同一回應但不寄信；租戶關閉本機帳號時不適用（由 IdP 管） |
+| R2 復原碼 | 已設 MFA 的本機帳號 | 註冊 MFA 時產生 10 組一次性復原碼（每組 ≥ 50 位元熵、只存雜湊、只顯示 1 次，勾選「我已保存」才能完成註冊）；登入時用 1 組代替 MFA（EP-A15）→ 立即導到重新註冊 MFA，完成前只能用 MFA 設定頁 | 每組只能用 1 次；重新產生（需 step-up）使舊碼全部失效；復原碼的失敗次數計入 P6.6 |
+| R3 另一位 ADMIN 協助 | 同租戶任何使用者 | ADMIN 在 S-023A 對目標執行「重設 MFA」或「寄送密碼重設連結」（EP-C6，需 step-up）。目標是 ADMIN、SECURITY、FINANCE 或 TENANT_OWNER 時，重設 MFA 有 24 小時冷卻期：期間通知目標本人與其他 ADMIN、SECURITY，目標本人或任何其他 ADMIN 可取消（email 中的取消連結或 EP-C6）；冷卻期滿才寄出一次性復原連結（EP-A16） | 執行者不能是目標本人（403 `SELF_RECOVERY_FORBIDDEN`）；看不到也不能指定新密碼；冷卻期不能由執行者縮短 |
+| R4 平台協助（SaaS；租戶沒有可用的 ADMIN） | 最後一位 ADMIN 同時遺失密碼或 MFA 與復原碼，或租戶已沒有啟用中的 ADMIN | 申請人聯絡平台支援 → 平台營運以合約登記的客戶聯絡人與登記的第二聯絡管道查核身分（不能只寄到受影響帳號的 email）→ 兩位不同的平台營運人員核准（EP-U10）→ 72 小時【假設】冷卻期：通知該租戶全部 ADMIN、SECURITY、合約聯絡人與受影響帳號的 email，任何一方可取消 → 期滿把一次性復原連結（24 小時、只能用 1 次）寄給查核過的人，由對方設新密碼並註冊新 MFA（EP-A16） | 平台人員不取得密碼、MFA 秘密或租戶業務資料；不建立支援 session；租戶在 S-020 稽核看得到全部過程 |
+| R5 部署擁有者復原工具（客戶自架單租戶；沒有可用的 ADMIN） | 自架部署 | 部署擁有者在主機上執行復原命令（需要主機與資料庫憑證；不經 HTTP，不能用環境變數或設定檔觸發），必填原因 → 產生一次性復原權杖（只在終端機顯示 1 次、60 分鐘、只能用 1 次）→ 目標在復原頁設新密碼並註冊新 MFA（EP-A16） | 只在 `self_hosted_single_tenant` 部署模式可執行（P11 第 5.9 節），其他模式拒絕執行；稽核標記「部署復原工具」；之後每位 ADMIN 下次登入都看到橫幅「{時間} 以部署復原工具復原了 {帳號}」，直到 1 位 ADMIN 確認。主機與資料庫權限本來就能讀寫全部資料，這個工具沒有擴大信任邊界，它的作用是讓復原可見、可稽核 |
+
+預防（租戶只有一位 ADMIN）：
+
+- 租戶只有 1 位啟用中的 ADMIN（或 ADMIN 都沒有設 MFA）時，S-023A 頁首常駐提醒：「只有 1 位管理員。／遺失登入方式時只能透過平台支援（或部署復原工具）復原，可能需要 3 天以上。／建議再邀請 1 位管理員。」[邀請管理員]。
+- 最後一位啟用中的 ADMIN 不能被手動停用或移除 ADMIN 角色（EP-C1、EP-C2 回 409 `LAST_ADMIN_PROTECTED`）。SCIM 或 IdP 停用照 P6.7 執行（安全優先），同時通知 SECURITY 與合約聯絡人「租戶已沒有啟用中的 ADMIN」並產生平台告警。
+
+驗收（全部 auto，門檻 100%）：
+
+1. R1：存在、不存在、停用的 email 各 1,000 次請求重設 → 回應碼與內容相同、中位數差 ≤ 5ms【假設】；只有存在且啟用的本機帳號收到信。
+2. R1：連結第 2 次使用、第 31 分鐘使用、發出新連結後用舊連結 → 410 `PASSWORD_RESET_TOKEN_INVALID`；必要 MFA 的 ADMIN 重設密碼後不送 MFA → 沒有建立 session。
+3. R2：用復原碼登入 → 只能開 MFA 設定頁，其他 API 403；同一組第 2 次 → `RECOVERY_CODE_INVALID`；重新產生後舊碼全部無效；資料庫中明文復原碼 0 個。
+4. R3：ADMIN A 重設 ADMIN B 的 MFA → 24 小時內 B 的 MFA 不變，B 與其他 ADMIN、SECURITY 各收到通知；B 取消 → 該次復原作廢；A 對自己執行 → 403 `SELF_RECOVERY_FORBIDDEN`；冷卻期滿後 B 收到連結。
+5. 最後一位 ADMIN：手動停用或移除角色 → 409 `LAST_ADMIN_PROTECTED`、角色與狀態不變；SCIM 停用最後一位 ADMIN → 照常停用，平台告警與 SECURITY 通知各 1 則。
+6. R4：只有 1 位平台營運核准、或提出者自己核准 → 不執行；冷卻期內任一通知對象取消 → 作廢；完成後平台營運帳號對該租戶業務資料的讀取 0 次（RLS 與稽核比對），平台端紀錄中新密碼與 MFA 秘密 0 個。
+7. R5：在 `saas_multi_tenant` 模式執行復原工具 → 拒絕（非 0 結束碼）；自架模式執行 → 權杖只顯示 1 次，60 分鐘後或使用 1 次後失效，稽核 1 筆，ADMIN 橫幅出現。
+8. 任一途徑完成後：舊 session、已知裝置、復原碼、未用的重設連結全部失效；稽核有請求、核准或取消、完成各步；本人與全部 ADMIN、SECURITY 收到通知。
+9. 掃描程式、映像與設定範本 → 能讓啟動程序改寫既有帳號密碼、MFA 或角色的環境變數、旗標或命令 0 個；不經上表途徑就能重設密碼或 MFA 的 API 0 個。
+
 ---
 
 ## P7. 非功能需求
@@ -1147,7 +1228,7 @@ RLS 要求每個交易開頭先設 `app.tenant_id`，但有些請求在認證完
 | MS-NFR-004 | Must | M1b | 可觀測性：OpenTelemetry 追蹤（前端 → API → DB → 供應商）、RED 指標、SLO 儀表板；錯誤預算、告警門檻、取樣率見 P7.1。 | 部分（`ops.py:240` 有錯誤預算 API；無追蹤、無 SLO 告警） | auto：一次 Gateway 請求產生的 trace 含前端、API、DB、供應商 4 段 span → 100%；review：P7.1 的每條告警都有觸發測試紀錄 → 缺 0 條 |
 | MS-NFR-005 | Must | M5 | 告警風暴控制依計劃書 §16：冷卻合併、維護窗口抑制、去重鍵；告警可確認、可靜音（需原因與到期時間）、可追蹤處理。 | 部分（有告警規則與告警表；無合併與靜音畫面） | auto：同來源同類型 5 分鐘內觸發 100 次 → 產生 1 筆告警、計數 100 → 100%；維護窗口內 → 通知 0 次 |
 | MS-NFR-006 | Must | M5 | 備份與復原，依計劃書 §21：PostgreSQL 每日備份＋**支援 PITR**；**每月還原演練**並留報告（起訖時間、資料完整性、異常與改善）；RPO ≤ 15 分鐘、**RTO ≤ 4 小時**。RTO ≤ 1 小時是加嚴提議（K10、PX-9，待 Owner 核准）；未核准前門檻是 4 小時。**區域故障**（主要區域整個不可用）：WAL 封存與每日完整備份持續複製到同一資料駐留範圍內的第二區域（MS-PRD-010），複製延遲 ≤ 5 分鐘；以 IaC 在第二區域重建服務；目標仍是 §21 的 RPO ≤ 15 分鐘、RTO ≤ 4 小時（不另訂較寬的區域目標，避免放寬 §21）。第二區域的成本與是否改用熱備援交 Owner（PX-12）；每年 1 次區域故障演練【假設：頻率】。 | 部分（`docs/Runbook_Backup_Restore.md`、`Restore_Drill_Log.md` 是 2026-05 紀錄，不代表目前環境；沒有跨區複製） | review：連續 3 個月各 1 份演練報告；每份從 PITR 還原到指定時間點 → 資料遺失 ≤ 15 分鐘、完成時間 ≤ 4 小時、完整性檢查（筆數與帳本總額）一致 → 3/3；auto：跨區複製延遲監控 → 連續 30 天最大延遲 ≤ 5 分鐘，超過時告警 → 告警測試 1 次；review：1 次區域故障演練（關閉主要區域的資料庫與服務，只用第二區域的備份重建）→ 資料遺失 ≤ 15 分鐘、可登入並查到演練前最後一筆帳本、耗時 ≤ 4 小時；未達標時報告寫明差距並交 Owner（PX-12），不得調低門檻 |
-| MS-NFR-007 | Must | M5 | 零停機升級：滾動更新＋相容遷移（MS-BE-020）。 | 無 | auto：升級演練中持續送 20 req/s → 錯誤率 < 0.1%、資料遺失 0 筆 |
+| MS-NFR-007 | Must | M5 | 零停機升級：滾動更新＋相容遷移（MS-BE-020）。 | 無 | auto：升級演練中持續送 max(20 req/s, 當期全平台峰值) 的流量（rc.3 加嚴，MS-RC2-REVIEW F-10：M2 起全平台峰值 50 req/s 依計劃書 §2；PX-3 決定 M5 容量後改用該值）→ 錯誤率 < 0.1%、資料遺失 0 筆 |
 | MS-NFR-008 | Must | M5 | 資料保留與刪除：依 P7.2 的上下限；租戶只能在範圍內調整；刪除可證明（稽核）；匯出個人資料；個人資料刪除以去識別化處理，不刪財務紀錄。 | 部分（G19） | auto：租戶設定低於下限或高於上限 → 422；到期資料清除後稽核紀錄 1 筆；個人刪除請求 → 姓名與 email 去識別化、帳本列數與總額不變 → 100% |
 | MS-NFR-009 | Must | M1b（配額）／M5（負載證明） | 多租戶資源隔離（吵鬧鄰居）：每租戶 Gateway 速率上限、每租戶 UI API 速率上限、查詢 `statement_timeout`、匯出並行上限、背景工作公平排程、Ask FinOps 每日配額。預設值見 P7.3。 | 無（無租戶） | auto（M1b）：超過各項配額 → 回 429 或排隊 → 100%；auto（M5）：租戶 A 以 10 倍平常峰值打 30 分鐘，同時租戶 B 正常負載 → B 的一般 API p95 < 500ms、錯誤率 < 0.1% |
 | MS-NFR-010 | Must | M1b | 站內通知送達：事件發生到通知鈴出現 p95 ≤ 10 秒；通知內容不含金鑰或個人敏感資料。 | 無 | auto：產生 100 個待審申請 → 審核者通知鈴出現時間 p95 ≤ 10 秒 → 達成；通知內容掃描金鑰樣式 0 個 |
@@ -1314,7 +1395,7 @@ RLS 要求每個交易開頭先設 `app.tenant_id`，但有些請求在認證完
 | PX-1 | 是否新增 TENANT_OWNER 角色 | A 新增：多一個角色的權限測試與畫面；租戶責任清楚，可承擔外部資料傳送同意。B 不新增，由 ADMIN 兼任：少一個角色；但 ADMIN 同時管設定與同意外送，責任集中、無法分權 | A |
 | PX-2 | 瀏覽器認證方式 | A 伺服器端不透明 session cookie＋CSRF（P5.1 已選定並寫出時序），限同站同源部署：不需改 §25.10；XSS 讀不到憑證；撤銷即時；代價是每請求查一次 session、必須用反向代理把前端與 API 放在同源，跨網域部署不支援（若要支援須改 §25.10 的 `allow_credentials`，另開決定）。B 記憶體存取權杖＋refresh：可跨網域；但 refresh 仍需 cookie 或其他儲存，XSS 時權杖可被同頁腳本使用，撤銷要等權杖過期，實作較複雜 | A（規格已依 A 寫定；Owner 若選 B 需改 P5.1、MS-FE-002、MS-BE-014） |
 | PX-3 | M5 全平台容量（P7.5、MS-NFR-003）：計劃書 §2 的 50 req/s 讀成全平台總量（K21）後，M5 要撐多少 | A 150 req/s、100 萬事件／天、20 個活躍租戶【假設】：可服務 1 個大租戶加十多個中小租戶；需要較大的資料庫與 worker，可能觸發 P6.8 的佇列門檻。B 維持 50 req/s 全平台：符合 §2 字面、成本最低；但多租戶下大約只夠 1 個大租戶，第二個大客戶就要擴容或專屬部署。C 500 req/s：可服務多個大租戶；大概率需要佇列與事件倉儲（P6.8、PX-7），成本與複雜度最高 | A 作為 M5 設計目標；M5 負載測試後與 PX-5 一起由 Owner 定案 |
-| PX-4 | 授權與計價模式（MS-PRD-007），以及 M6 試用要測的價格帶（V9） | 計價單位候選【假設，沒有市場依據】：A 每位受管使用者每月（席位制）：客戶容易預估；代價是使用者多、用量少的客戶覺得貴。B 受管 AI 花費的百分比（用量制）：收入跟著客戶規模；代價是客戶越省、我方收入越少，與「省錢」價值主張衝突。C 平台月費＋每位受管使用者費用（混合制）：有底價又能隨規模成長；代價是方案較複雜。試用要測的價格帶（**範例值【假設】，不是報價、不是市場資料、沒有任何依據，Owner 改寫後才能使用**）：A 每位受管使用者每月 US$3／US$6／US$10 三檔；B 受管 AI 花費的 1%／2%／3%；C 平台月費 US$500＋每位受管使用者每月 US$3 | M5 前由 Owner 選 1～2 個計價單位並改寫價格帶，寫進 M6 試用計畫（PX-15）供 V9 量測；正式決定前畫面不出現價格（MS-PRD-007），價格帶只出現在試用計畫與對客戶的書面溝通 |
+| PX-4 | 授權與計價模式（MS-PRD-007），以及 M6 試用要測的價格帶（V9） | 計價單位候選【假設，沒有市場依據】：A 每位受管使用者每月（席位制）：客戶容易預估；代價是使用者多、用量少的客戶覺得貴。B 受管 AI 花費的百分比（用量制）：收入跟著客戶規模；代價是客戶越省、我方收入越少，與「省錢」價值主張衝突。C 平台月費＋每位受管使用者費用（混合制）：有底價又能隨規模成長；代價是方案較複雜。試用要測的價格帶（**範例值【假設】，不是報價、不是市場資料、沒有任何依據，Owner 改寫後才能使用**）：A 每位受管使用者每月 US$3／US$6／US$10 三檔；B 受管 AI 花費的 1%／2%／3%；C 平台月費 US$500＋每位受管使用者每月 US$3 | M5 前由 Owner 選 1～2 個計價單位並改寫價格帶，寫進 M6 試用計畫（PX-15）供 V9 量測；正式決定前畫面不出現價格（MS-PRD-007），價格帶只出現在試用計畫與對客戶的書面溝通，而且只能是 Owner 改寫並核准後的版本；本列的範例值永遠不對外使用（與 `docs/SAI.md` 第 20.2 節 (b) 一致；rc.3 加嚴，MS-RC2-REVIEW F-6） |
 | PX-5 | 部署型態：A SaaS 多租戶；B 客戶自架單租戶；C 兩者都提供 | A：一套環境、升級快、支援成本最低、計價可用訂閱；代價是受監管客戶可能不接受，要做資料駐留區域（MS-PRD-010）與子處理者揭露（MS-PRD-011），營運責任在我方。B：資料不出客戶環境、資料駐留自然成立；代價是每個客戶各自升級、版本分散、支援成本高、要有授權金鑰與離線安裝包、遙測受限。C：涵蓋兩種客群；代價是兩套部署、升級、支援流程，測試矩陣加倍 | A 為主，架構保持可單租戶部署（P1.4 約束）；B 等有受監管客戶的真實需求證據再開放。代價：早期可能失去要求自架的客戶 |
 | PX-6 | 附錄 P 的 `M1b` 需求放在哪個閘門（會擴大 M1 閘門） | A 併入 M1：M1 閘門需求數大增（見 P9 第 3 節），契約核心與 M2 財務延後；好處是一開始就有正確的導覽與安全。B 獨立 UX 閘門「M1b」：M1 通過後開始，可與 M2 並行，M3 開始前必過；多一個審核閘門與分支，但 M1 範圍維持 §25.9 核准的樣子。C 移到 M5：M1～M4 期間沿用舊畫面，最快做到契約核心；代價是前後端重工風險最高，可用性問題到最後才發現 | B |
 | PX-7 | 背景工作方案（MS-BE-021、K14） | A 維持資料庫輪詢：少一個基礎設施，與現況一致；超過 P6.8 門檻時效能不足。B 改 Celery（§2 預設）：吞吐與排程能力好；多一個元件要維運與監控；M0 不得引入新基礎設施，最早 M2 | 依 P6.8 判斷條件；M2 負載測試未觸發門檻前維持 A |

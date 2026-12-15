@@ -195,5 +195,184 @@ class Integrity(unittest.TestCase):
         self.assertTrue(has(res, 'GATE', 'PX-14'), res.fails)
 
 
+def section_text(text, start, end):
+    s = re.search(start, text, re.M)
+    e = re.search(end, text[s.end():], re.M)
+    return text[s.start(): s.end() + e.start()]
+
+
+def row(text, prefix, within=None):
+    scope = within or text
+    return next(l for l in scope.splitlines() if l.startswith(prefix))
+
+
+def set_cell(line, i, value):
+    c = check.cells(line)
+    c[i] = value
+    return '| ' + ' | '.join(c) + ' |'
+
+
+def git_show(rev, path):
+    return check.git(REPO, 'show', '%s:%s' % (rev, path))
+
+
+class Rc3DeviceCookie(unittest.TestCase):
+    """rc.3 (MS-RC2-REVIEW F-1): the known-device cookie rules are locked."""
+
+    def test_device_cookie_rule_removal_fails(self):
+        main = read(F['main'])
+        sec = section_text(main, r'^### P6\.6\.1', r'^### P6\.7')
+        r = row(main, '| 不能略過的東西 |', sec)
+        res = run({F['main']: replace_once(main, r + '\n', '')})
+        self.assertTrue(has(res, 'phrase_removed', 'P6.6.1', '不能略過的東西'), res.fails)
+
+    def test_device_cookie_lifetime_extension_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, '自發放起絕對 90 天，使用不會延長', '自發放起絕對 180 天，使用時延長')})
+        self.assertTrue(has(res, 'phrase_removed', 'P6.6.1', '90 天'), res.fails)
+        self.assertTrue(has(res, 'phrase_reintroduced', 'P6.6.1-no-extend', '使用時延長'), res.fails)
+
+    def test_device_cookie_skipping_mfa_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, '它不能讓任何人少做任何一步驗證。', '帶有效已知裝置 cookie 時可略過 MFA。')})
+        self.assertTrue(has(res, 'phrase_reintroduced', 'P6.6.1-no-extend', '可略過 MFA'), res.fails)
+
+    def test_device_rotation_and_cap_removal_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, '每位使用者最多 10 個有效已知裝置', '每位使用者的已知裝置數量不限')})
+        self.assertTrue(has(res, 'phrase_removed', 'P6.6.1', '最多 10 個'), res.fails)
+
+
+class Rc3AccountRecovery(unittest.TestCase):
+    """rc.3: account recovery (MS-BE-046, P6.14, SI-7) cannot be removed or turned into a backdoor."""
+
+    def test_ms_be_046_removal_fails(self):
+        main, p9 = read(F['main']), read(F['p9'])
+        res = run({F['main']: replace_once(main, row(main, '| MS-BE-046 |') + '\n', ''),
+                   F['p9']: replace_once(p9, row(p9, '| MS-BE-046 |') + '\n', '')})
+        self.assertTrue(has(res, 'REQUIRED', 'MS-BE-046'), res.fails)
+        self.assertTrue(has(res, 'REQ', '需求數 139'), res.fails)
+
+    def test_recovery_backdoor_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, '沒有萬用密碼、沒有寫死的帳號', '允許以部署環境變數重設任一管理員密碼')})
+        self.assertTrue(has(res, 'phrase_removed', 'P6.14', '沒有萬用密碼'), res.fails)
+
+    def test_single_admin_rule_removal_fails(self):
+        main = read(F['main'])
+        s = main.index('- 最後一位啟用中的 ADMIN 不能被手動停用或移除 ADMIN 角色')
+        e = main.index('\n', s) + 1
+        res = run({F['main']: main[:s] + main[e:]})
+        self.assertTrue(has(res, 'phrase_removed', 'P6.14', '最後一位啟用中的 ADMIN'), res.fails)
+
+    def test_si7_removal_fails(self):
+        sai = read(F['sai'])
+        res = run({F['sai']: replace_once(sai, row(sai, '| SI-7 |') + '\n', '')})
+        self.assertTrue(has(res, 'REQUIRED', 'SI-7'), res.fails)
+        self.assertTrue(has(res, 'phrase_removed', 'SI-7'), res.fails)
+
+    def test_new_endpoint_removal_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, row(main, '| EP-A16 |') + '\n', '')})
+        self.assertTrue(has(res, 'REQUIRED', 'EP-A16'), res.fails)
+
+
+class Rc3Outbound(unittest.TestCase):
+    """rc.3 (MS-RC2-REVIEW F-2 and the CONNECT clarification)."""
+
+    def _57(self, p11):
+        return section_text(p11, r'^### 5\.7', r'^### 5\.8')
+
+    def test_ob_p03_reopened_fails(self):
+        p11 = read(F['p11'])
+        r = row(p11, '| OB-P03 |', self._57(p11))
+        bad = set_cell(r, 3, '照現況可用，但只給部署管理員（自架時由部署者決定）')
+        res = run({F['p11']: replace_once(p11, r, bad)})
+        self.assertTrue(has(res, 'phrase_reintroduced', 'P11-5.7-rows', '照現況可用'), res.fails)
+        self.assertTrue(has(res, 'phrase_reintroduced', 'P11-5.7-rows', '只給部署管理員'), res.fails)
+
+    def test_ob_p03_role_removed_fails(self):
+        p11 = read(F['p11'])
+        r = row(p11, '| OB-P03 |', self._57(p11))
+        c = check.cells(r)
+        bad = set_cell(set_cell(r, 3, '關閉，直到 OB-P03 閘門 PASS'), 4, '任何登入者都可以測試')
+        res = run({F['p11']: replace_once(p11, r, bad)})
+        self.assertTrue(has(res, 'phrase_removed', 'P11-5.7-OB-P03', 'integration.manage'), res.fails)
+
+    def test_ob_p02_self_hosted_without_si5_fails(self):
+        p11 = read(F['p11'])
+        r = row(p11, '| OB-P02 |', self._57(p11))
+        bad = set_cell(r, 3, '照現況可用；指向私網或迴環時依 MS-BE-042 登記為 `DEPLOYMENT_PRIVATE`（自架可用 `allow_loopback`）')
+        res = run({F['p11']: replace_once(p11, r, bad)})
+        self.assertTrue(has(res, 'phrase_reintroduced', 'P11-5.7-rows', '照現況可用'), res.fails)
+        self.assertTrue(has(res, 'phrase_removed', 'P11-5.7-OB-P02', 'SI-5'), res.fails)
+
+    def test_connect_section_removal_fails(self):
+        p11 = read(F['p11'])
+        sec = section_text(p11, r'^### 5\.8', r'^### 5\.9')
+        res = run({F['p11']: replace_once(p11, sec, '')})
+        self.assertTrue(has(res, 'phrase_removed', 'P11-5.8', '只有憑證注入點能解密'), res.fails)
+
+    def test_proxy_header_overclaim_correction_removed_fails(self):
+        p11 = read(F['p11'])
+        s = p11.index('【rc.3 更正】HTTPS 經 CONNECT 通道時')
+        e = p11.index('（OB-T24）。', s) + len('（OB-T24）。')
+        res = run({F['p11']: p11[:s] + p11[e:]})
+        self.assertTrue(has(res, 'phrase_removed', 'P11-5.6'), res.fails)
+
+    def test_fail_closed_default_weakened_fails(self):
+        p11 = read(F['p11'])
+        res = run({F['p11']: replace_once(p11, '未設定或無法辨識 → 視為正式環境', '未設定時視為開發環境')})
+        self.assertTrue(has(res, 'phrase_removed', 'P11-5.9'), res.fails)
+
+    def test_new_outbound_test_removal_fails(self):
+        p11 = read(F['p11'])
+        res = run({F['p11']: replace_once(p11, row(p11, '| OB-T25 |') + '\n', '')})
+        self.assertTrue(has(res, 'REQUIRED', 'OB-T25'), res.fails)
+        self.assertTrue(has(res, 'GATE', 'OB-T'), res.fails)
+
+
+class Rc3Regression(unittest.TestCase):
+    """rc.3 (MS-RC2-REVIEW F-3): numeric thresholds and the rc.2 content are regression bases."""
+
+    def test_threshold_weakened_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, '最大值 ≤ 60 秒', '最大值 ≤ 600 秒')})
+        self.assertTrue(has(res, 'phrase_removed', 'P6.7', '≤ 60 秒'), res.fails)
+
+    def test_session_revocation_threshold_weakened_fails(self):
+        main = read(F['main'])
+        r = row(main, '| MS-BE-014 |')
+        res = run({F['main']: replace_once(main, r, r.replace('≤ 1 秒', '≤ 60 秒'))})
+        self.assertTrue(has(res, 'phrase_removed', 'MS-BE-014', '≤ 1 秒'), res.fails)
+
+    def test_rc2_base_assertion_reduction_fails(self):
+        p11 = read(F['p11'])
+        cur = row(p11, '| MS-BE-040 |')
+        old = row(git_show('300b5de747ceda3f3738e5b73fcf74e26bf78a63', F['p11']), '| MS-BE-040 |')  # rc.1 content: not in 7d625bc
+        res = run({F['p11']: replace_once(p11, cur, set_cell(cur, -1, check.cells(old)[-1]))})
+        self.assertTrue(has(res, 'requirement_weakened', 'MS-BE-040', '65946e2'), res.fails)
+
+    def test_rc2_freeze_modified_fails(self):
+        path = 'docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml'
+        res = run({path: read(path) + '\n'})
+        self.assertTrue(has(res, 'PRESERVED', path), res.fails)
+
+    def test_sha_rewrite_map_modified_fails(self):
+        path = 'docs/sai-freeze/SHA-REWRITE-2026-12-14.tsv'
+        res = run({path: read(path) + 'x\tx\n'})
+        self.assertTrue(has(res, 'PRESERVED', path), res.fails)
+
+    def test_rc2_version_block_changed_fails(self):
+        act = read(F['active'])
+        s = act.index('  - id: "SAI-MS v1.2.0-rc.2"')
+        e = act.index('  - id: "SAI-MS v1.2.0-rc.1"')
+        blk = act[s:e]
+        m = re.search(r'blob: ([0-9a-f]{40})', blk)
+        changed = act[:s] + blk.replace(m.group(1), '0' * 40, 1) + act[e:]
+        res = run({F['active']: changed})
+        self.assertTrue(has(res, 'PRESERVED', 'SAI-MS v1.2.0-rc.2'), res.fails)
+
+
 if __name__ == '__main__':
     unittest.main()
