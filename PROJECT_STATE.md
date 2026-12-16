@@ -11,7 +11,7 @@
 
 ## 1. 規格
 
-- SAI 版本：`SAI-MS v1.2.0-rc.3`，狀態 **FINAL_ACTIVATION_CANDIDATE（最終啟用候選版）**，**未核准、未啟用，HOLD**；`docs/SAI_ACTIVE.yaml` 的 `active_version` 仍是 null。`SAI-MS v1.2.0-rc.2` 改 **SUPERSEDED（從未啟用）**（最終審查 95.25 分通過，但 Chief Auditor 2026-12-15 指示啟用前先修 2 項 Medium；內容、凍結清單與審查紀錄保留不改）。`SAI-MS v1.2.0-rc.1` 是 **FAILED**（最終審查未通過，內容與凍結清單保留不改）；`SAI-MS v1.1.0` 是 SUPERSEDED（從未啟用）；`v1.0.0` 是 WITHDRAWN。【已驗證】（`docs/SAI_ACTIVE.yaml`）
+- SAI 版本：`SAI-MS v1.2.0-rc.3`，狀態 **ACTIVE（生效）**。Owner 2026-12-16T12:27:31Z 以自己的話核准版本號＋完整 SHA `1c3e5b94a941291919fe5b96908f50423b86e34b`（原話與證據在 `docs/SAI_ACTIVE.yaml` 的 `approval_record`）；`active_version` = `SAI-MS v1.2.0-rc.3`。啟用前在候選 commit 上重算 7 個規範引用的 blob 與 sha256 全部相符，`tools/sai_check/check.py --record-diff --activation-diff` RESULT: PASS。所有未決決定（PX、K、SI 待決部分、OC-1～OC-8）仍「未生效」。Owner 指示 N-1 Medium 列為 MS-BE-046 實作前必修。`SAI-MS v1.2.0-rc.2` 改 **SUPERSEDED（從未啟用）**（最終審查 95.25 分通過，但 Chief Auditor 2026-12-15 指示啟用前先修 2 項 Medium；內容、凍結清單與審查紀錄保留不改）。`SAI-MS v1.2.0-rc.1` 是 **FAILED**（最終審查未通過，內容與凍結清單保留不改）；`SAI-MS v1.1.0` 是 SUPERSEDED（從未啟用）；`v1.0.0` 是 WITHDRAWN。【已驗證】（`docs/SAI_ACTIVE.yaml`）
 - rc.1 最終審查（MS-FINAL，2026-12-14）：**87.5 分，不通過**。F-1 High（rc.1 改寫 S-023 時誤刪 S-051、S-053～S-056 五個 Must 畫面規格且未揭露）、F-2～F-4 Medium、F-5～F-11 Low。報告：審核紀錄資料夾 `sai-review/MS-FINAL.md`（repo 外）。受審：內容 commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`、紀錄 commit `f9c16bcdda350d1f0cf71250f895440681a74d91`。【分數：開發者回報（審核員報告）；SHA：已驗證】
 - 2026-12-14 依 MS-FINAL 與 Chief Auditor 2026-12-14 定點修正指示發 `v1.2.0-rc.2`（`docs/SAI.md` 第 19.6 節）：從 `7d625bc` 還原五個畫面規格與 S-023 的兩項說明／驗收；repo 內新增回歸檢查器 `tools/sai_check/`（對照 `7d625bc`）與 Owner 授權檔 `docs/sai-owner-authorizations.json`（空，沒有任何授權）；P11 加出口授權票證、DNS 交接、正面對照與分層獨立測試 OB-T18～T23、現有不安全路徑的暫行不可用；`docs/SAI.md` 第 20.2 節分出延後的架構決定、延後的產品功能、安全不變式 SI-1～SI-6；修 MS-FINAL 其餘全部發現。需求仍是 139 條。逐項對照在審核紀錄資料夾 `sai-review/MS-RC2-fixes.md`，檢查器輸出在 `sai-review/ms-rc2-checks/`（repo 外）。【已驗證：本檔所在分支】
 - rc.2 最終審查（MS-RC2-REVIEW，2026-12-14）：**95.25 分，六項提議的啟用條件 PASS**；Critical 0、High 0、Medium 2（F-1 已知裝置 cookie 沒有寫進 session 契約、畫面與端點，且沒有帳號復原；F-2 P11 第 5.7 節自架欄與 SI-5 衝突、OB-P03 角色限制與程式不符）、Low 8（F-3～F-10）。受審內容 `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`。報告：審核紀錄資料夾 `sai-review/MS-RC2-REVIEW.md`（repo 外）。【分數：開發者回報（審核員報告）；SHA：已驗證】
@@ -21,8 +21,9 @@
 - 凍結清單（rc.3）：`docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml`（parent `bd44ea165493e1787d8115327976a7a2dab439d5`）。**rc.3 候選 commit（內容）：`1c3e5b94a941291919fe5b96908f50423b86e34b`**（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
 - （歷史）凍結清單（rc.2，SUPERSEDED，原封保留）：`docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`（版本、候選 commit 完整 SHA、每個規範引用與檢查器檔案的 git blob＋sha256、檢查指令與預期輸出、驗收清單、未決決定與安全不變式登記、提議的啟用條件）。**rc.2 候選 commit（內容）：`65946e2876d271a71c04954d9c318b4934eda362`**（2026-12-14 commit 作者改寫後重新紀錄；最終獨立審核 MS-RC2-REVIEW 95.25 分審的內容是 `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`（改寫前 `85fc5a6`），與本候選 commit 的差異只有 commit 識別碼、一行文字與雜湊，見凍結清單 author_rewrite 與 `docs/sai-freeze/SHA-REWRITE-2026-12-14.tsv`）（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。rc.2 已由 rc.3 取代，不能再啟用。【已驗證】
 - rc.1 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（候選 `300b5de747ceda3f3738e5b73fcf74e26bf78a63`）原封保留，不再修改。【已驗證】
-- 下一步：rc.3 交新的獨立最終審查（不提供先前分數、不指導審核員）；若再不通過，停下並回報未解發現，不無限重審。之後由 Owner 決定是否核准**版本號＋完整候選 SHA**，並確認 `docs/SAI.md` 第 19.7 節的 OC-1～OC-8。在此之前 rc.3 HOLD，不啟用；rc.1、rc.2 都不能再啟用。【已驗證：Chief Auditor 2026-12-15 指示】
-- 啟用的規格 SHA：**無**（等最終審查與 Owner 核准完整 SHA）。【已驗證】
+- rc.3 最終審查（MS-RC3-REVIEW，2026-12-15）：**97.5 分，六項啟用條件 PASS**；剩 N-1 Medium、N-2～N-5 Low。報告：審核紀錄資料夾 `sai-review/MS-RC3-REVIEW.md`（repo 外）。【分數：開發者回報（審核員報告）；SHA：已驗證】
+- 下一步：依生效的 rc.3 實作；先做 N-1（MS-BE-046 實作前必修）。`docs/SAI.md` 第 19.7 節的 OC-1～OC-8 仍待 Owner 逐項確認（未生效）。rc.1、rc.2 都不能再啟用。【已驗證：Owner 2026-12-16 核准】
+- 啟用的規格 SHA：**`1c3e5b94a941291919fe5b96908f50423b86e34b`**（`SAI-MS v1.2.0-rc.3`，Owner 2026-12-16 核准）。【已驗證】
 - 啟用前有拘束力的：計劃書 §25（Owner 2026-12-12 核准）、凍結的 `docs/M0_Acceptance_Matrix.md`、`docs/SAI.md` 第 13 節的 Owner 決定。【已驗證】
 
 ## 2. Phase、分支、SHA

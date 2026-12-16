@@ -17,11 +17,11 @@ schema_version: 1
 project: SpadesZ/management-system
 canonical_entry: docs/SAI.md
 state_entry: PROJECT_STATE.md
-active_version: null   # 目前沒有 ACTIVE 版本（生效 SHA：無）
+active_version: "SAI-MS v1.2.0-rc.3"   # 生效 SHA：1c3e5b94a941291919fe5b96908f50423b86e34b（approval_record.candidate_commit）
 
 versions:
   - id: "SAI-MS v1.2.0-rc.3"
-    status: FINAL_ACTIVATION_CANDIDATE   # 最終啟用候選版；未核准、未啟用、沒有拘束力；HOLD 到新的獨立最終審查與 Owner 核准
+    status: ACTIVE   # Owner 2026-12-16 核准（版本號＋完整 SHA）；生效內容 = approval_record.candidate_commit
     proposed_at: "2026-12-15"
     proposed_on_branch: arch-contract-v2
     proposed_on_parent_commit: bd44ea165493e1787d8115327976a7a2dab439d5
@@ -32,22 +32,23 @@ versions:
     amendment_record: docs/SAI.md 第 19.7 節
     consistency_check: python3 tools/sai_check/check.py   # 預期最後一行 RESULT: PASS
     owner_authorizations: docs/sai-owner-authorizations.json   # 目前沒有任何授權
-    approved_at: null
-    activated_at: null
-    approved_by: null
-    spec_commit: null   # 啟用時 = approval_record.candidate_commit
-    approval_record:    # docs/SAI.md 第 20.1 節；全部欄位由 Owner 核准後填入，現在全是 null
-      version_id: null
-      candidate_commit: null        # 完整 40 字元 SHA；短 SHA、分支名、標籤都不算
-      freeze_manifest: null
-      normative_refs_verified: null # 在 candidate_commit 上重算每個規範引用的 blob 與 sha256 的結果
-      approved_by: null             # 只有 Owner
-      approved_at: null
-      approval_statement: null      # Owner 原話，必須同時寫出版本號與完整 SHA
-      approval_evidence: null
-      chief_auditor_review: null    # 報告位置、結論、受審 SHA（= candidate_commit）
-      activation_criteria_check: null
-      open_decisions_not_effective: null   # 啟用當下的未決決定清單，全部「未生效」（第 20.2 節）
+    approved_at: "2026-12-16T12:27:31Z"
+    activated_at: "2026-12-16T12:27:31Z"
+    approved_by: Owner (SpadesZ)
+    spec_commit: 1c3e5b94a941291919fe5b96908f50423b86e34b
+    approval_record:    # docs/SAI.md 第 20.1 節
+      version_id: "SAI-MS v1.2.0-rc.3"
+      candidate_commit: 1c3e5b94a941291919fe5b96908f50423b86e34b
+      freeze_manifest: docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml
+      normative_refs_verified: "2026-12-16 在 1c3e5b94a941291919fe5b96908f50423b86e34b 上以 git rev-parse 與 sha256sum 逐一重算 7 個規範引用，全部與本版 normative_refs 及凍結清單相符；git diff --name-only 1c3e5b94a941291919fe5b96908f50423b86e34b..8c9ccfae292b1a2257a9454cdf4526463e6f3cc1 只有 PROJECT_STATE.md 與凍結清單；tools/sai_check/check.py --record-diff 1c3e5b94a941291919fe5b96908f50423b86e34b --activation-diff 1c3e5b94a941291919fe5b96908f50423b86e34b：RESULT: PASS"
+      approved_by: Owner (SpadesZ)
+      approved_at: "2026-12-16T12:27:31Z"
+      approval_statement: "我核准啟用 management SAI rc.3（1c3e5b94a941291919fe5b96908f50423b86e34b）和 LIB SAI 3.5 candidate.10（61708bc685c0eb070e7618264d687b6dabe31001）。我確認 LIB S35-SEC-011、014、018、029 四條放寬，以及第二授權者最短 30 天、公告回應 12 小時。兩個中風險列為實作前必修。"
+      approval_evidence: "Owner 在本專案對話時間線的訊息 cmsg_01JJtoMumTNjpimziKYtpt8v8BiJLQTskwjzbnY21GKRtA（2026-12-16T12:27:31Z）"
+      chief_auditor_review: "審核紀錄資料夾 sai-review/MS-RC3-REVIEW.md（repo 外）；新的獨立最終審查 97.5／100，六項啟用條件 PASS；受審候選內容 commit 1c3e5b94a941291919fe5b96908f50423b86e34b（紀錄 commit 8c9ccfae292b1a2257a9454cdf4526463e6f3cc1）"
+      activation_criteria_check: "總分 97.5 ≥ 95：PASS；各類別 98.3%／96.3%／100%／95.0%／100%／98.3%／≥90%：PASS；High／Critical 0：PASS；tools/sai_check 全部 PASS：PASS；未經授權的放寬 0（Owner 授權檔為空）：PASS；追溯與可重現：PASS。剩 1 項 Medium N-1（只有一位 ADMIN 時可被持續鎖住、復原不清除未知來源計數），Owner 核准時指示列為實作前必修（MS-BE-046 實作前）"
+      open_decisions_not_effective: "凍結清單 open_decisions 全部仍「未生效」（第 20.2 節）：PX-1～PX-16、K1～K22、SI-1～SI-7 的待決部分、owner_confirmations OC-1～OC-8（Owner 尚未逐項確認）"
+      implementation_gates_from_owner: "N-1 Medium：MS-BE-046 實作前必修（Owner 2026-12-16 核准原話：「兩個中風險列為實作前必修」）"
     normative_refs:
       - path: docs/SAI.md
         note: 入口
