@@ -9,6 +9,7 @@ from sqlalchemy import asc, desc, func, select
 
 from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query, require_roles
 from app.core.audit import write_audit_log
+from app.core.rbac import role_code_of
 from app.models.entities import ApprovalRequest, ApprovalStep, User
 from app.models.enums import ApprovalStatus, RoleCode
 from app.schemas.approval import ApprovalDecisionRequest, ApprovalRequestCreate, ApprovalRequestRead
@@ -25,7 +26,7 @@ def list_approval_requests(
     status_filter: str | None = Query(default=None, alias="status", max_length=32),
 ) -> dict:
     stmt = select(ApprovalRequest)
-    if current_user.role not in {RoleCode.ADMIN.value, RoleCode.MANAGER.value, RoleCode.FINANCE.value}:
+    if role_code_of(current_user) not in {RoleCode.ADMIN.value, RoleCode.MANAGER.value, RoleCode.FINANCE.value}:
         stmt = stmt.where(ApprovalRequest.requester_id == current_user.id)
 
     normalized_status = str(status_filter or "").strip().upper()
@@ -119,7 +120,7 @@ def approve_request(
     if step is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No pending approval step")
 
-    if step.approver_user_id != actor.id and actor.role != RoleCode.ADMIN.value:
+    if step.approver_user_id != actor.id and role_code_of(actor) != RoleCode.ADMIN.value:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not approver")
 
     step.status = ApprovalStatus.APPROVED.value
@@ -165,7 +166,7 @@ def reject_request(
     if step is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No pending approval step")
 
-    if step.approver_user_id != actor.id and actor.role != RoleCode.ADMIN.value:
+    if step.approver_user_id != actor.id and role_code_of(actor) != RoleCode.ADMIN.value:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not approver")
 
     step.status = ApprovalStatus.REJECTED.value
@@ -211,7 +212,7 @@ def return_request(
     if step is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="No pending approval step")
 
-    if step.approver_user_id != actor.id and actor.role != RoleCode.ADMIN.value:
+    if step.approver_user_id != actor.id and role_code_of(actor) != RoleCode.ADMIN.value:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not approver")
 
     step.status = ApprovalStatus.CANCELLED.value

@@ -19,6 +19,7 @@ from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.rbac import role_code_of
 from app.core.security import security_manager
 from app.models.entities import (
     ApprovalRequest,
@@ -500,7 +501,7 @@ def _build_approval_context(db: Session, current_user: User, context_id: str | N
         raise AssistantInputError("找不到指定的審批申請")
 
     privileged_roles = {RoleCode.ADMIN.value, RoleCode.MANAGER.value, RoleCode.FINANCE.value}
-    if current_user.role not in privileged_roles and int(approval.requester_id) != int(current_user.id):
+    if role_code_of(current_user) not in privileged_roles and int(approval.requester_id) != int(current_user.id):
         raise AssistantInputError("目前無權限查看此審批申請")
 
     return {
@@ -532,7 +533,7 @@ def build_context_bundle(
         "context_type": context_code,
         "user_scope": {
             "user_id": int(current_user.id),
-            "role": str(current_user.role),
+            "role": role_code_of(current_user),
             "department_id": int(current_user.department_id),
             "allowed_department_ids": allowed_ids if allowed_ids is not None else "ALL",
         },

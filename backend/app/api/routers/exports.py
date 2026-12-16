@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUserDep, DBSessionDep, require_roles
 from app.core.audit import write_audit_log
+from app.core.rbac import role_code_of
 from app.models.entities import ExportJob, User
 from app.models.enums import RoleCode
 from app.schemas.export_job import ExportCreateRequest, ExportJobRead
@@ -46,7 +47,7 @@ def list_exports(
     actor: CurrentUserDep,
 ) -> list[ExportJobRead]:
     stmt = select(ExportJob).order_by(ExportJob.created_at.desc()).limit(200)
-    if actor.role not in {RoleCode.ADMIN.value, RoleCode.FINANCE.value}:
+    if role_code_of(actor) not in {RoleCode.ADMIN.value, RoleCode.FINANCE.value}:
         stmt = stmt.where(ExportJob.requester_user_id == actor.id)
     rows = db.scalars(stmt).all()
     return [ExportJobRead.model_validate(row) for row in rows]

@@ -1,6 +1,6 @@
 # File Path: backend/app/core/rbac.py
-# Timestamp: 2026-05-26T22:10:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-16T12:00:00+08:00
+# Version: v0.2
 
 from app.models.enums import RoleCode
 
@@ -28,8 +28,43 @@ ROLE_DEFAULT_GRANTS: dict[str, set[str]] = {
 }
 
 
+# The registered role codes. users.role may only hold one of these (CHECK constraint ck_users_role_registered,
+# migration 5b7e2c9d4a13), and every place that decides what a user may do reads the role through
+# canonical_role_code() / role_code_of() (root-cause fix RC-A, 2026-12-16). Before that fix the startup check
+# compared users.role with "ADMIN" exactly while the permission check normalised it, so an account stored as
+# "admin" or " ADMIN" had admin rights and was never checked.
+REGISTERED_ROLE_CODES: frozenset[str] = frozenset(role.value for role in RoleCode)
+
+
+class UnregisteredRoleError(ValueError):
+    """A role value that is not one of the registered role codes, also after trimming and upper-casing."""
+
+    def __init__(self, value: object) -> None:
+        self.value = value
+        allowed = ", ".join(sorted(REGISTERED_ROLE_CODES))
+        super().__init__(f"role must be one of: {allowed}")
+
+
 def normalize_role_code(value: str | None) -> str:
+    """The lexical normal form of a role value: surrounding whitespace removed, upper case."""
     return str(value or "").strip().upper()
+
+
+def canonical_role_code(value: str | None) -> str:
+    """The one definition of a role (RC-A): the registered role code the value names, or UnregisteredRoleError.
+    " admin ", "Admin" and "ADMIN" are all "ADMIN"; anything else is refused, never mapped to a default role."""
+    normalized = normalize_role_code(value)
+    if normalized not in REGISTERED_ROLE_CODES:
+        raise UnregisteredRoleError(value)
+    return normalized
+
+
+def role_code_of(user) -> str:
+    """The registered role code of a user object, or "" (no role, no rights) when the stored value is not one."""
+    try:
+        return canonical_role_code(getattr(user, "role", None))
+    except UnregisteredRoleError:
+        return ""
 
 
 def permission_code_for_role(role_code: str | None) -> str | None:

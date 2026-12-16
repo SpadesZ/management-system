@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy import Select, text
 from sqlalchemy.orm import Session
 
+from app.core.rbac import role_code_of
 from app.models.entities import User
 from app.models.enums import RoleCode
 
@@ -19,7 +20,7 @@ class ScopeContext:
 
 
 def get_scope_context(user: User) -> ScopeContext:
-    return ScopeContext(user_id=user.id, role=user.role, department_id=user.department_id)
+    return ScopeContext(user_id=user.id, role=role_code_of(user), department_id=user.department_id)
 
 
 def get_descendant_department_ids(db: Session, root_department_id: int) -> list[int]:

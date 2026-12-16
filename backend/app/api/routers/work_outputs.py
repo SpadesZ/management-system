@@ -9,6 +9,7 @@ from sqlalchemy import asc, desc, func, select
 
 from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query, require_roles
 from app.core.audit import write_audit_log
+from app.core.rbac import role_code_of
 from app.models.entities import AIAccount, ApiKey, CostLedger, UsagePurpose, User, WorkOutput
 from app.models.enums import RoleCode
 from app.schemas.common import PaginationMeta, PaginationQuery
@@ -211,7 +212,7 @@ def submit_work_output(
     _assert_scope_or_403(db, current_user, int(entity.department_id))
 
     privileged_roles = {RoleCode.ADMIN.value, RoleCode.FINANCE.value, RoleCode.MANAGER.value}
-    if current_user.role not in privileged_roles and int(entity.user_id) != int(current_user.id):
+    if role_code_of(current_user) not in privileged_roles and int(entity.user_id) != int(current_user.id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only owner can submit this work output")
 
     if entity.status not in {"DRAFT", "REJECTED"}:
@@ -255,7 +256,7 @@ def approve_work_output(
     if entity.status != "SUBMITTED":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only SUBMITTED work output can be approved")
 
-    if int(entity.user_id) == int(reviewer.id) and reviewer.role != RoleCode.ADMIN.value:
+    if int(entity.user_id) == int(reviewer.id) and role_code_of(reviewer) != RoleCode.ADMIN.value:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Reviewer cannot approve own work output")
 
     entity.status = "APPROVED"

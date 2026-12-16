@@ -1,8 +1,15 @@
 # File Path: backend/app/schemas/user.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-16T12:00:00+08:00
+# Version: v0.2
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from app.core.rbac import canonical_role_code
+
+
+def _role(value: str | None) -> str | None:
+    # One role definition (root-cause fix RC-A): " admin " is stored as "ADMIN"; an unregistered role is a 422.
+    return None if value is None else canonical_role_code(value)
 
 
 class UserCreate(BaseModel):
@@ -15,6 +22,8 @@ class UserCreate(BaseModel):
     role: str
     status: str = "ACTIVE"
 
+    _canonical_role = field_validator("role")(_role)
+
 
 class UserUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
@@ -23,6 +32,8 @@ class UserUpdate(BaseModel):
     role: str | None = None
     status: str | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
+
+    _canonical_role = field_validator("role")(_role)
 
 
 class UserRead(BaseModel):

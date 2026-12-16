@@ -7,6 +7,7 @@ from sqlalchemy import asc, desc, func, select
 
 from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query
 from app.core.audit import write_audit_log
+from app.core.rbac import role_code_of
 from app.models.entities import AssistantConversation, AssistantMessage, User
 from app.models.enums import RoleCode
 from app.schemas.assistant import (
@@ -180,7 +181,7 @@ def _assert_conversation_access(current_user: User, conversation: AssistantConve
         RoleCode.FINANCE.value,
         RoleCode.SECURITY.value,
     }
-    if current_user.role not in privileged_roles:
+    if role_code_of(current_user) not in privileged_roles:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to access this conversation")
 
 
@@ -197,7 +198,7 @@ def list_assistant_conversations(
         RoleCode.FINANCE.value,
         RoleCode.SECURITY.value,
     }
-    if current_user.role not in privileged_roles:
+    if role_code_of(current_user) not in privileged_roles:
         stmt = stmt.where(AssistantConversation.user_id == current_user.id)
 
     if pagination.start_at is not None:

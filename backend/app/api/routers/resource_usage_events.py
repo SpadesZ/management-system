@@ -10,6 +10,7 @@ from sqlalchemy import asc, desc, func, select
 
 from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query, require_roles
 from app.core.audit import write_audit_log
+from app.core.rbac import role_code_of
 from app.models.entities import AIAccount, ApiKey, ResourceUsageEvent, User
 from app.models.enums import RoleCode
 from app.schemas.common import PaginationMeta, PaginationQuery
@@ -99,7 +100,7 @@ def create_resource_usage_event(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission for this department scope")
 
     actor_user_id = payload.actor_user_id
-    if actor_user_id is not None and actor.role not in {RoleCode.ADMIN.value, RoleCode.FINANCE.value}:
+    if actor_user_id is not None and role_code_of(actor) not in {RoleCode.ADMIN.value, RoleCode.FINANCE.value}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only ADMIN/FINANCE can override actor_user_id")
 
     total_tokens = payload.total_tokens if payload.total_tokens is not None else payload.input_tokens + payload.output_tokens

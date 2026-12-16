@@ -1,6 +1,6 @@
 # File Path: backend/app/models/entities.py
-# Timestamp: 2026-05-26T21:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-16T12:00:00+08:00
+# Version: v0.4
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -23,7 +23,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.db.base import Base
 from app.models.enums import (
@@ -54,8 +54,14 @@ class Department(Base):
     )
 
 
+USERS_ROLE_CHECK_NAME = "ck_users_role_registered"
+USERS_ROLE_CHECK_SQL = "role IN (" + ", ".join(f"'{code}'" for code in sorted(role.value for role in RoleCode)) + ")"
+
+
 class User(Base):
     __tablename__ = "users"
+    # Added by migration 5b7e2c9d4a13 (root-cause fix RC-A): only registered role codes can be stored.
+    __table_args__ = (CheckConstraint(USERS_ROLE_CHECK_SQL, name=USERS_ROLE_CHECK_NAME),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     employee_no: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
@@ -70,6 +76,13 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+    @validates("role")
+    def _canonical_role(self, _key: str, value: str) -> str:
+        # Every write path (API, registration, seed, CLI) stores the canonical code; anything else is refused.
+        from app.core.rbac import canonical_role_code  # app.core.rbac imports app.models (cycle at import time)
+
+        return canonical_role_code(value)
 
 
 class Role(Base):
