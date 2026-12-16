@@ -1,6 +1,6 @@
 # File Path: .gitleaksignore
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-16T20:00:00+08:00
+# Version: v0.2
 #
 # Reviewed gitleaks false positives (fingerprints: commit:file:rule:line). Each entry needs a reason.
 # 6b170a3: the generic-api-key rule matched the keyword argument "credential_type=credential_type" in a
@@ -8,3 +8,11 @@
 # because the full git history is scanned. On 2026-12-14 the commit authors were rewritten;
 # the fingerprint uses the new commit SHA (map: docs/sai-freeze/SHA-REWRITE-2026-12-14.tsv on arch-contract-v2).
 6b170a3241f13953c135182729047e97b42a9ecd:backend/tests/known_defects/test_kd_unit.py:generic-api-key:263
+# 11e0b5e (S1 root cause, round 2): the generic-api-key rule matched three SHA-256 checksums that pin the offline
+# common-password list and its two public source files (config.py COMMON_PASSWORD_LIST_SHA256, the list's licence
+# file, the build script), and a deliberately weak fixture password passed to _insert_user in a live test. None is
+# a secret: the checksums are published integrity values and the fixture is a public example of a refused password.
+11e0b5e25e1caddc3d12049c6edd14a6f139275a:backend/app/core/config.py:generic-api-key:728
+11e0b5e25e1caddc3d12049c6edd14a6f139275a:backend/app/core/data/COMMON_PASSWORDS_LICENSE.txt:generic-api-key:6
+11e0b5e25e1caddc3d12049c6edd14a6f139275a:backend/scripts/build_common_password_list.py:generic-api-key:35
+11e0b5e25e1caddc3d12049c6edd14a6f139275a:backend/tests/test_credential_lifecycle_live.py:generic-api-key:238
