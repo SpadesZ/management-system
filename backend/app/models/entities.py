@@ -1,6 +1,6 @@
 # File Path: backend/app/models/entities.py
-# Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-16T20:00:00+08:00
+# Version: v0.5
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -11,6 +11,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Identity,
     Index,
@@ -72,6 +73,11 @@ class User(Base):
     manager_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     role: Mapped[str] = mapped_column(String(32), nullable=False, default=RoleCode.EMPLOYEE.value)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default=ResourceStatus.ACTIVE.value)
+    # Added by migration 7a4c9e2d1b68 (round 2): raised by a database trigger whenever password_hash, role or status
+    # changes. Every access token carries it (claim "cv") and is refused once it differs (app.api.deps).
+    credential_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("1"), server_onupdate=FetchedValue()
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()

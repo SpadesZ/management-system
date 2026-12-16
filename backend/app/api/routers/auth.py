@@ -1,6 +1,6 @@
 # File Path: backend/app/api/routers/auth.py
-# Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-16T20:00:00+08:00
+# Version: v0.3
 
 from uuid import uuid4
 
@@ -85,7 +85,12 @@ def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
 
     access_token = security_manager.create_access_token(
         subject=str(user.id),
-        additional_claims={"role": role_code_of(user), "department_id": user.department_id},
+        additional_claims={
+            "role": role_code_of(user),
+            "department_id": user.department_id,
+            # Bound to this APP_ENV and to the account's credential_version (round 2; see app.core.security).
+            **security_manager.bound_token_claims(user.credential_version),
+        },
     )
     return TokenResponse(access_token=access_token)
 

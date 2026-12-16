@@ -1,8 +1,10 @@
 # File Path: backend/app/core/config.py
-# Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.7
+# Timestamp: 2026-12-16T20:00:00+08:00
+# Version: v0.8
 
 import base64
+import gzip
+import hashlib
 import binascii
 import logging
 import re
@@ -10,6 +12,7 @@ import sys
 import unicodedata
 from collections import Counter
 from functools import lru_cache
+from pathlib import Path
 
 from cryptography.fernet import Fernet
 from pydantic import Field, ValidationError
@@ -30,7 +33,7 @@ DEFAULT_ADMIN_PASSWORD = "ChangeThisPassword!"
 DEFAULT_DATABASE_PASSWORD = "llm_finops"
 # Very common base words. A password (admin or database) is rejected when, lowercased and with every digit
 # and symbol removed, it is exactly one of these: "Password2024!", "Welcome#2026", "postgres_123" and
-# "llm_finops2026" are all rejected, "MyPassword-is-long!7" is not. Kept short on purpose: it catches the
+# "llm_finops2026" are all rejected; a list word inside a much longer passphrase is not. Kept short on purpose: it catches the
 # obvious choices, it is not a dictionary check (a full blocklist of leaked passwords is planned for M1, see
 # MS-D47). The words are this project's own examples and the most frequent words of public lists of leaked
 # passwords.
@@ -60,6 +63,10 @@ COMMON_PASSWORD_BASE_WORDS = (
     "trustno",
 )
 
+# Lifetime of an access token in a production-like environment (round 2, M-N7): positive and at most one day.
+# Development keeps accepting any value.
+MIN_JWT_EXPIRE_MINUTES = 1
+MAX_JWT_EXPIRE_MINUTES = 1440
 MIN_JWT_SECRET_LENGTH = 32
 MIN_JWT_DISTINCT_CHARS = 8
 MIN_ADMIN_PASSWORD_LENGTH = 12
@@ -398,7 +405,8 @@ def _contains_example(password: str, example: str) -> bool:
 
 def database_password_issue(password: str, user_inputs: tuple[str, ...] | list[str] = ()) -> str | None:
     """Why a database password is weak ("length", "example", "common_word", "near_common_word", "letter_run",
-    "keyboard_walk", "repeated", "repeated_block", "guessable"), or None. The canonical form is checked because
+    "keyboard_walk", "repeated", "repeated_block", "guessable", "password_word", "breached", "context_words",
+    "common_list_unavailable"), or None. The canonical form is checked because
     the server compares the SASLprep form. user_inputs (database user and name) are words the estimator counts
     as known to an attacker."""
     normalized = canonical_secret(password).strip()
@@ -420,7 +428,9 @@ def database_password_issue(password: str, user_inputs: tuple[str, ...] | list[s
         return "repeated_block"
     if is_guessable_password(normalized, user_inputs):
         return "guessable"
-    return None
+    # Round 2: the same added rules as account passwords (other-language "password" words, the common-password
+    # list, context words), with the database user, name and host as context.
+    return _round2_issue(normalized, user_inputs)
 
 
 def is_weak_database_password(password: str, user_inputs: tuple[str, ...] | list[str] = ()) -> bool:
@@ -467,7 +477,8 @@ def bcrypt_effective_part(password: str) -> str:
 # (configuration, user create/update/register, reset) and every password used to log in in a production-like
 # environment must need at least 10**12 guesses. The rules above stay in force; this is an extra rule, never a
 # replacement. Measured: "Batman-2026!" 8.2, "Summer2026!!" 8.4, "Welcome@2026x" 8.7, "ChangeThisPassword!" 10.0,
-# "admin123" 3.9 (refused); "k8#Lq2!vZp9@Rm" 14.0, "Xq7!mR2#wL9$" 12.0 (accepted).
+# "admin123" 3.9 (refused); random 14- and 12-character values about 14 and 12 (accepted). Accepted values are never
+# written in comments or documents, because a printed value is public (round 7, N7-6).
 # ---------------------------------------------------------------------------------------------------------------
 MIN_PASSWORD_GUESSES_LOG10 = 12.0
 # Words an attacker knows about this deployment: product and repository names, and the public example values.
@@ -491,31 +502,316 @@ PRODUCT_USER_INPUTS = (
 )
 
 
-def _estimator_inputs(user_inputs) -> list[str]:
-    words: list[str] = list(PRODUCT_USER_INPUTS)
-    for value in user_inputs or ():
-        text = str(value or "").strip()
-        if not text:
+# Words an attacker knows about every account of this deployment (round 2, M0 audit round 7, M-N1): the role names
+# (the frozen copy of app.models.enums.RoleCode, checked by a unit test) and more product words. Each password is
+# also checked with the account's own email and name, DEFAULT_ADMIN_EMAIL and DEFAULT_ADMIN_NAME.
+EXAMPLE_VALUES = (DEFAULT_ADMIN_PASSWORD, DEFAULT_DATABASE_PASSWORD, DEFAULT_JWT_SECRET_KEY)
+ROLE_CONTEXT_WORDS = ("ADMIN", "FINANCE", "MANAGER", "EMPLOYEE", "AUDITOR", "SECURITY", "administrator")
+PRODUCT_CONTEXT_WORDS = (
+    "llm", "finops", "token", "butler", "system", "platform", "gateway", "budget", "cost",
+    # administration words: account names an attacker tries first on an admin console
+    "root", "ops", "superuser", "sysadmin", "operator",
+)
+# Words shorter than this are not counted as context words by the context_words rule (too many random strings
+# contain a two-letter word); zxcvbn still receives them.
+MIN_CONTEXT_WORD_LENGTH = 3
+_CONTEXT_PART = re.compile(r"[\W_]+")
+
+
+def context_word_parts(value) -> list[str]:
+    """The value and its parts: split at every character that is not a letter or digit (so an email splits at
+    ".", "_", "-", "+" and "@", and its domain into labels) and at a lowercase-to-uppercase change."""
+    text = str(value or "").strip()
+    if not text:
+        return []
+    parts = [text]
+    for piece in _CONTEXT_PART.split(text):
+        if not piece:
             continue
-        words.append(text)
-        # The parts of an email address and of a name are guessable on their own ("ops-admin", "example").
-        words.extend(part for part in re.split(r"[^0-9A-Za-z]+", text) if len(part) >= 3)
-    return words
+        parts.append(piece)
+        parts.extend(word for word in _WORD_BOUNDARY.sub(" ", piece).split(" ") if word and word != piece)
+    return parts
+
+
+def _estimator_inputs(user_inputs) -> list[str]:
+    """Every word an attacker is assumed to know: product names, role names, the public example values, and each
+    value of user_inputs (account email and name, DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_NAME, database user and name)
+    with all of its parts."""
+    words: list[str] = []
+    for value in (*PRODUCT_USER_INPUTS, *ROLE_CONTEXT_WORDS, *PRODUCT_CONTEXT_WORDS, *(user_inputs or ())):
+        # The example values are known as a whole; their parts are ordinary words ("this", "password") that the
+        # common-word rules and the estimate already handle.
+        words.extend([value] if value in EXAMPLE_VALUES else context_word_parts(value))
+    seen: set[str] = set()
+    unique = []
+    for word in words:
+        key = word.lower()
+        if key not in seen:
+            seen.add(key)
+            unique.append(word)
+    return unique
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Bounded estimate (round 2, N7-2). zxcvbn 4.5.0 enumerates every combination of l33t substitutions ("(", "{", "[",
+# "<" for c; "4", "@" for a; ...) and runs the whole dictionary search once per combination: a crafted 72-byte
+# password took about 1.9 s of CPU while holding the GIL, from the anonymous /auth/register. The estimator below
+# (a) uses at most 8 substitution tables, which map every l33t character of the password at once (only "1", "|" and
+# "7" stand for two letters, so 2**3 tables cover every reading of every character), (b) estimates at most the first
+# MAX_ESTIMATED_CHARS characters (a prefix never needs more guesses than the whole), and (c) does not write the user
+# inputs into zxcvbn's shared dictionaries (zxcvbn() does, which is not safe with concurrent requests). The l33t
+# matcher is replaced in the zxcvbn module because its repeat matcher calls the module's own matchers; the pinned
+# version (4.5.0) is checked by a unit test. Worst case measured: tests/unit/test_password_policy_round2.py.
+# ---------------------------------------------------------------------------------------------------------------
+MAX_ESTIMATED_CHARS = 72
+MAX_L33T_TABLES = 8
+_ZXCVBN_PATCHED = False
+
+
+def _bounded_l33t_tables(subtable: dict) -> list[dict]:
+    """At most MAX_L33T_TABLES substitution tables, each mapping every l33t character of the password to one letter."""
+    readings: dict[str, list[str]] = {}
+    for letter, l33t_chars in subtable.items():
+        for l33t_char in l33t_chars:
+            readings.setdefault(l33t_char, []).append(letter)
+    tables: list[dict] = [{}]
+    for l33t_char in sorted(readings):
+        letters = sorted(set(readings[l33t_char]))
+        tables = [{**table, l33t_char: letter} for table in tables for letter in letters][:MAX_L33T_TABLES]
+    return [table for table in tables if table]
+
+
+def _bounded_l33t_match(password, _ranked_dictionaries=None, _l33t_table=None):
+    from zxcvbn import matching
+
+    ranked = matching.RANKED_DICTIONARIES if _ranked_dictionaries is None else _ranked_dictionaries
+    table = matching.L33T_TABLE if _l33t_table is None else _l33t_table
+    matches = []
+    for sub in _bounded_l33t_tables(matching.relevant_l33t_subtable(password, table)):
+        subbed = matching.translate(password, sub)
+        for match in matching.dictionary_match(subbed, ranked):
+            token = password[match["i"] : match["j"] + 1]
+            if token.lower() == match["matched_word"]:
+                continue  # only matches that use a substitution
+            match_sub = {l33t_char: letter for l33t_char, letter in sub.items() if l33t_char in token}
+            match["l33t"] = True
+            match["token"] = token
+            match["sub"] = match_sub
+            match["sub_display"] = ", ".join(f"{k} -> {v}" for k, v in match_sub.items())
+            matches.append(match)
+    return [match for match in matches if len(match["token"]) > 1]
+
+
+def _zxcvbn_modules():
+    global _ZXCVBN_PATCHED
+    from zxcvbn import matching, scoring
+
+    if not _ZXCVBN_PATCHED:
+        matching.l33t_match = _bounded_l33t_match
+        _ZXCVBN_PATCHED = True
+    return matching, scoring
 
 
 def password_guesses_log10(password: str, user_inputs=()) -> float:
-    """zxcvbn's estimate (log10 of the number of guesses), with the product words and user_inputs as known words.
-    The SASLprep canonical form is estimated, so fullwidth or invisible characters add no strength."""
-    from zxcvbn import zxcvbn  # imported here: only production-like checks need it
-
-    value = canonical_secret(password)
+    """zxcvbn's estimate (log10 of the number of guesses), with the product and role words, the example values and
+    user_inputs (with their parts) as known words. The SASLprep canonical form is estimated, so fullwidth or
+    invisible characters add no strength; only its first MAX_ESTIMATED_CHARS characters are estimated."""
+    matching, scoring = _zxcvbn_modules()
+    value = canonical_secret(password)[:MAX_ESTIMATED_CHARS]
     if not value:
         return 0.0
-    return float(zxcvbn(value, user_inputs=_estimator_inputs(user_inputs))["guesses_log10"])
+    ranked = dict(matching.RANKED_DICTIONARIES)
+    ranked["user_inputs"] = matching.build_ranked_dict([word.lower() for word in _estimator_inputs(user_inputs)])
+    result = scoring.most_guessable_match_sequence(value, matching.omnimatch(value, ranked))
+    return float(result["guesses_log10"])
 
 
 def is_guessable_password(password: str, user_inputs=()) -> bool:
     return password_guesses_log10(password, user_inputs) < MIN_PASSWORD_GUESSES_LOG10
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Rules added in round 2 (M0 audit round 7). They run after the estimate, so every earlier rule and the estimate
+# keep their own reason; each one only refuses what the earlier rules let through.
+# ---------------------------------------------------------------------------------------------------------------
+def _fold_char(ch: str) -> str:
+    """One character, lowercased and without accents, still one character (so positions stay aligned)."""
+    lowered = ch.lower()
+    if len(lowered) != 1:
+        lowered = ch
+    base = "".join(c for c in unicodedata.normalize("NFKD", lowered) if not unicodedata.combining(c))
+    return base[0] if len(base) >= 1 else lowered
+
+
+def _folded(value: str) -> str:
+    return "".join(_fold_char(ch) for ch in value)
+
+
+# 1. Context words (M-N1). zxcvbn multiplies the guesses of each part, so "System-Admin-2026" (DEFAULT_ADMIN_NAME
+# plus a year) or "Alice-Chen-2026" (the account's own name) reach 10**12 although an attacker who knows the name
+# needs only the separators and the year. Rule: when the password contains context words (the account email and
+# name with their parts, DEFAULT_ADMIN_EMAIL and DEFAULT_ADMIN_NAME, role and product names, example values; at
+# least MIN_CONTEXT_WORD_LENGTH letters; also with look-alike characters or without accents), the rest of the
+# password, with those words taken out, must itself reach the 10**12 estimate. The words then add no strength.
+def context_word_cover(password: str, user_inputs=()) -> tuple[str, int]:
+    """The password with every context word taken out, and how many characters were taken out."""
+    value = canonical_secret(password)[:MAX_ESTIMATED_CHARS]
+    folded = _folded(value).translate(_LOOKALIKES)
+    words = sorted(
+        {
+            _folded(word).translate(_LOOKALIKES)
+            for word in _estimator_inputs(user_inputs)
+            if len(word) >= MIN_CONTEXT_WORD_LENGTH
+        },
+        key=len,
+        reverse=True,
+    )
+    covered = [False] * len(value)
+    for word in words:
+        if len(word) < MIN_CONTEXT_WORD_LENGTH:
+            continue
+        start = folded.find(word)
+        while start != -1:
+            for index in range(start, start + len(word)):
+                covered[index] = True
+            start = folded.find(word, start + 1)
+    rest = "".join(ch for ch, hidden in zip(value, covered) if not hidden)
+    return rest, sum(covered)
+
+
+def is_context_word_password(password: str, user_inputs=()) -> bool:
+    rest, removed = context_word_cover(password, user_inputs)
+    return removed > 0 and password_guesses_log10(rest, user_inputs) < MIN_PASSWORD_GUESSES_LOG10
+
+
+# 2. "Password" in other languages and scripts (N7-1). zxcvbn's dictionaries are English: "Password2026!!" is
+# refused but "Пароль2026!!" and "Contraseña2026!" were estimated at 10**12 or more. Compared without case and
+# accents; look-alike characters are read as letters for the Latin words.
+#   - Words of 6 or more Latin letters, and every word in another script, are refused anywhere in the password.
+#   - Shorter Latin words are refused when they are the only letters of the password ("Senha2026!!").
+#   - Keyboard transliterations (typed on a US keyboard while another layout was meant) are refused anywhere:
+#     "ji32k7au4a83" is "我的密碼" ("my password") on a Zhuyin keyboard and "au4a83" is "密碼"; "gfhjkm" is
+#     "пароль" on a Russian keyboard; "qlalfqjsgh" is "비밀번호" on a Korean keyboard.
+PASSWORD_WORDS_ANYWHERE = (
+    # Latin script
+    "contrasena", "contrasenya", "contrasinal", "passwort", "kennwort", "motdepasse", "wachtwoord", "parola",
+    "jelszo", "salasana", "losenord", "adgangskode", "passord", "lykilord", "parool", "lozinka", "zaporka",
+    "slaptazodis", "matkhau", "katasandi", "katalaluan", "pasahitza", "fjalekalimi", "parolla",
+    # romanised
+    "pasuwado", "pasuwaado", "wodemima", "bimilbeonho",
+    # other scripts
+    "пароль", "лозинка", "гасло", "парола", "κωδικος", "密碼", "密码", "口令", "パスワード", "비밀번호", "암호",
+    "รหัสผ่าน", "סיסמה", "סיסמא", "كلمةالسر", "كلمةالمرور", "پسورد", "رمزعبور", "पासवर्ड",
+    # keyboard transliterations
+    "ji32k7au4a83", "au4a83", "gfhjkm", "qlalfqjsgh",
+)
+PASSWORD_WORDS_WHOLE = ("senha", "haslo", "heslo", "sifre", "parol", "sandi", "geslo", "mima", "amho", "parole")
+
+
+def is_password_word_password(password: str) -> bool:
+    value = _folded(canonical_secret(password))
+    compact = "".join(ch for ch in value if not ch.isspace())
+    letters = "".join(ch for ch in compact if ch.isalpha())
+    read = "".join(ch for ch in compact.translate(_LOOKALIKES) if ch.isalpha())
+    for word in PASSWORD_WORDS_ANYWHERE:
+        if word in compact or (word.isascii() and word.isalpha() and word in read):
+            return True
+    return letters in PASSWORD_WORDS_WHOLE or read in PASSWORD_WORDS_WHOLE
+
+
+# 3. Common and breached passwords (N7-1): an offline list of about a million passwords from public breach
+# compilations (SecLists, MIT licence; source, commit and hashes in scripts/build_common_password_list.py). A password
+# is refused when it is on the list, also without case, or with up to COMMON_LIST_MAX_DECORATION digits, symbols or
+# spaces added before or after a listed value ("Contraseña2026!", "CorrectHorseBatteryStaple1"). The file is checked
+# against its pinned SHA-256 when it is first read; a missing or altered file refuses every password (fail closed).
+COMMON_PASSWORD_LIST = Path(__file__).resolve().parent / "data" / "common_passwords.txt.gz"
+COMMON_PASSWORD_LIST_SHA256 = "1801c596fa83d91ac1561d006b6921c138bd96f89066be9c709a6fbc5ddf3041"
+COMMON_LIST_MIN_CHARS = 4
+COMMON_LIST_MAX_CHARS = 72
+COMMON_LIST_MAX_DECORATION = 6
+_common_list_blob: bytes | None = None
+
+
+class CommonPasswordListError(RuntimeError):
+    """The common-password list is missing or does not match its pinned SHA-256."""
+
+
+def common_list_form(value: str) -> str:
+    """The form in which the list stores and compares passwords: SASLprep canonical form, case-folded."""
+    return canonical_secret(value).casefold()
+
+
+def _common_list() -> bytes:
+    global _common_list_blob
+    if _common_list_blob is None:
+        try:
+            raw = COMMON_PASSWORD_LIST.read_bytes()
+        except OSError as exc:
+            raise CommonPasswordListError(f"the common-password list {COMMON_PASSWORD_LIST.name} is missing") from exc
+        if hashlib.sha256(raw).hexdigest() != COMMON_PASSWORD_LIST_SHA256:
+            raise CommonPasswordListError(
+                f"the common-password list {COMMON_PASSWORD_LIST.name} does not match its pinned SHA-256"
+            )
+        _common_list_blob = b"\n" + gzip.decompress(raw)
+    return _common_list_blob
+
+
+def _on_common_list(form: str) -> bool:
+    """Binary search in the sorted list (one entry per line, sorted by UTF-8 bytes); no index is kept in memory."""
+    if not COMMON_LIST_MIN_CHARS <= len(form) <= COMMON_LIST_MAX_CHARS:
+        return False
+    key = form.encode("utf-8")
+    blob = _common_list()
+    low, high = 1, len(blob)  # blob[0] is a newline; every entry ends with a newline
+    while low < high:
+        middle = (low + high) // 2
+        start = blob.rfind(b"\n", 0, middle) + 1
+        if start < low:
+            start = low
+        end = blob.find(b"\n", start)
+        entry = blob[start:end]
+        if key == entry:
+            return True
+        if key < entry:
+            high = start
+        else:
+            low = end + 1
+    return False
+
+
+def _undecorated_forms(form: str) -> set[str]:
+    """The value, and the value with a run of at most COMMON_LIST_MAX_DECORATION characters that are not letters
+    removed from its start, its end or both."""
+    def strip_end(text: str) -> str:
+        cut = len(text)
+        while cut and not text[cut - 1].isalpha():
+            cut -= 1
+        return text[:cut] if len(text) - cut <= COMMON_LIST_MAX_DECORATION else text
+
+    def strip_start(text: str) -> str:
+        cut = 0
+        while cut < len(text) and not text[cut].isalpha():
+            cut += 1
+        return text[cut:] if cut <= COMMON_LIST_MAX_DECORATION else text
+
+    return {form, strip_end(form), strip_start(form), strip_start(strip_end(form))}
+
+
+def is_common_list_password(password: str) -> bool:
+    return any(_on_common_list(form) for form in _undecorated_forms(common_list_form(password)))
+
+
+def _round2_issue(password: str, user_inputs=()) -> str | None:
+    if is_password_word_password(password):
+        return "password_word"
+    try:
+        if is_common_list_password(password):
+            return "breached"
+    except CommonPasswordListError:
+        return "common_list_unavailable"
+    if is_context_word_password(password, user_inputs):
+        return "context_words"
+    return None
 
 
 def _admin_password_rule(password: str) -> str | None:
@@ -548,6 +844,12 @@ def password_policy_issue(password: str, user_inputs=()) -> str | None:
     reset) and, in a production-like environment, for every password used to log in. user_inputs are the
     account's email and name.
 
+    Round 2 (M0 audit round 7) added three rules after the estimate: "password_word" (the word "password" in other
+    languages and scripts, and keyboard transliterations such as "ji32k7au4a83"), "breached" (the offline list of
+    common and breached passwords, also with a few digits or symbols added) and "context_words" (with the context
+    words taken out, the rest must still reach the estimate). "common_list_unavailable" means the list file is
+    missing or altered; every password is refused then (fail closed).
+
     Passwords are stored with bcrypt, which uses only the first 72 bytes; a password whose first 72 bytes are weak
     is refused as "bcrypt_prefix", because those bytes alone log in (audit round 5, I-3, J N3).
     """
@@ -555,9 +857,13 @@ def password_policy_issue(password: str, user_inputs=()) -> str | None:
     issue = _admin_password_rule(effective)
     if issue is None and is_guessable_password(effective, user_inputs):
         issue = "guessable"
+    if issue is None:
+        issue = _round2_issue(effective, user_inputs)
     if issue and effective != password:
         return "bcrypt_prefix"
     return issue
+
+
 
 
 def admin_password_issue(password: str, user_inputs=()) -> str | None:
@@ -604,6 +910,23 @@ _ADMIN_PASSWORD_MESSAGES = {
     "guessable": (
         "DEFAULT_ADMIN_PASSWORD is easy to guess (the zxcvbn estimate is under 10^12 guesses: common words, names, "
         "dates, the account email or name, or the product name); choose a longer, random password."
+    ),
+    "password_word": (
+        "DEFAULT_ADMIN_PASSWORD contains the word 'password' in another language or script, or typed on another "
+        "keyboard layout (like Пароль, Contraseña or ji32k7au4a83); choose a new password."
+    ),
+    "breached": (
+        "DEFAULT_ADMIN_PASSWORD is on the list of common and breached passwords (also counted: a few digits or "
+        "symbols added before or after a listed value); choose a new password."
+    ),
+    "context_words": (
+        "DEFAULT_ADMIN_PASSWORD is mostly words an attacker knows here (the account email or name, the admin name, "
+        "role or product names, or example values) plus a few other characters; without those words the rest is "
+        "easy to guess. Choose a longer, random password."
+    ),
+    "common_list_unavailable": (
+        "DEFAULT_ADMIN_PASSWORD cannot be checked: the common-password list shipped with the application is missing "
+        "or altered (app/core/data/common_passwords.txt.gz); reinstall the application."
     ),
 }
 
@@ -902,6 +1225,12 @@ def find_insecure_settings(settings: Settings) -> list[str]:
             problems.append(problem)
 
     problems.extend(_database_password_problems(settings))
+
+    if not MIN_JWT_EXPIRE_MINUTES <= settings.jwt_expire_minutes <= MAX_JWT_EXPIRE_MINUTES:
+        problems.append(
+            f"JWT_EXPIRE_MINUTES must be from {MIN_JWT_EXPIRE_MINUTES} to {MAX_JWT_EXPIRE_MINUTES} (24 hours); an "
+            "access token cannot be revoked before it expires except by a credential change."
+        )
 
     cors_problem = _cors_problem(settings.cors_origins)
     if cors_problem:

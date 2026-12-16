@@ -1,21 +1,42 @@
 # File Path: backend/app/db/init_db.py
-# Timestamp: 2026-12-12T18:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-16T20:00:00+08:00
+# Version: v0.4
 
 from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import inspect, text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.core.config import get_settings
 from app.db.partitions import drop_expired_usage_partitions, ensure_usage_event_partitions
-from app.db.seed import seed_base_data
+from app.db.seed import AccountSafetyError, seed_base_data
 from app.db.session import SessionLocal, engine
 
 
 _MIGRATION_LOCK_KEY = 91526001
+# Raised by the migration guards (alembic/env.py, revision 6f1d3b8a2c57) with RAISE EXCEPTION; its message starts with
+# this text. Revision 5b7e2c9d4a13 raises a Python exception of this class name instead.
+_REFUSAL_PREFIX = "Refusing to migrate:"
+_REFUSAL_CLASS_NAMES = frozenset({"UnregisteredRoleValuesError"})
+
+
+class MigrationRefusedError(AccountSafetyError):
+    """A migration refused to change the data (for example users.role values that are not registered role codes).
+    The API and the worker print the message and exit with code 1, like any other unsafe start (round 2, N7-4: the
+    refusal used to end in a silent exit code 3)."""
+
+
+def _migration_refusal(exc: BaseException) -> str | None:
+    """The refusal message when exc is a deliberate refusal by a migration, else None."""
+    if type(exc).__name__ in _REFUSAL_CLASS_NAMES:
+        return str(exc)
+    if isinstance(exc, DBAPIError) and getattr(exc.orig, "pgcode", None) == "P0001":
+        message = str(getattr(exc.orig, "diag", None) and exc.orig.diag.message_primary or exc.orig)
+        if message.startswith(_REFUSAL_PREFIX):
+            return message
+    return None
 
 
 def _build_alembic_config() -> Config:
@@ -78,7 +99,13 @@ def init_db() -> None:
         lock_connection.execution_options(isolation_level="AUTOCOMMIT")
         lock_connection.execute(text("SELECT pg_advisory_lock(:lock_key)"), {"lock_key": _MIGRATION_LOCK_KEY})
         try:
-            _run_migrations()
+            try:
+                _run_migrations()
+            except Exception as exc:  # noqa: BLE001 - only a deliberate refusal is turned into a clean exit
+                message = _migration_refusal(exc)
+                if message is None:
+                    raise
+                raise MigrationRefusedError(message) from None
             ensure_usage_event_partitions(engine=engine, future_months=3)
             drop_expired_usage_partitions(engine=engine, retention_months=12)
             _seed()

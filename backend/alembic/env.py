@@ -1,6 +1,6 @@
 # File Path: backend/alembic/env.py
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-16T20:00:00+08:00
+# Version: v0.4
 
 from __future__ import annotations
 
@@ -28,7 +28,9 @@ config = context.config
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # disable_existing_loggers=False: the API runs migrations at startup (init_db); the default (True) silenced the
+    # uvicorn and application loggers for the rest of the process, so a refused migration showed no reason (N7-4).
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # add your model's MetaData object here
 # for 'autogenerate' support
@@ -39,6 +41,38 @@ target_metadata = Base.metadata
 
 def _database_url() -> str:
     return _settings.database_url
+
+
+# Guard that runs before any migration (round 2, M-N5, N7-8). Revision 5b7e2c9d4a13 normalises users.role with
+# Python's str.upper(), which also maps non-ASCII letters ("admın" with a dotless i becomes "ADMIN", "ſecurity"
+# becomes "SECURITY"), while its offline (--sql) form uses PostgreSQL and fails on the same values. Historical
+# revisions are not edited, so this check runs first, online and offline, with the ASCII-only rule of revision
+# 6f1d3b8a2c57 and app.core.rbac: while users exists without ck_users_role_registered, every users.role value must
+# be a registered role code after trimming ASCII whitespace and upper-casing ASCII letters; otherwise nothing is
+# migrated and the user ids are listed. Once the constraint exists the check does nothing.
+_ROLE_CODES = ("ADMIN", "AUDITOR", "EMPLOYEE", "FINANCE", "MANAGER", "SECURITY")
+_ASCII_SPACE_SQL = "' ' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13)"
+_CANONICAL_ROLE_SQL = (
+    f"translate(btrim(role, {_ASCII_SPACE_SQL}), 'abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')"
+)
+ROLE_PRECHECK_SQL = f"""
+DO $$
+DECLARE bad text;
+BEGIN
+    IF to_regclass('users') IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'ck_users_role_registered' AND conrelid = to_regclass('users')
+    ) THEN
+        EXECUTE 'SELECT string_agg(id::text, '', '' ORDER BY id) FROM users WHERE {_CANONICAL_ROLE_SQL.replace("'", "''")} '
+                'NOT IN ({", ".join("''" + code + "''" for code in _ROLE_CODES)})' INTO bad;
+        IF bad IS NOT NULL THEN
+            RAISE EXCEPTION 'Refusing to migrate: users.role must be one of {", ".join(_ROLE_CODES)} (ASCII letters; '
+                'case and surrounding ASCII spaces are ignored). These user ids have another value: %. Nothing was '
+                'changed. Set a registered role for each of them and start again; no role is guessed, because a guess '
+                'could give or remove privileges.', bad;
+        END IF;
+    END IF;
+END $$
+"""
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -69,6 +103,7 @@ def run_migrations_offline() -> None:
     )
 
     with context.begin_transaction():
+        context.execute(ROLE_PRECHECK_SQL)
         context.run_migrations()
 
 
@@ -99,6 +134,7 @@ def run_migrations_online() -> None:
             )
 
             with context.begin_transaction():
+                context.execute(ROLE_PRECHECK_SQL)
                 context.run_migrations()
         return
 
@@ -110,6 +146,7 @@ def run_migrations_online() -> None:
     )
 
     with context.begin_transaction():
+        context.execute(ROLE_PRECHECK_SQL)
         context.run_migrations()
 
 

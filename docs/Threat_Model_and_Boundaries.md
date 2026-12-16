@@ -1,6 +1,6 @@
 # 威脅模型與架構邊界（M0 精簡版）
 
-> 2026-12-11（修正循環 1 更新：MS-D30～D33、正式環境設定規則、CI 依賴掃描阻擋；修正循環 2 更新：MS-D35～D38、常見字密碼、JWT 重複片段、CORS 主機標籤、APP_ENV 未設、compose 埠綁定；修正循環 3、4、5 更新：MS-D39～D57、DATABASE_URL 查詢參數、SASLprep 正規化、鍵盤順序、init_db 百分號；2026-12-16 根因修正：MS-D58～D61、帳號密碼政策與登入檢查、角色正規化）。只描述現況與 M0 的處理，不是完整安全設計。缺陷 ID 對應 `docs/Known_Defects.md`。
+> 2026-12-11（修正循環 1 更新：MS-D30～D33、正式環境設定規則、CI 依賴掃描阻擋；修正循環 2 更新：MS-D35～D38、常見字密碼、JWT 重複片段、CORS 主機標籤、APP_ENV 未設、compose 埠綁定；修正循環 3、4、5 更新：MS-D39～D57、DATABASE_URL 查詢參數、SASLprep 正規化、鍵盤順序、init_db 百分號；2026-12-16 根因修正：MS-D58～D61、帳號密碼政策與登入檢查、角色正規化；第二輪根因修正：MS-D62～D80、token 綁定環境與憑證版本、權限表漂移、已知字與外洩清單）。只描述現況與 M0 的處理，不是完整安全設計。缺陷 ID 對應 `docs/Known_Defects.md`。
 
 ## 1. 元件與邊界
 
@@ -56,6 +56,7 @@
   修正循環 4（第 4 輪審核 G、H 的發現）：循環 3 的查詢參數檢查只比對原樣名稱，名稱前後加空白或控制字元仍能繞過（MS-D44）；現在查詢參數名稱必須是小寫 libpq 關鍵字格式，並用 driver 實際會送給 libpq 的參數（`psycopg2.extensions.parse_dsn`）再確認實際密碼就是被檢查的密碼。所有密碼與密鑰先做 PostgreSQL SCRAM 的 SASLprep 正規化（去掉軟連字號等不可見字元、全形轉半形）再比對（MS-D45）；管理員密碼拒絕範例值的變形（MS-D46）與鍵盤順序（含上下列相鄰，MS-D47）；JWT 密鑰與主金鑰也套用仿字、全形與常見字規則，主金鑰解碼後不得全是可列印文字（MS-D49）；URL 編碼的 `%` 不再讓 `init_db` 當掉或印出密碼（MS-D48）；port 錯誤改報設定錯誤（MS-D50）。當時仍未擋的不在短清單上的常見字，已在 2026-12-16 根因修正以 zxcvbn 強度估計處理（見下）。
   修正循環 5（第 5 輪審核 I、J 的發現）：設定檢查只看設定值，資料庫裡已存在、仍是範例密碼的種子管理員可以登入（MS-D52）；現在正式類環境啟動時，種子管理員改成設定的密碼，其他仍是範例密碼的有效 ADMIN 帳號讓 API 與 worker 拒絕啟動。密碼規則補上：鍵盤數字列對齊（MS-D53）、清單上的常見字多幾個字母、一小段重複、資料庫密碼重複字元（MS-D47、MS-D54）、bcrypt 只用前 72 個位元組（MS-D55）、主金鑰與 JWT 的漏洞（MS-D56）。限制：資料庫走 trust 或 peer 認證（例如 unix socket）時不需要密碼，這是 PostgreSQL 伺服器的設定，應用程式檢查不到；正式部署必須用 scram-sha-256。
   根因修正（2026-12-16，S1 驗收反覆失敗的根因，詳見 `docs/M0_S1_Root_Cause.md`，MS-D58～D61）：前幾輪每次只補審核者舉的例子。根因有四：(A) 角色有兩種定義，資料庫可存 `admin`、` ADMIN ` 等寫法，啟動檢查只認 `== "ADMIN"`、權限卻另外正規化（MS-D58）；(B) 啟動檢查只看 ADMIN 角色（MS-D59）；(C) 密碼規則只用在設定值，建立、修改、註冊帳號與登入都不檢查（MS-D60）；(D) 改 `DEFAULT_ADMIN_EMAIL` 後種子用固定員工編號 `ADMIN0001` 撞唯一鍵（MS-D61）。修正：單一角色正規化函式（`app.core.rbac.canonical_role_code`），ORM、schema、權限、範圍、token 都用它，migration `5b7e2c9d4a13` 正規化既有資料並加 CHECK constraint；同一套密碼政策（既有規則加 zxcvbn 估計 ≥ 10^12）用在設定、建立／修改／註冊與每次登入，正式類環境登入時不合格就回 403 `AUTH_PASSWORD_CHANGE_REQUIRED` 並寫稽核；正式類啟動檢查所有角色的啟用帳號是否用公開範例密碼；`python -m app.cli reset-password` 作為復原路徑；種子員工編號取下一個空號。限制：開發類環境不檢查帳號密碼；修正前已發出的 token 不會撤銷（到期前仍有效）；不是範例密碼的弱密碼只在登入時擋，不在啟動時擋（啟動只試公開範例密碼，避免每次啟動對每個帳號做字典比對）；帳號多時啟動變慢。
+  第二輪根因修正（第 7 輪審核 M、N 之後，詳見 `docs/M0_S1_Root_Cause.md` 第 6 節，MS-D62～D80）：(E) 憑證有生命週期、token 沒有：開發模式或舊版本簽的 token 在正式模式有效、改密碼不撤銷 token、token 壽命不限（MS-D63、D64、D68、D75），`role_permissions` 多一列就多一份權限（MS-D65）；(F) 已知字給得不完整、估計器只有英文字典且最壞要近 2 秒（MS-D62、D70、D71）。修正：token 帶 `env` 與 `cv`（`users.credential_version`，資料庫 trigger 在密碼、角色、狀態改變時加 1），不符或缺少就 401，升級後舊 token 全部失效；正式類 `JWT_EXPIRE_MINUTES` 1～1440；權限只採用程式內定義，正式啟動時權限表與定義不同就拒絕；已知字拆段並用在每個檢查點，加各語言「密碼」與離線外洩清單兩條規則，估計器有上限（最壞 < 0.5 秒）；角色正規化只處理 ASCII，線上、離線、stamp 資料庫一致。限制：token 仍無法個別撤銷（只能等到期或改密碼、角色、狀態）；註冊與登入沒有次數限制（MS-D35，M1）；強度估計不是證明，幾個不相關的一般英文字加年份仍可能被接受。
   API、worker、Alembic migration 都在載入其他模組前檢查，被拒時只印說明、結束碼 1；設定格式錯誤（pydantic 驗證失敗）也一樣，只列設定名稱。Alembic 只用通過檢查的設定物件的 `database_url`，不另外讀環境變數。
   `APP_ENV` 沒設時預設 development 並記 warning（MS-D37）；後端容器映像預設 `APP_ENV=production`。
 - Docker Compose 把 PostgreSQL、Redis、backend、frontend 都綁在 127.0.0.1（MS-D36、MS-D39）；backend 與 frontend 要開到區網必須刻意設定 `COMPOSE_BIND_ADDRESS`。

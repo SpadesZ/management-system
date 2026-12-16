@@ -1,6 +1,6 @@
 # File Path: backend/app/core/rbac.py
-# Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-16T20:00:00+08:00
+# Version: v0.3
 
 from app.models.enums import RoleCode
 
@@ -45,9 +45,20 @@ class UnregisteredRoleError(ValueError):
         super().__init__(f"role must be one of: {allowed}")
 
 
+# Only ASCII whitespace is trimmed and only ASCII letters are upper-cased (round 2, M-N5, N7-8): Python's
+# str.strip() and str.upper() also act on other characters ("admın" with a dotless i becomes "ADMIN", "ſecurity" with a
+# long s becomes "SECURITY", "\x1cADMIN" loses its control character), while PostgreSQL does not. The same rule is
+# used by revision 6f1d3b8a2c57, by the migration guard in alembic/env.py and by the startup seed.
+ROLE_ASCII_WHITESPACE = " \t\n\r\x0b\x0c"
+
+
 def normalize_role_code(value: str | None) -> str:
-    """The lexical normal form of a role value: surrounding whitespace removed, upper case."""
-    return str(value or "").strip().upper()
+    """The lexical normal form of a role value: surrounding ASCII whitespace removed, ASCII letters upper-cased. A
+    value with any other character is returned unchanged (and so is never a registered role code)."""
+    text = str(value or "").strip(ROLE_ASCII_WHITESPACE)
+    if not text.isascii():
+        return text
+    return text.upper()
 
 
 def canonical_role_code(value: str | None) -> str:

@@ -1,6 +1,6 @@
 # File Path: backend/app/api/deps.py
-# Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-16T20:00:00+08:00
+# Version: v0.3
 
 from types import SimpleNamespace
 from typing import Annotated
@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import AUTH_UNAUTHORIZED, PASSWORD_POLICY_VIOLATION, SCOPE_FORBIDDEN
 from app.core.password_policy import account_password_issue, account_password_message
-from app.core.rbac import canonical_role_code, permission_code_for_role, role_code_of
+from app.core.rbac import (
+    canonical_role_code,
+    default_permission_codes_for_role,
+    permission_code_for_role,
+    role_code_of,
+)
 from app.core.security import security_manager
 from app.db.session import get_db_session
 from app.models.entities import Permission, Role, RolePermission, User
@@ -39,7 +44,14 @@ def get_current_user(db: DBSessionDep, token: Annotated[str, Depends(oauth2_sche
         ) from exc
 
     user = db.get(User, user_id)
-    if user is None or user.status != "ACTIVE":
+    # The token must have been issued in this APP_ENV and for the account's current credentials (round 2): a
+    # development token is refused in production, and a password change, reset, role change or deactivation ends
+    # every token issued before it. Tokens of earlier releases carry neither claim and are refused.
+    if (
+        user is None
+        or user.status != "ACTIVE"
+        or security_manager.token_binding_problem(payload, user.credential_version) is not None
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={
@@ -66,9 +78,14 @@ def _forbidden_exception() -> HTTPException:
 
 
 def _load_role_permission_codes(db: Session, role_code: str) -> set[str]:
+    """The permissions of a role: the grants stored in role_permissions, limited to the canonical grants of
+    app.core.rbac (round 2, M-N4). The table can take a grant away (an operator may revoke one), but a row that is
+    not in the canonical map (for example EMPLOYEE -> role.admin written with SQL) gives nothing. A production-like
+    start also refuses to run while the table differs from the canonical map (app.db.seed)."""
     normalized_role = role_code_of(SimpleNamespace(role=role_code))
     if not normalized_role:  # not a registered role: no permissions
         return set()
+    canonical = default_permission_codes_for_role(normalized_role)
 
     stmt = (
         select(Permission.code)
@@ -77,7 +94,7 @@ def _load_role_permission_codes(db: Session, role_code: str) -> set[str]:
         .join(Permission, Permission.id == RolePermission.permission_id)
         .where(Role.code == normalized_role)
     )
-    return {str(code) for code in db.scalars(stmt).all() if code}
+    return {str(code) for code in db.scalars(stmt).all() if code} & canonical
 
 
 def require_roles(*allowed_roles: str):

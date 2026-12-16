@@ -1,6 +1,6 @@
 # File Path: backend/app/core/security.py
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-16T20:00:00+08:00
+# Version: v0.4
 
 import base64
 import hashlib
@@ -65,6 +65,40 @@ class SecurityManager:
         if additional_claims:
             payload.update(additional_claims)
         return jwt.encode(payload, self.settings.jwt_secret_key, algorithm=self.settings.jwt_algorithm)
+
+    # Access tokens are bound to where and for which credential they were issued (round 2, M0 audit round 7:
+    # M-N2, M-N3, N7-5). Before, a token named only the user id and its expiry, so a token issued by a development
+    # run (where the seed admin still had the example password) kept admin rights after the same database was
+    # started in production, and tokens survived a password change, a reset and an upgrade.
+    #   "env": the normalised APP_ENV of the process that issued the token; a token is accepted only by a process
+    #          running in the same APP_ENV (a production process refuses development tokens).
+    #   "cv":  the account's credential_version (users.credential_version, raised by a database trigger on every
+    #          change of password, role or status); a token is accepted only while it equals the stored value.
+    # A token without these claims (issued by an earlier release) is refused: everyone logs in again after the
+    # upgrade.
+    TOKEN_ENV_CLAIM = "env"
+    TOKEN_CREDENTIAL_VERSION_CLAIM = "cv"
+
+    def bound_token_claims(self, credential_version: int) -> dict[str, Any]:
+        return {
+            self.TOKEN_ENV_CLAIM: self.settings.normalized_env,
+            self.TOKEN_CREDENTIAL_VERSION_CLAIM: int(credential_version),
+            "iat": int(datetime.now(UTC).timestamp()),
+        }
+
+    def token_binding_problem(self, payload: dict[str, Any], credential_version: int | None) -> str | None:
+        """Why a decoded token may not be used for an account whose stored credential_version is given, or None."""
+        env = payload.get(self.TOKEN_ENV_CLAIM)
+        if not isinstance(env, str):
+            return "environment_claim_missing"
+        if env != self.settings.normalized_env:
+            return "environment_mismatch"
+        version = payload.get(self.TOKEN_CREDENTIAL_VERSION_CLAIM)
+        if not isinstance(version, int) or isinstance(version, bool):
+            return "credential_version_claim_missing"
+        if credential_version is None or version != int(credential_version):
+            return "credential_version_mismatch"
+        return None
 
     def decode_access_token(self, token: str) -> dict[str, Any]:
         try:
