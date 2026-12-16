@@ -406,15 +406,3 @@ def test_kd_ms_d37_missing_app_env_means_development_and_skips_every_check(monke
     assert settings.app_env == "development"
     assert settings.is_production_like is False
 
-
-def test_kd_ms_d47_common_word_not_on_the_short_list_is_accepted():
-    """MS-D47: the password rules are a short word list plus patterns, not a blocklist of leaked passwords.
-    A frequent word that is not on the list, with digits and symbols, is still accepted for the admin and
-    database passwords (M1 adds a leaked-password blocklist). A listed word with a few letters added was the
-    other part of this test until repair cycle 5; it is now refused (regression test in test_config_security.py)."""
-    from app.core.config import admin_password_issue, database_password_issue
-
-    for password in ("Batman-2026!", "Summer2026!!"):
-        # Correct behaviour: refused as a well-known password.
-        assert admin_password_issue(password) is None, password
-        assert database_password_issue(password) is None, password

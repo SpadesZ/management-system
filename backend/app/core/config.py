@@ -1,6 +1,6 @@
 # File Path: backend/app/core/config.py
-# Timestamp: 2026-12-12T21:00:00+08:00
-# Version: v0.6
+# Timestamp: 2026-12-16T12:00:00+08:00
+# Version: v0.7
 
 import base64
 import binascii
@@ -396,10 +396,11 @@ def _contains_example(password: str, example: str) -> bool:
     return _has_example_words_in_order(password, example)
 
 
-def database_password_issue(password: str) -> str | None:
+def database_password_issue(password: str, user_inputs: tuple[str, ...] | list[str] = ()) -> str | None:
     """Why a database password is weak ("length", "example", "common_word", "near_common_word", "letter_run",
-    "keyboard_walk", "repeated", "repeated_block"), or None. The canonical form is checked because the server
-    compares the SASLprep form."""
+    "keyboard_walk", "repeated", "repeated_block", "guessable"), or None. The canonical form is checked because
+    the server compares the SASLprep form. user_inputs (database user and name) are words the estimator counts
+    as known to an attacker."""
     normalized = canonical_secret(password).strip()
     if len(normalized) < MIN_DATABASE_PASSWORD_LENGTH:
         return "length"
@@ -417,11 +418,13 @@ def database_password_issue(password: str) -> str | None:
         return "repeated"
     if is_repeated_block_password(normalized):
         return "repeated_block"
+    if is_guessable_password(normalized, user_inputs):
+        return "guessable"
     return None
 
 
-def is_weak_database_password(password: str) -> bool:
-    return database_password_issue(password) is not None
+def is_weak_database_password(password: str, user_inputs: tuple[str, ...] | list[str] = ()) -> bool:
+    return database_password_issue(password, user_inputs) is not None
 
 
 def _smallest_period(value: str) -> int:
@@ -456,6 +459,65 @@ def bcrypt_effective_part(password: str) -> str:
     return password.encode("utf-8")[:BCRYPT_MAX_BYTES].decode("utf-8", errors="ignore")
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Strength estimate (root-cause fix RC-C, 2026-12-16). The rules above are a hand-grown list of examples, and each
+# audit round found one more weak password they missed ("Batman-2026!", "Summer2026!!", MS-D47). zxcvbn (Dropbox's
+# estimator, MIT, offline, pure Python) estimates how many guesses an attacker with common-password lists,
+# dictionaries, names, dates, keyboard patterns and l33t substitutions needs. Every password that becomes effective
+# (configuration, user create/update/register, reset) and every password used to log in in a production-like
+# environment must need at least 10**12 guesses. The rules above stay in force; this is an extra rule, never a
+# replacement. Measured: "Batman-2026!" 8.2, "Summer2026!!" 8.4, "Welcome@2026x" 8.7, "ChangeThisPassword!" 10.0,
+# "admin123" 3.9 (refused); "k8#Lq2!vZp9@Rm" 14.0, "Xq7!mR2#wL9$" 12.0 (accepted).
+# ---------------------------------------------------------------------------------------------------------------
+MIN_PASSWORD_GUESSES_LOG10 = 12.0
+# Words an attacker knows about this deployment: product and repository names, and the public example values.
+# The account's own email and name are added per account.
+PRODUCT_USER_INPUTS = (
+    "llm_finops",
+    "llm-finops",
+    "llmfinops",
+    "finops",
+    "llm-finops-v1_1",
+    "tokenbutler",
+    "TokenButler",
+    "token butler",
+    "management-system",
+    "management",
+    DEFAULT_ADMIN_PASSWORD,
+    DEFAULT_DATABASE_PASSWORD,
+    DEFAULT_JWT_SECRET_KEY,
+    "admin@example.com",
+    "System Admin",
+)
+
+
+def _estimator_inputs(user_inputs) -> list[str]:
+    words: list[str] = list(PRODUCT_USER_INPUTS)
+    for value in user_inputs or ():
+        text = str(value or "").strip()
+        if not text:
+            continue
+        words.append(text)
+        # The parts of an email address and of a name are guessable on their own ("ops-admin", "example").
+        words.extend(part for part in re.split(r"[^0-9A-Za-z]+", text) if len(part) >= 3)
+    return words
+
+
+def password_guesses_log10(password: str, user_inputs=()) -> float:
+    """zxcvbn's estimate (log10 of the number of guesses), with the product words and user_inputs as known words.
+    The SASLprep canonical form is estimated, so fullwidth or invisible characters add no strength."""
+    from zxcvbn import zxcvbn  # imported here: only production-like checks need it
+
+    value = canonical_secret(password)
+    if not value:
+        return 0.0
+    return float(zxcvbn(value, user_inputs=_estimator_inputs(user_inputs))["guesses_log10"])
+
+
+def is_guessable_password(password: str, user_inputs=()) -> bool:
+    return password_guesses_log10(password, user_inputs) < MIN_PASSWORD_GUESSES_LOG10
+
+
 def _admin_password_rule(password: str) -> str | None:
     if _same_text(canonical_secret(password), DEFAULT_ADMIN_PASSWORD):
         return "example_exact"
@@ -480,17 +542,27 @@ def _admin_password_rule(password: str) -> str | None:
     return None
 
 
-def admin_password_issue(password: str) -> str | None:
-    """Why the admin password is refused, as one rule name, or None. Each rule has its own message.
+def password_policy_issue(password: str, user_inputs=()) -> str | None:
+    """The one password policy (root-cause fix RC-B/RC-C): why a login password is refused, as one rule name, or
+    None. Used for DEFAULT_ADMIN_PASSWORD, for every account password that is set (create, update, register,
+    reset) and, in a production-like environment, for every password used to log in. user_inputs are the
+    account's email and name.
 
-    The admin password is stored with bcrypt, which uses only the first 72 bytes; a password whose first 72
-    bytes are weak is refused as "bcrypt_prefix", because those bytes alone log in (audit round 5, I-3, J N3).
+    Passwords are stored with bcrypt, which uses only the first 72 bytes; a password whose first 72 bytes are weak
+    is refused as "bcrypt_prefix", because those bytes alone log in (audit round 5, I-3, J N3).
     """
     effective = bcrypt_effective_part(password)
     issue = _admin_password_rule(effective)
+    if issue is None and is_guessable_password(effective, user_inputs):
+        issue = "guessable"
     if issue and effective != password:
         return "bcrypt_prefix"
     return issue
+
+
+def admin_password_issue(password: str, user_inputs=()) -> str | None:
+    """Why DEFAULT_ADMIN_PASSWORD (or any account password) is refused; the same rules as password_policy_issue."""
+    return password_policy_issue(password, user_inputs)
 
 
 _ADMIN_PASSWORD_MESSAGES = {
@@ -529,11 +601,20 @@ _ADMIN_PASSWORD_MESSAGES = {
         f"Only the first {BCRYPT_MAX_BYTES} bytes of DEFAULT_ADMIN_PASSWORD are used to log in (bcrypt), and those "
         "bytes alone are weak; choose a password whose start is strong."
     ),
+    "guessable": (
+        "DEFAULT_ADMIN_PASSWORD is easy to guess (the zxcvbn estimate is under 10^12 guesses: common words, names, "
+        "dates, the account email or name, or the product name); choose a longer, random password."
+    ),
 }
 
 
-def _admin_password_problem(password: str) -> str | None:
-    issue = admin_password_issue(password)
+def password_policy_message(issue: str, subject: str = "The password") -> str:
+    """The message for a rule name, with the setting name replaced by subject (never contains the password)."""
+    return _ADMIN_PASSWORD_MESSAGES[issue].replace("DEFAULT_ADMIN_PASSWORD", subject)
+
+
+def _admin_password_problem(password: str, user_inputs=()) -> str | None:
+    issue = admin_password_issue(password, user_inputs)
     return _ADMIN_PASSWORD_MESSAGES[issue] if issue else None
 
 
@@ -745,22 +826,35 @@ def _database_url_problem(database_url: str) -> str | None:
     return None
 
 
+def _database_user_inputs(database_url: str) -> tuple[str, ...]:
+    """The database user, database name and host of the URL: words the strength estimate counts as known."""
+    url = _parse_database_url(database_url)
+    if url is None:
+        return ()
+    return tuple(str(part) for part in (url.username, url.database, url.host) if part)
+
+
 def _database_password_problems(settings: Settings) -> list[str]:
     problems: list[str] = []
     url_problem = _database_url_problem(settings.database_url)
     if url_problem:
         problems.append(url_problem)
-    elif is_weak_database_password(effective_libpq_parameters(settings.database_url)["password"]):
+    elif is_weak_database_password(
+        effective_libpq_parameters(settings.database_url)["password"], _database_user_inputs(settings.database_url)
+    ):
         problems.append(
             f"DATABASE_URL uses an empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) or well-known "
             "database password (a common word with digits, symbols or a few letters added, keys typed in order, a "
-            "repeated block, or the example value, also in look-alike or fullwidth characters)."
+            "repeated block, or the example value, also in look-alike or fullwidth characters; or easy to guess: "
+            "zxcvbn estimate under 10^12 guesses)."
         )
     return problems + _postgres_password_problems(settings)
 
 
 def _postgres_password_problems(settings: Settings) -> list[str]:
-    if settings.postgres_password is not None and is_weak_database_password(settings.postgres_password):
+    if settings.postgres_password is not None and is_weak_database_password(
+        settings.postgres_password, _database_user_inputs(settings.database_url)
+    ):
         return [f"POSTGRES_PASSWORD is empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) or well-known."]
     return []
 
@@ -800,7 +894,9 @@ def find_insecure_settings(settings: Settings) -> list[str]:
     for problem in (
         _jwt_secret_problem(settings.jwt_secret_key),
         _master_key_problem(settings.master_encryption_key),
-        _admin_password_problem(settings.default_admin_password),
+        _admin_password_problem(
+            settings.default_admin_password, (settings.default_admin_email, settings.default_admin_name)
+        ),
     ):
         if problem:
             problems.append(problem)

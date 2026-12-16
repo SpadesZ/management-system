@@ -1,6 +1,6 @@
 # File Path: backend/requirements.txt
-# Timestamp: 2026-05-26T20:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-16T12:00:00+08:00
+# Version: v0.3
 
 fastapi==0.116.1
 uvicorn[standard]==0.35.0
@@ -21,3 +21,5 @@ pandas==2.3.1
 openpyxl==3.1.5
 python-dateutil==2.9.0.post0
 email-validator==2.2.0
+# Password strength estimate (MIT, pure Python, offline); required by the password policy since 2026-12-16.
+zxcvbn==4.5.0

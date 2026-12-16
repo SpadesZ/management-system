@@ -1,15 +1,18 @@
 # File Path: backend/app/api/routers/auth.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-16T12:00:00+08:00
+# Version: v0.2
 
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 
-from app.api.deps import CurrentUserDep, DBSessionDep
+from app.api.deps import CurrentUserDep, DBSessionDep, enforce_account_password_policy
 from app.core.audit import write_audit_log
-from app.core.errors import AUTH_INVALID_CREDENTIALS
+from app.core.config import get_settings
+from app.core.errors import AUTH_INVALID_CREDENTIALS, AUTH_PASSWORD_CHANGE_REQUIRED
+from app.core.password_policy import account_password_issue
+from app.core.rbac import role_code_of
 from app.core.security import security_manager
 from app.models.entities import Department, User
 from app.models.enums import RoleCode
@@ -45,9 +48,44 @@ def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
             },
         )
 
+    if get_settings().is_production_like:
+        # The credential actually in effect is checked, not only configuration (root-cause fix RC-B): in a
+        # production-like environment a password that verifies but fails the password policy (public example,
+        # common word, too easy to guess, ...) gets no token, for every role, also for an account that was
+        # deactivated and reactivated. The refusal is audited; an administrator or the reset-password CLI sets a
+        # new password. The check runs only after the password verified, so it reveals nothing to a guesser that
+        # a 401 would not.
+        issue = account_password_issue(payload.password, email=user.email, name=user.name)
+        if issue is not None:
+            write_audit_log(
+                db,
+                actor_user_id=user.id,
+                action="AUTH_LOGIN_PASSWORD_CHANGE_REQUIRED",
+                resource_type="users",
+                resource_id=str(user.id),
+                source="API",
+                ip_address=None,
+                before_json=None,
+                after_json=None,
+                metadata_json={
+                    "reason": issue,
+                    "role": role_code_of(user),
+                    "error_code": AUTH_PASSWORD_CHANGE_REQUIRED.code,
+                },
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "error_code": AUTH_PASSWORD_CHANGE_REQUIRED.code,
+                    "message": AUTH_PASSWORD_CHANGE_REQUIRED.message,
+                    "retryable": AUTH_PASSWORD_CHANGE_REQUIRED.retryable,
+                },
+            )
+
     access_token = security_manager.create_access_token(
         subject=str(user.id),
-        additional_claims={"role": user.role, "department_id": user.department_id},
+        additional_claims={"role": role_code_of(user), "department_id": user.department_id},
     )
     return TokenResponse(access_token=access_token)
 
@@ -68,6 +106,8 @@ def register(payload: RegisterRequest, db: DBSessionDep) -> RegisterResponse:
 
     if len(payload.password.encode("utf-8")) > 72:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Password is too long")
+    # Production-like: the new password must pass the one password policy (RC-B).
+    enforce_account_password_policy(payload.password, email=payload.email, name=payload.name)
 
     department: Department | None
     if payload.department_id is not None:

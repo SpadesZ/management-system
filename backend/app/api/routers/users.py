@@ -1,11 +1,17 @@
 # File Path: backend/app/api/routers/users.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-16T12:00:00+08:00
+# Version: v0.2
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import asc, desc, func, select
 
-from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query, require_roles
+from app.api.deps import (
+    CurrentUserDep,
+    DBSessionDep,
+    enforce_account_password_policy,
+    get_pagination_query,
+    require_roles,
+)
 from app.core.audit import write_audit_log
 from app.core.security import security_manager
 from app.models.entities import Department, User
@@ -64,6 +70,9 @@ def create_user(
     existing = db.scalar(select(User).where((User.email == payload.email) | (User.employee_no == payload.employee_no)))
     if existing is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User already exists")
+
+    # Production-like: the new password must pass the one password policy, for every role (RC-B).
+    enforce_account_password_policy(payload.password, email=payload.email, name=payload.name)
 
     entity = User(
         employee_no=payload.employee_no,
@@ -131,6 +140,8 @@ def patch_user(
     if payload.status is not None:
         entity.status = payload.status
     if payload.password is not None:
+        # Production-like: the new password must pass the one password policy, for every role (RC-B).
+        enforce_account_password_policy(payload.password, email=entity.email, name=entity.name)
         entity.password_hash = security_manager.hash_password(payload.password)
 
     db.flush()
@@ -151,6 +162,7 @@ def patch_user(
             "role": entity.role,
             "status": entity.status,
         },
+        metadata_json={"password_changed": payload.password is not None},
     )
 
     db.commit()

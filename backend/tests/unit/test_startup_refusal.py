@@ -1,6 +1,6 @@
 # File Path: backend/tests/unit/test_startup_refusal.py
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-16T12:00:00+08:00
+# Version: v0.3
 # Entry points refuse unsafe production settings with a plain explanation and exit code 1 (audit L-8),
 # and Alembic applies the same validation even when DATABASE_URL is set directly (audit L-7).
 # Repair cycle 2: settings with an invalid format are refused the same way (names only, no traceback), and
@@ -55,6 +55,8 @@ def _run(args: list[str], app_env: str) -> subprocess.CompletedProcess:
         pytest.param(["-m", "uvicorn", "app.main:app", "--port", "1"], id="api"),
         pytest.param(["-m", "app.worker"], id="worker"),
         pytest.param(["-m", "alembic", "upgrade", "head", "--sql"], id="alembic"),
+        # Root-cause fix 2026-12-16: the reset-password CLI is an entry point too.
+        pytest.param(["-m", "app.cli", "reset-password", "--email", "a@example.com"], id="cli"),
     ],
 )
 @pytest.mark.parametrize("app_env", ["production", "staging"])

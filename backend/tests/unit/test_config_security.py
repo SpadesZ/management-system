@@ -33,7 +33,8 @@ from app.core.security import SecurityManager
 SECURE_JWT = secrets.token_urlsafe(48)
 SECURE_MASTER_KEY = Fernet.generate_key().decode("utf-8")
 SECURE_ADMIN_PASSWORD = "A-long-admin-passphrase-2026"
-SECURE_DB_URL = "postgresql+psycopg2://llm_finops:S3cure-db-pass@db:5432/llm_finops"
+# Root-cause fix 2026-12-16: was "S3cure-db-pass" (zxcvbn estimate 10^10.4, now refused as easy to guess).
+SECURE_DB_URL = "postgresql+psycopg2://llm_finops:S3cure-db-pass-Qv7Lr4x@db:5432/llm_finops"
 SECURE_CORS = "https://finops.example.com"
 
 ENV_NAMES = [
@@ -273,7 +274,8 @@ def test_example_values_are_matched_without_case_or_whitespace(setting, value, n
         ("Abcdefgh1!x", False),  # 11 characters
         ("aaaaaaaaaaaa", False),  # one repeated character
         ("aaaaaaaaaA1!", False),  # 9 of 12 characters are the same
-        ("aaaaaaBc1!xy", True),  # exactly half is the same character: allowed
+        # exactly half is the same character: allowed (was "aaaaaaBc1!xy", 10^8.2 guesses, refused since 2026-12-16)
+        ("a7aQa!aZa%aK", True),
         ("changethispassword!", False),  # example value, different case
         # Repair cycle 2: the example value inside a longer password, and common base words.
         ("ChangeThisPassword!1", False),
@@ -401,7 +403,9 @@ def _db_url(password: str) -> str:
         ("admin1234567", False),
         # Since repair cycle 5 a common word with up to 3 letters added is refused (audit round 5, J N2):
         ("changeme2026x", False),
-        ("Changeme2026xyzq", True),  # 4 letters added: no longer "a common word with a small change"
+        # 4 letters added: no longer "a common word with a small change" (was "Changeme2026xyzq", 10^11.4 guesses,
+        # refused as guessable since 2026-12-16; the same 4 added letters with more digits and symbols)
+        ("Changeme-73!91#xyzq", True),
         ("postgres%31%32%33%34%35", False),  # percent-encoded in the URL: decodes to postgres12345
         # Repair cycle 2: common base words with digits and symbols, and the example value inside.
         ("Password2024!", False),
@@ -731,7 +735,7 @@ FULLWIDTH_ADMIN_EXAMPLE = "ＣｈａｎｇｅＴｈｉｓＰａｓｓｗｏｒ�
         ("aaaaaaaQb1!z", "repeated"),  # 7 of 12 characters are "a"
         ("Hbqmwtrzke1!", None),
         ("hbqmwtrzke1!", None),
-        ("aaaaaaBc1!xy", None),
+        ("a7aQa!aZa%aK", None),  # was "aaaaaaBc1!xy" (now refused as guessable)
         ("Ab-9!2-7#5$8", None),  # two letters in order are not a run (a run is at least 3)
         ("aBcD-4567-wXyZ", "keyboard_walk"),  # alphabet steps count as a walk, the letters alone are not a run
         ("Kx9 Qm2 Lp7 Zr", None),  # spaces are not keys of the walk table
@@ -829,7 +833,7 @@ def test_generated_master_keys_are_never_text():
         ("Zaq1@wsx3edc", "keyboard_walk"),
         ("Xq7-pL2_mZ9w", None),
         ("changeme2026x", "near_common_word"),
-        ("Changeme2026xyzq", None),
+        ("Changeme-73!91#xyzq", None),  # was "Changeme2026xyzq" (now refused as guessable)
     ],
 )
 def test_database_password_rule_that_refuses_each_value(password, issue):
@@ -942,7 +946,7 @@ def test_oracle_every_accepted_database_url_sends_the_checked_password(monkeypat
     from sqlalchemy.engine import make_url
 
     rng = random.Random(4)
-    strong = ["S3cure-db-pass", "Tr4il-Mix-Orbit-91", "Kx9-Qm2_Lp7!Zr4"]
+    strong = ["S3cure-db-pass-Qv7Lr4x", "Tr4il-Mix-Orbit-91", "Kx9-Qm2_Lp7!Zr4"]
     harmless = ["sslmode", "connect_timeout", "application_name", "options", "target_session_attrs"]
     decorations = WHITESPACE_AND_CONTROL + ["", "", ""]
     accepted = rejected = 0
@@ -1072,7 +1076,7 @@ def test_database_url_check_uses_the_parameters_libpq_will_use(monkeypatch):
 def test_effective_libpq_parameters_of_an_unusable_url_is_none():
     assert config.effective_libpq_parameters("not a url") is None
     assert config.effective_libpq_parameters("postgresql+psycopg2://u:p@db:abc/x") is None
-    assert config.effective_libpq_parameters(SECURE_DB_URL)["password"] == "S3cure-db-pass"
+    assert config.effective_libpq_parameters(SECURE_DB_URL)["password"] == "S3cure-db-pass-Qv7Lr4x"
 
 
 # Repair cycle 5 (audit round 5, reviewers I and J on 236e2bd).

@@ -1,7 +1,8 @@
 # File Path: backend/app/api/deps.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-16T12:00:00+08:00
+# Version: v0.2
 
+from types import SimpleNamespace
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Query, status
@@ -9,8 +10,10 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.errors import AUTH_UNAUTHORIZED, SCOPE_FORBIDDEN
-from app.core.rbac import permission_code_for_role
+from app.core.config import get_settings
+from app.core.errors import AUTH_UNAUTHORIZED, PASSWORD_POLICY_VIOLATION, SCOPE_FORBIDDEN
+from app.core.password_policy import account_password_issue, account_password_message
+from app.core.rbac import canonical_role_code, permission_code_for_role, role_code_of
 from app.core.security import security_manager
 from app.db.session import get_db_session
 from app.models.entities import Permission, Role, RolePermission, User
@@ -63,8 +66,8 @@ def _forbidden_exception() -> HTTPException:
 
 
 def _load_role_permission_codes(db: Session, role_code: str) -> set[str]:
-    normalized_role = str(role_code or "").strip().upper()
-    if not normalized_role:
+    normalized_role = role_code_of(SimpleNamespace(role=role_code))
+    if not normalized_role:  # not a registered role: no permissions
         return set()
 
     stmt = (
@@ -78,7 +81,7 @@ def _load_role_permission_codes(db: Session, role_code: str) -> set[str]:
 
 
 def require_roles(*allowed_roles: str):
-    allowed_role_set = {str(role or "").strip().upper() for role in allowed_roles if str(role or "").strip()}
+    allowed_role_set = {canonical_role_code(role) for role in allowed_roles}
     required_permission_codes = {
         code
         for code in (permission_code_for_role(role_code) for role_code in allowed_role_set)
@@ -95,6 +98,26 @@ def require_roles(*allowed_roles: str):
         return current_user
 
     return _checker
+
+
+def enforce_account_password_policy(password: str | None, *, email: str | None, name: str | None) -> None:
+    """In a production-like environment a password that becomes effective (create, update, register) must pass the
+    password policy, for every role (root-cause fix RC-B). HTTP 422 PASSWORD_POLICY_VIOLATION names the rule, never
+    the password. Development keeps accepting any password so local test fixtures keep working."""
+    if password is None or not get_settings().is_production_like:
+        return
+    issue = account_password_issue(password, email=email, name=name)
+    if issue is None:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail={
+            "error_code": PASSWORD_POLICY_VIOLATION.code,
+            "message": account_password_message(issue),
+            "reason": issue,
+            "retryable": PASSWORD_POLICY_VIOLATION.retryable,
+        },
+    )
 
 
 def get_pagination_query(
