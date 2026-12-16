@@ -64,7 +64,7 @@ python -m unittest discover -s backend/tests -p "test_smoke_live.py" -v
 
 On macOS or Linux use `python3` in the second command.
 
-Open [the app](http://localhost:5173) or [API docs](http://localhost:18001/docs). The seed login is `admin@example.com` / `ChangeThisPassword!`; change it before using the app with real data. When the same database is later started with `APP_ENV=production`, this account is moved to the `DEFAULT_ADMIN_PASSWORD` from `.env`, and any other active admin account that still has the example password stops the start.
+Open [the app](http://localhost:5173) or [API docs](http://localhost:18001/docs). The seed login is `admin@example.com` / `ChangeThisPassword!`; change it before using the app with real data. When the same database is later started with `APP_ENV=production`, this account is moved to the `DEFAULT_ADMIN_PASSWORD` from `.env`, and any other active account, of any role, that still has a public example password stops the start. In production every sign-in is also checked against the password policy: an account whose password is weak gets no token (HTTP 403 `AUTH_PASSWORD_CHANGE_REQUIRED`) until an admin or `python -m app.cli reset-password --email <email>` sets a new one (see 帳號密碼與角色 below).
 
 The local preview covers login and a recorded approval decision. Current
 smoke-check scope and setup limits are listed in the validation notes below.
@@ -135,16 +135,21 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 - `DEBUG` 必須是 `false`
 - `JWT_SECRET_KEY` 不能是範例值，也不能包含範例值或它的變體（仿字、全形字、改一兩個字、範例的字依序出現但中間夾其他字，例如 `replace-with-a-very-strong-secret-2026!`）；至少 32 字元、至少 8 種不同字元，不能有超過一半是同一個字元，不能是一小段重複組成（例如 `abcdefgh` 重複 4 次），不能大半是依序字元（`abcdef`、`123456`）、常見字（`secret` 重複）或鍵盤上相鄰的鍵（`qwerty`、`1qaz2wsx`）。建議 `python -c "import secrets; print(secrets.token_urlsafe(48))"`
 - `MASTER_ENCRYPTION_KEY` 不能是範例值；必須能直接建立 `cryptography` 的 `Fernet(key)`（32-byte URL-safe base64），不能是全零或幾乎全同的位元組，解碼後的 32 個位元組不能有 28 個以上是可列印的文字（例如把 `0123456789abcdef` 重複兩次再 base64），也不能是依序遞增或遞減的位元組（`bytes(range(32))`）
-- `DEFAULT_ADMIN_PASSWORD` 不能是範例值，也不能包含範例值或它的變體（例如 `ChangeThisPassword!1`、`ChangeThisPassw0rd!`、`Ch@ngeTh1sP@ssw0rd!`、全形字版本、改一兩個字、中間夾其他字 `Change-This-New-Passw0rd`）；只有前 72 個位元組會用來登入（bcrypt），所以檢查的是前 72 個位元組；不能是一小段重複（`Password!Password!`、`Aa1!Aa1!Aa1!`、字母是重複的 `Admin@Admin@123`）；至少 12 字元，小寫、大寫、數字、符號 4 類中至少 3 類，不能有超過一半是同一個字元，不能只是常見字加數字或符號（見下），字母不能只是鍵盤列或字母順序（`Qwer-9!2-7#5`），也不能大半是鍵盤上相鄰的鍵或依序字元（`1qaz@WSX3edc`、`1q2w3e4r!Q@W`、`Aa123456!@#$`、`Aa123456789!`）
-- 資料庫密碼：`DATABASE_URL` 內的密碼，以及有設定時的 `POSTGRES_PASSWORD`，都必須至少 12 字元，不能包含範例值 `llm_finops` 或它的變體，不能只是常見字加數字或符號（或再多加最多 3 個字母），不能是鍵盤順序，不能大半是同一個字元或一小段重複（`111111111111`、`postgrespostgres`）。檢查前會先做 PostgreSQL 登入時做的 SASLprep 正規化（去掉軟連字號等看不見的字元、全形轉半形），因為伺服器比對的是正規化後的密碼
+- `DEFAULT_ADMIN_PASSWORD` 不能是範例值，也不能包含範例值或它的變體（例如 `ChangeThisPassword!1`、`ChangeThisPassw0rd!`、`Ch@ngeTh1sP@ssw0rd!`、全形字版本、改一兩個字、中間夾其他字 `Change-This-New-Passw0rd`）；只有前 72 個位元組會用來登入（bcrypt），所以檢查的是前 72 個位元組；不能是一小段重複（`Password!Password!`、`Aa1!Aa1!Aa1!`、字母是重複的 `Admin@Admin@123`）；至少 12 字元，小寫、大寫、數字、符號 4 類中至少 3 類，不能有超過一半是同一個字元，不能只是常見字加數字或符號（見下），字母不能只是鍵盤列或字母順序（`Qwer-9!2-7#5`），也不能大半是鍵盤上相鄰的鍵或依序字元（`1qaz@WSX3edc`、`1q2w3e4r!Q@W`、`Aa123456!@#$`、`Aa123456789!`）；以上都通過後，還要通過 zxcvbn 強度估計：估計猜中次數至少 10^12（管理員 email、名稱、產品名 `llm_finops`、`TokenButler` 與範例值算成攻擊者已知的字），所以 `Batman-2026!`、`Summer2026!!` 也拒絕（2026-12-16 根因修正，MS-D47）
+- 資料庫密碼：`DATABASE_URL` 內的密碼，以及有設定時的 `POSTGRES_PASSWORD`，都必須至少 12 字元，不能包含範例值 `llm_finops` 或它的變體，不能只是常見字加數字或符號（或再多加最多 3 個字母），不能是鍵盤順序，不能大半是同一個字元或一小段重複（`111111111111`、`postgrespostgres`），也要通過 zxcvbn 強度估計（至少 10^12 次，資料庫使用者、資料庫名稱、主機算已知字）。檢查前會先做 PostgreSQL 登入時做的 SASLprep 正規化（去掉軟連字號等看不見的字元、全形轉半形），因為伺服器比對的是正規化後的密碼
 - `DATABASE_URL` 只接受 `postgresql+psycopg2://`（或 `postgresql://`）且要包含密碼、埠必須是 1～65535 的數字；查詢參數不能帶連線憑證（`password`、`passfile`、`service`、`servicefile`，鍵名前後加空白或控制字元也算），查詢參數名稱只能是小寫英文字母與底線。檢查時用 psycopg2 與 libpq 實際組出並解析的連線字串，確認 libpq 會送出的密碼就是被檢查的那個
-- 常見字清單（`backend/app/core/config.py` 的 `COMMON_PASSWORD_BASE_WORDS`）：`password`、`admin`、`changeme`、`welcome`、`qwerty`、`letmein`、`llm_finops`、`postgres`、`root`、`secret`，修正循環 4 加上外洩密碼清單最常見的 `supersecret`、`iloveyou`、`monkey`、`dragon`、`sunshine`、`princess`、`football`、`baseball`、`master`、`shadow`、`superman`、`trustno`。比對方式：密碼轉小寫、去掉所有數字與符號後（仿字與全形字先換回字母），**整個**等於清單中的字就拒絕（`Password2024!`、`Welcome#2026`、`P@ssw0rd2024!` 拒絕）；修正循環 5 起，清單中 5 個字母以上的字再多最多 3 個字母、或改一個字母也拒絕（`Welcome@2026x`、`P@ssw0rd123x`），多 4 個字母以上就不算（`MyPassword-is-long!7` 接受）。清單刻意很短，只擋最常見的選擇，不是字典檢查：不在清單上的常見字（例如 `Batman-2026!`、`Summer2026!!`）目前仍接受，完整的外洩密碼清單比對登記為 MS-D47，在 M1 處理
+- 常見字清單（`backend/app/core/config.py` 的 `COMMON_PASSWORD_BASE_WORDS`）：`password`、`admin`、`changeme`、`welcome`、`qwerty`、`letmein`、`llm_finops`、`postgres`、`root`、`secret`，修正循環 4 加上外洩密碼清單最常見的 `supersecret`、`iloveyou`、`monkey`、`dragon`、`sunshine`、`princess`、`football`、`baseball`、`master`、`shadow`、`superman`、`trustno`。比對方式：密碼轉小寫、去掉所有數字與符號後（仿字與全形字先換回字母），**整個**等於清單中的字就拒絕（`Password2024!`、`Welcome#2026`、`P@ssw0rd2024!` 拒絕）；修正循環 5 起，清單中 5 個字母以上的字再多最多 3 個字母、或改一個字母也拒絕（`Welcome@2026x`、`P@ssw0rd123x`），多 4 個字母以上就不算（`MyPassword-is-long!7` 接受）。清單刻意很短，只擋最常見的選擇；不在清單上的常見字（例如 `Batman-2026!`、`Summer2026!!`）由 zxcvbn 強度估計擋下（2026-12-16 起，MS-D47 已修）。zxcvbn（`zxcvbn==4.5.0`，MIT、純 Python、離線）內含常見密碼、英文字、姓名、日期、鍵盤樣式的估計，不連網
 - `CORS_ALLOWED_ORIGINS` 每個來源都必須是 `https://host[:port]`，主機名稱的每一段都要是合法標籤（英數字與連字號、1～63 字元、不以連字號開頭或結尾，所以 `https://.`、`https://..`、`https://a..b` 都拒絕）；不接受 `*`、`null`、萬用字元、路徑或 `http://`（留空 = 不開放跨來源）
 - 不認得的 `APP_ENV` 也會被拒絕
 
 API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic upgrade` 都會做這個檢查；被拒絕時只印出說明（沒有 Python traceback），結束碼 1。設定值格式錯誤（例如 `DEBUG=' true'`）也一樣：只列出設定名稱與錯誤類型、不印出值、結束碼 1。Alembic 連線用的就是通過檢查的那個設定物件的 `database_url`（`DATABASE_URL` 不分大小寫、也可來自 `.env`），不會另外讀環境變數。開發環境用 `.env.example` 的範例值仍可啟動，只會記警告。
 
-資料庫裡已有的管理員帳號：如果資料庫先用開發模式跑過，種子管理員 `DEFAULT_ADMIN_EMAIL` 會是範例密碼 `ChangeThisPassword!`。正式類環境啟動時（設定檢查通過後），這個帳號若仍是範例密碼，會改成設定的 `DEFAULT_ADMIN_PASSWORD`（記一筆警告，不印密碼）；其他仍是範例密碼的有效 ADMIN 帳號會讓 API 與 worker 拒絕啟動、列出帳號 email、結束碼 1，要先在開發模式改密碼或停用該帳號（MS-D52）。
+帳號密碼與角色（2026-12-16 根因修正，說明見 `docs/M0_S1_Root_Cause.md`）：
+- 同一套密碼政策（上面 `DEFAULT_ADMIN_PASSWORD` 的全部規則加 zxcvbn 估計；帳號自己的 email 與名稱也算已知字）用在每個密碼生效或被使用的地方。正式類環境：`POST /users`、`PATCH /users/{id}`、`POST /auth/register` 的弱密碼回 422 `PASSWORD_POLICY_VIOLATION`；**登入**時密碼正確但不合格，不發 token，回 403 `AUTH_PASSWORD_CHANGE_REQUIRED`，並寫一筆稽核 `AUTH_LOGIN_PASSWORD_CHANGE_REQUIRED`。所有角色都一樣，停用後再啟用的帳號也一樣。開發類環境不檢查帳號密碼（本機與 CI 的測試資料照舊可用）。
+- 正式類環境啟動時，每個啟用中的帳號（所有角色）都會試專案公開的範例密碼（`ChangeThisPassword!`、`llm_finops`、`Passw0rd!`）。種子管理員 `DEFAULT_ADMIN_EMAIL` 若是範例密碼，改成設定的 `DEFAULT_ADMIN_PASSWORD`（寫稽核、不印密碼）；其他帳號讓 API 與 worker 拒絕啟動、列出 email 與角色、結束碼 1（MS-D52、MS-D59）。帳號很多時這一步會讓啟動變慢（每個帳號 3 次 bcrypt）。
+- 重設密碼（被登入檢查擋下或讓啟動失敗的帳號）：`python -m app.cli reset-password --email <email>`，新密碼從標準輸入讀（終端機上不回顯；也可以 `printf '%s\n' "$NEW_PASSWORD" | python -m app.cli reset-password --email <email>`），套用同一密碼政策（所有環境），寫稽核 `USER_PASSWORD_RESET`。容器：`docker compose run --rm backend python -m app.cli reset-password --email <email>`。結束碼：0 成功，1 被拒（設定不安全、密碼不合格、找不到帳號）。
+- 角色只能是 `ADMIN`、`AUDITOR`、`EMPLOYEE`、`FINANCE`、`MANAGER`、`SECURITY`。API 收到 ` admin ` 會存成 `ADMIN`，其他值回 422；migration `5b7e2c9d4a13` 把既有的寫法正規化（寫稽核）並加 CHECK constraint；有未登記的角色值時 migration 失敗、列出 user id、不改資料，要先把那些帳號設成已登記的角色（MS-D58）。
+- 改 `DEFAULT_ADMIN_EMAIL` 後，種子會用下一個沒人用的員工編號（`ADMIN0002`…）建立新管理員（MS-D61）。
 
 `APP_ENV` 的預設與 `test`：
 - 沒有設定 `APP_ENV`（環境變數、`.env` 都沒有）時，預設是 `development`，**不做任何正式環境檢查**；啟動時會記一筆 warning「APP_ENV is not set」。這是為了讓本機開發與 CI 不用多設變數；要求一定要設 `APP_ENV` 會改變現有行為，登記為已知缺陷 MS-D37（M1 處理）。
@@ -189,4 +194,4 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 - Email：`admin@example.com`
 - Password：`ChangeThisPassword!`
 
-首次啟動後請立即修改密碼。
+首次啟動後請立即修改密碼。這是公開的範例密碼：正式類環境啟動時種子管理員會改成 `DEFAULT_ADMIN_PASSWORD`，其他用它的啟用帳號會讓啟動失敗，登入時也會被拒（見「帳號密碼與角色」）。
