@@ -6,6 +6,7 @@
 # FINAL_ACTIVATION_CANDIDATE：內容凍結，不在同一版本號內修訂；要改就發新的候選號。
 # FAILED：最終審查未通過的候選；內容、凍結清單與審查證據原封保留，不能再啟用。
 # 候選版通過審查但在啟用前由新候選號取代時標 SUPERSEDED＋never_activated（例：SAI-MS v1.2.0-rc.2）。
+# 啟用後的修正案（v1.2.1 起）：生效版本與它的版本區塊不改；修正發新版本號（例：SAI-MS v1.2.1-rc.1 修正生效的 v1.2.0-rc.3），新版本啟用時原 ACTIVE 版改 SUPERSEDED（docs/SAI.md 第 18.2 節、第 19.8 節）。
 # 啟用程序（docs/SAI.md 第 18.2 節、第 20.1 節）：Owner 以自己的話核准版本號＋完整 commit SHA；在該 SHA 上核對
 #   每個規範引用的 blob 與 sha256；填 approval_record；status 改 ACTIVE、active_version 指向它；
 #   用一個只改本檔與 PROJECT_STATE.md 的 commit 記錄。
@@ -20,6 +21,98 @@ state_entry: PROJECT_STATE.md
 active_version: "SAI-MS v1.2.0-rc.3"   # 生效 SHA：1c3e5b94a941291919fe5b96908f50423b86e34b（approval_record.candidate_commit）
 
 versions:
+  - id: "SAI-MS v1.2.1-rc.1"
+    status: FINAL_ACTIVATION_CANDIDATE   # 未核准、未啟用；只修 MS-RC3-REVIEW N-1（docs/SAI.md 第 19.8 節）。生效版本仍是 SAI-MS v1.2.0-rc.3
+    proposed_at: "2026-12-16"
+    proposed_on_branch: arch-contract-v2
+    proposed_on_parent_commit: a4892d246090d3107e3b3164934e469c5221cbe5   # rc.3 啟用 commit
+    amends_active_version: "SAI-MS v1.2.0-rc.3"   # 啟用時依第 18.2 節第 3 項，rc.3 改 SUPERSEDED
+    regression_baseline_commit: 7d625bc1e07719f865ecf4f46b2f390e91a64fdc   # MS-R4（92 分）
+    regression_baseline_commits_additional: [65946e2876d271a71c04954d9c318b4934eda362, 1c3e5b94a941291919fe5b96908f50423b86e34b]   # rc.2 內容；生效的 rc.3 內容
+    freeze_manifest: docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml   # 候選 commit 的完整 SHA 記在這裡（docs/SAI.md 第 20.9 節）
+    amendment_record: docs/SAI.md 第 19.8 節
+    consistency_check: python3 tools/sai_check/check.py   # 預期最後一行 RESULT: PASS
+    owner_authorizations: docs/sai-owner-authorizations.json   # 目前沒有任何授權
+    approved_at: null
+    activated_at: null
+    approved_by: null
+    spec_commit: null   # 啟用時 = approval_record.candidate_commit
+    approval_record:    # docs/SAI.md 第 20.1 節；全部欄位由 Owner 核准後填入，現在全是 null
+      version_id: null
+      candidate_commit: null        # 完整 40 字元 SHA；短 SHA、分支名、標籤都不算
+      freeze_manifest: null
+      normative_refs_verified: null # 在 candidate_commit 上重算每個規範引用的 blob 與 sha256 的結果
+      approved_by: null             # 只有 Owner
+      approved_at: null
+      approval_statement: null      # Owner 原話，必須同時寫出版本號與完整 SHA
+      approval_evidence: null
+      chief_auditor_review: null    # 報告位置、結論、受審 SHA（= candidate_commit）
+      activation_criteria_check: null
+      open_decisions_not_effective: null   # 啟用當下的未決決定清單，全部「未生效」（第 20.2 節）
+    normative_refs:
+      - path: docs/SAI.md
+        note: 入口
+        blob: fb2ea671cfa6a5fdae91d42c98b5a0168ecab30d
+        sha256: 51e9deb35a772a3a6b60d8e1bae99eacff2cee21cc1a686a9c90744b407cab05
+      - path: docs/SAI_Product_Experience_and_Engineering.md
+        note: 附錄 P 入口（第 P0～P3、P4.2～P8、P10 節）
+        blob: ba2c7f7d74f0abaef9a17076187661d47a7afc89
+        sha256: 6fa469b8b3655e600134e2fbd00ecd6b7391af7d4a00ae73bd39008249a1b526
+      - path: docs/sai-p/P4_Screen_Specs.md
+        note: 附錄 P 第 P4 節畫面規格
+        blob: 160b0126d01f87ca0b0d9e03e59a4a62485dfde6
+        sha256: 1ad5b58260ee1dd79dc01a4a213aea87e5eb9d00fe1baa848f84f52df92be4e9
+      - path: docs/sai-p/P9_Traceability.md
+        note: 附錄 P 第 P9 節追溯表
+        blob: 6c34cc38586a4a61a44971492b926455732ba658
+        sha256: 6c0ab148b73bd0ca0967628f62bd9e22078ef96713aac7a7658b925c5181e6ea
+      - path: docs/sai-p/P11_Outbound_Connection_Security.md
+        note: 附錄 P 第 P11 節出站連線安全契約
+        blob: c2bf130fb28fa801337acb57b7fa298b9a32cce4
+        sha256: ed8c624eec39e0ac149806a734cc310c909f41c05a1a137f80d5f34d12063386
+      - path: docs/LLM_API_FinOps_V1.1_Strict_Plan.md
+        version: "v1.1.0 + §25 架構契約 v2（Owner 2026-12-12 核准）"
+        sections: "§25 全部；§1～21、§23～24 中未被 §25 取代的部分"
+        historical_sections: "§22 W1～W10 工期表；docs/SAI.md 第 17 節列出的被取代條文"
+        blob: 1d3b7767791caae80808c5c56f38a65293a5d631
+        sha256: 876aefda3803127f675a04021e231152617a5f73b2d87586c8e80e386f7b30f5
+      - path: docs/M0_Acceptance_Matrix.md
+        version: "2026-12-11 凍結版（內容不可改）"
+        blob: 70a4e799f15d4bc7f47fd8cd88a6b14f25b1576a
+        sha256: 225a8edb7978adccbccbb264f27c72c2a187e9a2140abbe9cade8d38f5bc0197
+    supporting_refs:
+      - path: docs/Known_Defects.md
+        blob: 73bdf73924e397f5a488c767a7e76ed5199a441a
+        note: 缺陷狀態的權威來源
+      - path: docs/Threat_Model_and_Boundaries.md
+        blob: 53df5c136afcbf35bbcfa105379fb50e005caf3b
+      - path: README.md
+        blob: f5f6559e3ddcce35db93dbc4e92e6cb135c886dc
+      - path: docs/Runbook_Backup_Restore.md
+        blob: 6d43b8f07b03e9527c7bc74f0e2ed940aca31c78
+      - path: docs/Restore_Drill_Log.md
+        blob: 8ebe822b971508815d0f31366ffdae419f3e927f
+      - path: docs/evidence/npm-audit-2026-12-11.txt
+        blob: d958c49e513eac284d51327e17ea818c277dcae6
+      - path: docs/evidence/pip-audit-2026-12-11.txt
+        blob: 800a43e9a7abb4e80c9e30be2654ce7c9e9f68b3
+      - path: user使用流程.md
+        blob: d0f04d540dc50f31cf96911eb73151da3439fc53
+      - path: tools/sai_check/
+        note: 一致性與回歸檢查器；各檔雜湊記在凍結清單 checker_refs
+    record_refs:
+      - path: docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml
+        note: 凍結清單（RECORD，非規範）；本檔只以路徑引用它，避免雜湊互相引用
+      - path: docs/sai-owner-authorizations.json
+        note: Owner 對刻意刪除或放寬的逐項授權（RECORD）；目前為空
+      - path: PROJECT_STATE.md
+        note: 動態狀態（描述性，非規範來源；docs/SAI.md 第 20.6 節）
+    historical_refs:
+      - path: docs/GoLive_Acceptance_Checklist.md
+      - path: GoLive_Acceptance_Checklist.md
+      - path: TokenButler_開發設計規劃說明書.pdf
+      - path: docs/Workflow_Packaging_Review_2026-05-25.md
+
   - id: "SAI-MS v1.2.0-rc.3"
     status: ACTIVE   # Owner 2026-12-16 核准（版本號＋完整 SHA）；生效內容 = approval_record.candidate_commit
     proposed_at: "2026-12-15"

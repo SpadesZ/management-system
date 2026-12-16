@@ -183,9 +183,14 @@ class Integrity(unittest.TestCase):
         self.assertTrue(has(res, 'PRESERVED', path), res.fails)
 
     def test_activation_without_approval_fails(self):
+        # v1.2.1: active_version must equal the recorded Owner approval (rc.3); pointing it at any
+        # other version (the candidate under check, or the superseded rc.2) fails.
         act = read(F['active'])
-        res = run({F['active']: replace_once(act, 'active_version: null', 'active_version: "SAI-MS v1.2.0-rc.2"')})
-        self.assertTrue(has(res, 'ACTIVE', 'active_version'), res.fails)
+        for other in (CFG['candidate_version'], 'SAI-MS v1.2.0-rc.2'):
+            with self.subTest(version=other):
+                res = run({F['active']: replace_once(act, '\nactive_version: "%s"' % CFG['active']['version'],
+                                                     '\nactive_version: "%s"' % other)})
+                self.assertTrue(has(res, 'ACTIVE', 'active_version'), res.fails)
 
     def test_deferred_decision_without_gate_fails(self):
         sai = read(F['sai'])
@@ -372,6 +377,154 @@ class Rc3Regression(unittest.TestCase):
         changed = act[:s] + blk.replace(m.group(1), '0' * 40, 1) + act[e:]
         res = run({F['active']: changed})
         self.assertTrue(has(res, 'PRESERVED', 'SAI-MS v1.2.0-rc.2'), res.fails)
+
+
+def version_block_span(text, vid):
+    s = text.index('  - id: "%s"' % vid)
+    m = re.search(r'^  - id: ', text[s + 5:], re.M)
+    return s, (s + 5 + m.start()) if m else len(text)
+
+
+class V121ActiveVersion(unittest.TestCase):
+    """v1.2.1: exactly one ACTIVE version, equal to the recorded Owner approval; its record is frozen."""
+
+    def test_active_version_null_fails(self):
+        act = read(F['active'])
+        res = run({F['active']: replace_once(act, '\nactive_version: "%s"' % CFG['active']['version'], '\nactive_version: null')})
+        self.assertTrue(has(res, 'ACTIVE', 'active_version'), res.fails)
+
+    def test_candidate_marked_active_fails(self):
+        act = read(F['active'])
+        s, e = version_block_span(act, CFG['candidate_version'])
+        blk = act[s:e]
+        bad = act[:s] + blk.replace('    status: FINAL_ACTIVATION_CANDIDATE', '    status: ACTIVE', 1) + act[e:]
+        res = run({F['active']: bad})
+        self.assertTrue(has(res, 'ACTIVE', 'ACTIVE 版本'), res.fails)
+        self.assertTrue(has(res, 'ACTIVE', CFG['candidate_version'], '狀態 ACTIVE'), res.fails)
+
+    def test_rc3_block_edit_fails(self):
+        act = read(F['active'])
+        s, e = version_block_span(act, CFG['active']['version'])
+        blk = act[s:e]
+        bad = act[:s] + blk.replace('兩個中風險列為實作前必修。"', '兩個中風險列為實作前必修（已處理）。"', 1) + act[e:]
+        res = run({F['active']: bad})
+        self.assertTrue(has(res, 'PRESERVED', CFG['active']['version'], '整個版本區塊'), res.fails)
+
+    def test_rc3_approval_sha_changed_fails(self):
+        act = read(F['active'])
+        s, e = version_block_span(act, CFG['active']['version'])
+        blk = act[s:e]
+        cc = CFG['active']['candidate_commit']
+        bad = act[:s] + blk.replace('      candidate_commit: %s' % cc, '      candidate_commit: %s' % ('0' * 40), 1) + act[e:]
+        res = run({F['active']: bad})
+        self.assertTrue(has(res, 'ACTIVE', 'approval_record'), res.fails)
+        self.assertTrue(has(res, 'PRESERVED', CFG['active']['version']), res.fails)
+
+    def test_rc3_approval_statement_without_sha_fails(self):
+        act = read(F['active'])
+        cc = CFG['active']['candidate_commit']
+        s, e = version_block_span(act, CFG['active']['version'])
+        blk = act[s:e]
+        stmt = re.search(r'      approval_statement: "[^"]*"', blk).group(0)
+        bad = act[:s] + blk.replace(stmt, stmt.replace(cc, cc[:7]), 1) + act[e:]
+        res = run({F['active']: bad})
+        self.assertTrue(has(res, 'ACTIVE', '原話', cc), res.fails)
+
+    def test_second_rc3_entry_fails(self):
+        act = read(F['active'])
+        s, e = version_block_span(act, CFG['active']['version'])
+        res = run({F['active']: act[:e] + act[s:e] + act[e:]})
+        self.assertTrue(has(res, 'ACTIVE', '重複登記'), res.fails)
+
+    def test_rc3_freeze_manifest_modified_fails(self):
+        path = CFG['active']['freeze_manifest']
+        res = run({path: read(path) + '\n'})
+        self.assertTrue(has(res, 'PRESERVED', path), res.fails)
+
+
+class V121Regression(unittest.TestCase):
+    """v1.2.1: the active rc.3 content (1c3e5b9) is a regression base."""
+
+    def test_rc3_only_requirement_removal_fails(self):
+        main, p9 = read(F['main']), read(F['p9'])
+        res = run({F['main']: replace_once(main, row(main, '| MS-BE-046 |') + '\n', ''),
+                   F['p9']: replace_once(p9, row(p9, '| MS-BE-046 |') + '\n', '')})
+        self.assertTrue(has(res, 'requirement_removed', 'MS-BE-046', CFG['active']['candidate_commit'][:12]), res.fails)
+
+    def test_rc3_screen_assertion_reduction_fails(self):
+        p4 = read(F['p4'])
+        # S-010 items 11 and 12 exist only since rc.3; removing them drops below the rc.3 count
+        # (13) but not below 7d625bc or 65946e2, so only the new base 1c3e5b9 catches it.
+        s = p4.index('  11. auto（rc.3）：勾選「這是共用電腦」登入')
+        e = p4.index('  13. auto（rc.3）：MFA 頁「改用復原碼」')
+        res = run({F['p4']: p4[:s] + p4[e:]})
+        self.assertTrue(has(res, 'acceptance_reduced', 'S-010', CFG['active']['candidate_commit'][:12]), res.fails)
+
+
+class V121N1(unittest.TestCase):
+    """v1.2.1 (MS-RC3-REVIEW N-1): recovery clears the unknown-source state and gives a bound known source."""
+
+    def test_recovery_allowance_section_removal_fails(self):
+        main = read(F['main'])
+        sec = section_text(main, r'^### P6\.14\.1', r'^## P7\.')
+        res = run({F['main']: replace_once(main, sec, '')})
+        self.assertTrue(has(res, 'phrase_removed', 'N1-P6.14.1'), res.fails)
+        self.assertTrue(has(res, 'ANCHOR', 'P6.14.1'), res.fails)
+
+    def test_clearing_on_recovery_removed_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, '清除該帳號 P6.6 的未知來源計數與全部來源鎖（範圍與 EP-C2 解鎖相同），並', '')})
+        self.assertTrue(has(res, 'phrase_removed', 'N1-P6.14', '清除該帳號 P6.6 的未知來源計數'), res.fails)
+
+    def test_allowance_skipping_mfa_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, '密碼（復原時設的新密碼）；必要 MFA 角色的 MFA；', '帶許可時可略過 MFA；')})
+        self.assertTrue(has(res, 'phrase_removed', 'N1-P6.14.1', '必要 MFA 角色的 MFA'), res.fails)
+        self.assertTrue(has(res, 'phrase_reintroduced', 'N1-P6.14.1-no-bypass', '可略過 MFA'), res.fails)
+
+    def test_allowance_lifetime_extended_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, '自發放起 30 分鐘【假設】，絕對效期，使用不會延長', '自發放起 30 天，使用時延長')})
+        self.assertTrue(has(res, 'phrase_removed', 'N1-P6.14.1', '30 分鐘'), res.fails)
+        self.assertTrue(has(res, 'phrase_reintroduced', 'N1-P6.14.1-no-bypass', '使用時延長'), res.fails)
+
+    def test_allowance_failure_budget_raised_fails(self):
+        main = read(F['main'])
+        res = run({F['main']: replace_once(main, '經它失敗累計 3 次即作廢', '經它失敗累計 30 次即作廢')})
+        self.assertTrue(has(res, 'phrase_removed', 'N1-P6.14.1', '3 次即作廢'), res.fails)
+
+    def test_sustained_attack_acceptance_removed_fails(self):
+        main = read(F['main'])
+        s = main.index('10. （v1.2.1，MS-RC3-REVIEW N-1：持續低速攻擊下只有一位 ADMIN）')
+        e = main.index('\n', s) + 1
+        res = run({F['main']: main[:s] + main[e:]})
+        self.assertTrue(has(res, 'phrase_removed', 'N1-P6.14', '測試時鐘跑 7 天'), res.fails)
+
+    def test_max_24h_correction_removed_fails(self):
+        main = read(F['main'])
+        s = main.index('【v1.2.1 更正（MS-RC3-REVIEW N-1）】')
+        e = main.index('這是唯一新增的出路，沒有其他繞過方式', s) + len('這是唯一新增的出路，沒有其他繞過方式')
+        res = run({F['main']: main[:s] + main[e:]})
+        self.assertTrue(has(res, 'phrase_removed', 'N1-P6.6', '等待不會結束'), res.fails)
+
+    def test_requirement_text_reverted_fails(self):
+        main = read(F['main'])
+        cur = row(main, '| MS-BE-046 |')
+        old = row(git_show(CFG['active']['candidate_commit'], F['main']), '| MS-BE-046 |')
+        res = run({F['main']: replace_once(main, cur, old)})
+        self.assertTrue(has(res, 'phrase_removed', 'N1-MS-BE-046'), res.fails)
+
+    def test_s010_recovery_login_copy_removed_fails(self):
+        p4 = read(F['p4'])
+        s = p4.index('- **復原完成後的登入**')
+        e = p4.index('\n', s) + 1
+        res = run({F['p4']: p4[:s] + p4[e:]})
+        self.assertTrue(has(res, 'phrase_removed', 'N1-S-010', '仍要新密碼與兩步驟驗證'), res.fails)
+
+    def test_owner_confirmation_rows_required(self):
+        sai = read(F['sai'])
+        res = run({F['sai']: replace_once(sai, row(sai, '| OC-9 |') + '\n', '')})
+        self.assertTrue(has(res, 'REQUIRED', 'OC-9'), res.fails)
 
 
 if __name__ == '__main__':

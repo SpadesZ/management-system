@@ -3,11 +3,26 @@
   "purpose": "Fixed inputs for tools/sai_check/check.py. Changing this file changes what the checker enforces; it is hashed in the freeze manifest and must be reviewed like a normative change.",
   "base_commit": "7d625bc1e07719f865ecf4f46b2f390e91a64fdc",
   "regression_bases": [
-    "65946e2876d271a71c04954d9c318b4934eda362"
+    "65946e2876d271a71c04954d9c318b4934eda362",
+    "1c3e5b94a941291919fe5b96908f50423b86e34b"
   ],
-  "candidate_version": "SAI-MS v1.2.0-rc.3",
-  "freeze_manifest": "docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml",
+  "candidate_version": "SAI-MS v1.2.1-rc.1",
+  "freeze_manifest": "docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml",
   "owner_authorizations": "docs/sai-owner-authorizations.json",
+  "active": {
+    "note": "v1.2.1 起：恰好一個 ACTIVE 版本，等於這筆 Owner 核准（docs/SAI.md 第 18.2、20.1 節）。改這裡等於改核准紀錄，必須有 Owner 新的核准原話。",
+    "version": "SAI-MS v1.2.0-rc.3",
+    "candidate_commit": "1c3e5b94a941291919fe5b96908f50423b86e34b",
+    "freeze_manifest": "docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml",
+    "activation_commit": "a4892d246090d3107e3b3164934e469c5221cbe5",
+    "activation_commit_allowed_paths": [
+      "docs/SAI_ACTIVE.yaml",
+      "PROJECT_STATE.md"
+    ],
+    "statement_must_contain": [
+      "rc.3"
+    ]
+  },
   "files": {
     "sai": "docs/SAI.md",
     "main": "docs/SAI_Product_Experience_and_Engineering.md",
@@ -39,21 +54,30 @@
     "docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml": "bd44ea165493e1787d8115327976a7a2dab439d5",
     "docs/sai-freeze/SHA-REWRITE-2026-12-14.tsv": "bd44ea165493e1787d8115327976a7a2dab439d5",
     "docs/evidence/npm-audit-2026-12-11.txt": "bd44ea165493e1787d8115327976a7a2dab439d5",
-    "docs/evidence/pip-audit-2026-12-11.txt": "bd44ea165493e1787d8115327976a7a2dab439d5"
+    "docs/evidence/pip-audit-2026-12-11.txt": "bd44ea165493e1787d8115327976a7a2dab439d5",
+    "docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml": "8c9ccfae292b1a2257a9454cdf4526463e6f3cc1"
   },
   "preserved_version_blocks": {
     "SAI-MS v1.2.0-rc.2": "bd44ea165493e1787d8115327976a7a2dab439d5",
     "SAI-MS v1.2.0-rc.1": "bd44ea165493e1787d8115327976a7a2dab439d5"
   },
+  "preserved_version_blocks_verbatim": {
+    "SAI-MS v1.2.0-rc.3": "a4892d246090d3107e3b3164934e469c5221cbe5",
+    "SAI-MS v1.2.0-rc.2": "a4892d246090d3107e3b3164934e469c5221cbe5",
+    "SAI-MS v1.2.0-rc.1": "a4892d246090d3107e3b3164934e469c5221cbe5",
+    "SAI-MS v1.1.0": "a4892d246090d3107e3b3164934e469c5221cbe5",
+    "SAI-MS v1.0.0": "a4892d246090d3107e3b3164934e469c5221cbe5"
+  },
   "version_status": {
-    "SAI-MS v1.2.0-rc.3": "FINAL_ACTIVATION_CANDIDATE",
+    "SAI-MS v1.2.1-rc.1": "FINAL_ACTIVATION_CANDIDATE",
+    "SAI-MS v1.2.0-rc.3": "ACTIVE",
     "SAI-MS v1.2.0-rc.2": "SUPERSEDED",
     "SAI-MS v1.2.0-rc.1": "FAILED",
     "SAI-MS v1.1.0": "SUPERSEDED",
     "SAI-MS v1.0.0": "WITHDRAWN"
   },
   "record_commit_allowed_paths": [
-    "docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml",
+    "docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml",
     "PROJECT_STATE.md"
   ],
   "expected_counts": {
@@ -433,6 +457,144 @@
         "LAST_ADMIN_PROTECTED",
         "SELF_RECOVERY_FORBIDDEN"
       ]
+    },
+    {
+      "id": "N1-P6.6",
+      "file": "main",
+      "start": "^### P6\\.6 ",
+      "end": "^### P6\\.6\\.1",
+      "phrases": [
+        "上限期間另外接受帶有效「復原綁定登入許可」的請求",
+        "清除該帳號的未知來源計數與全部來源鎖（範圍與 EP-C2 解鎖相同）",
+        "本狀態**沒有**最長期限",
+        "【v1.2.1 更正（MS-RC3-REVIEW N-1）】",
+        "等待不會結束",
+        "R2 復原碼要先通過 EP-A1",
+        "攻擊者沒有這個許可，仍受上限限制",
+        "13. （v1.2.1，MS-RC3-REVIEW N-1）"
+      ]
+    },
+    {
+      "id": "N1-P6.6.1-issuance",
+      "file": "main",
+      "start": "^### P6\\.6\\.1",
+      "end": "^### P6\\.7",
+      "line": "^\\| 發放條件 \\|",
+      "phrases": [
+        "SSO 登入、接受邀請、帳號復原（P6.14）的那一次登入不發",
+        "照本列發放（勾選共用電腦時仍不發）"
+      ]
+    },
+    {
+      "id": "N1-P6.14",
+      "file": "main",
+      "start": "^### P6\\.14 ",
+      "end": "^### P6\\.14\\.1",
+      "phrases": [
+        "清除該帳號 P6.6 的未知來源計數與全部來源鎖",
+        "對完成復原的那台瀏覽器發一次性的復原綁定登入許可",
+        "這兩步不建立 session",
+        "10. （v1.2.1，MS-RC3-REVIEW N-1：持續低速攻擊下只有一位 ADMIN）",
+        "測試時鐘跑 7 天",
+        "7 天中每天 ADMIN 從新 IP 以正確密碼＋MFA 登入都被拒",
+        "該帳號未知來源計數 0、來源鎖 0",
+        "1 次就建立 session、回應有 `__Host-ms_device`",
+        "攻擊者之後從未知來源以正確的新密碼送出 → 拒絕、伺服器驗證密碼 0 次",
+        "R3（另一位 ADMIN 存在的對照租戶）、R4、R5",
+        "11. （v1.2.1，N-1）復原綁定登入許可不是登入憑證",
+        "經同一許可伺服器驗證密碼的次數 ≤ 3",
+        "12. （v1.2.1，N-1）只有「完成」才發許可與清除計數",
+        "13. （v1.2.1，N-1）"
+      ]
+    },
+    {
+      "id": "N1-P6.14.1",
+      "file": "main",
+      "start": "^### P6\\.14\\.1",
+      "end": "^## P7\\.",
+      "phrases": [
+        "`__Host-ms_recovery_login`",
+        "只在第 P6.14 節任一途徑**完成**時發",
+        "只發給送出那個請求的瀏覽器",
+        "請求、核准、冷卻期、取消、只產生權杖都不發",
+        "同一帳號同時最多 1 個有效許可",
+        "`HttpOnly`、`Secure`、`SameSite=Strict`、`Path=/`、不設 `Domain`、`Max-Age` = 1800",
+        "伺服器只存 SHA-256",
+        "自發放起 30 分鐘【假設】，絕對效期，使用不會延長",
+        "成功登入 1 次即作廢",
+        "經它失敗累計 3 次即作廢",
+        "不受「帳號層級未知來源上限」限制，失敗也不計入未知來源計數",
+        "用在其他帳號、過期、已作廢的值一律視為未知來源",
+        "密碼（復原時設的新密碼）；必要 MFA 角色的 MFA",
+        "「單一來源 IP」429",
+        "它不能建立或延長 session",
+        "任何 API 收到它都不改變授權結果",
+        "沒有驗證密碼的請求不計入",
+        "這不增加攻擊者可讓伺服器驗證密碼的次數",
+        "照第 P6.6.1 節發已知裝置（勾選「這是共用電腦」時不發）",
+        "同帳號完成新的復原、改密碼、改或重設 MFA、使用者停用（P6.7）",
+        "不可刪除的稽核",
+        "經它伺服器驗證密碼的次數 ≤ 3",
+        "沒有完成復原就拿不到許可"
+      ]
+    },
+    {
+      "id": "N1-MS-BE-046",
+      "file": "main",
+      "line": "^\\| MS-BE-046 \\|",
+      "phrases": [
+        "清除該帳號的未知來源計數與全部來源鎖",
+        "只對完成復原的那台瀏覽器發一次性、短效的復原綁定登入許可（P6.14.1）",
+        "P6.14 驗收第 10～13 項"
+      ]
+    },
+    {
+      "id": "N1-EP-A14",
+      "file": "main",
+      "line": "^\\| EP-A14 \\|",
+      "phrases": [
+        "`__Host-ms_recovery_login`（P6.14.1），不建立 session"
+      ]
+    },
+    {
+      "id": "N1-EP-A16",
+      "file": "main",
+      "line": "^\\| EP-A16 \\|",
+      "phrases": [
+        "`__Host-ms_recovery_login`（P6.14.1）"
+      ]
+    },
+    {
+      "id": "N1-P5.1",
+      "file": "main",
+      "start": "^### P5\\.1",
+      "end": "^### P5\\.2",
+      "phrases": [
+        "`__Host-ms_recovery_login`",
+        "`Max-Age=1800`"
+      ]
+    },
+    {
+      "id": "N1-S-010",
+      "file": "p4",
+      "start": "^### S-010",
+      "end": "^### S-009",
+      "phrases": [
+        "請在 30 分鐘內用這台瀏覽器，以新密碼登入",
+        "仍要新密碼與兩步驟驗證",
+        "14. auto（v1.2.1，N-1）"
+      ]
+    },
+    {
+      "id": "N1-SAI-19.8",
+      "file": "sai",
+      "start": "^### 19\\.8",
+      "end": "^## 20\\.",
+      "phrases": [
+        "MS-RC3-REVIEW N-1",
+        "N-2～N-5 本版不處理",
+        "**未核准、未啟用。**"
+      ]
     }
   ],
   "forbidden_phrases": [
@@ -461,6 +623,21 @@
         "代替密碼"
       ],
       "why": "已知裝置 cookie 不得延長效期或略過驗證"
+    },
+    {
+      "id": "N1-P6.14.1-no-bypass",
+      "file": "main",
+      "start": "^### P6\\.14\\.1",
+      "end": "^## P7\\.",
+      "phrases": [
+        "可略過 MFA",
+        "代替密碼",
+        "滑動",
+        "使用時延長",
+        "不需要密碼",
+        "不需 MFA"
+      ],
+      "why": "復原綁定登入許可只改變來源分類，不得延長效期或略過密碼與 MFA（MS-RC3-REVIEW N-1）"
     }
   ],
   "required_ids": [
@@ -474,6 +651,8 @@
     "EP-A15",
     "EP-A16",
     "EP-C6",
-    "EP-U10"
+    "EP-U10",
+    "OC-9",
+    "OC-10"
   ]
 }

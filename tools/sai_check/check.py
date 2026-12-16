@@ -13,6 +13,10 @@ Read only. Exit code 0 = every check passed, 1 = at least one failure.
 The reviewed baseline commits (base_commit plus regression_bases), expected counts and locked
 items (required phrases, locked phrases, forbidden phrases, required IDs, preserved files and
 preserved version blocks) are in baseline.json.
+When baseline.json has an "active" entry (v1.2.1 and later), exactly one version may be ACTIVE:
+the recorded Owner approval. Its approval record, its hashes on the approved commit, its freeze
+manifest and its whole version block (verbatim, against the activation commit) are checked.
+Without that entry, no version may be ACTIVE and active_version must be null (rc.3 and earlier).
 Intentional removals or weakening must be listed in the Owner authorization file;
 without an entry they fail.
 """
@@ -255,6 +259,22 @@ def load_authorizations(src, cfg, res):
         allowed.add((a['kind'], a['target']))
     res.ok('[AUTH] Owner 授權檔可解析：%d 項有效授權' % len(allowed))
     return allowed
+
+
+def version_block(text, vid):
+    """Raw text of one versions[] entry of SAI_ACTIVE.yaml (from its '  - id:' line to the next)."""
+    if text is None:
+        return None
+    m = re.search(r'^  - id: "%s"[ \t]*$' % re.escape(vid), text, re.M)
+    if not m:
+        return None
+    n = re.search(r'^  - id: ', text[m.end():], re.M)
+    return text[m.start(): m.end() + (n.start() if n else len(text) - m.end())]
+
+
+APPROVAL_FIELDS = ('version_id', 'candidate_commit', 'freeze_manifest', 'normative_refs_verified', 'approved_by',
+                   'approved_at', 'approval_statement', 'approval_evidence', 'chief_auditor_review',
+                   'activation_criteria_check', 'open_decisions_not_effective')
 
 
 def regression(res, kind, target, msg, allowed):
@@ -600,15 +620,28 @@ def run(repo, rev=None, overrides=None, record_diff=None, activation_diff=None, 
     except ValueError as e:
         res.fail('ACTIVE', 'SAI_ACTIVE.yaml 無法解析：%s' % e)
         return res
-    if act.get('active_version') is not None:
-        res.fail('ACTIVE', 'active_version 不是 null（候選版不得啟用）')
+    acfg = cfg.get('active')
+    if acfg is None:
+        if act.get('active_version') is not None:
+            res.fail('ACTIVE', 'active_version 不是 null（候選版不得啟用）')
+    elif act.get('active_version') != acfg['version']:
+        res.fail('ACTIVE', 'active_version %s ≠ 登記的 Owner 核准 %s（候選版不得啟用）' % (act.get('active_version'), acfg['version']))
+    ids = [v.get('id') for v in act.get('versions', [])]
+    for d in sorted({i for i in ids if ids.count(i) > 1}):
+        res.fail('ACTIVE', '版本 id %s 重複登記' % d)
     vers = {v.get('id'): v for v in act.get('versions', [])}
     for vid, st in cfg['version_status'].items():
         got = (vers.get(vid) or {}).get('status')
         if got != st:
             res.fail('ACTIVE', '%s 狀態 %s ≠ 預期 %s' % (vid, got, st))
-    if any(v.get('status') == 'ACTIVE' for v in vers.values()):
-        res.fail('ACTIVE', '有版本是 ACTIVE')
+    actives = [v.get('id') for v in act.get('versions', []) if v.get('status') == 'ACTIVE']
+    if acfg is None:
+        if actives:
+            res.fail('ACTIVE', '有版本是 ACTIVE')
+    elif actives != [acfg['version']]:
+        res.fail('ACTIVE', 'ACTIVE 版本 %s ≠ 只有登記的 Owner 核准 %s' % (actives, acfg['version']))
+    if acfg is not None and cfg['candidate_version'] == acfg['version']:
+        res.fail('ACTIVE', '受檢候選版 %s 不能是生效版本' % cfg['candidate_version'])
     cand = vers.get(cfg['candidate_version']) or {}
     refs = cand.get('normative_refs') or []
     paths = [r.get('path') for r in refs]
@@ -628,6 +661,47 @@ def run(repo, rev=None, overrides=None, record_diff=None, activation_diff=None, 
             if r.get('sha256') is not None and sha256(d) != r.get('sha256'):
                 res.fail('HASH', '%s：%s sha256 不符' % (label, r.get('path')))
         return n
+
+    if acfg is not None:
+        m = len(res.fails)
+        av = vers.get(acfg['version']) or {}
+        ar = av.get('approval_record') or {}
+        cc_a = acfg['candidate_commit']
+        if av.get('spec_commit') != cc_a:
+            res.fail('ACTIVE', '%s spec_commit %s ≠ 核准的 %s' % (acfg['version'], av.get('spec_commit'), cc_a))
+        if av.get('freeze_manifest') != acfg['freeze_manifest']:
+            res.fail('ACTIVE', '%s freeze_manifest ≠ %s' % (acfg['version'], acfg['freeze_manifest']))
+        for k in APPROVAL_FIELDS:
+            if not str(ar.get(k) or '').strip():
+                res.fail('ACTIVE', '%s approval_record 缺 %s（第 20.1 節）' % (acfg['version'], k))
+        if ar.get('version_id') != acfg['version'] or ar.get('candidate_commit') != cc_a \
+                or ar.get('freeze_manifest') != acfg['freeze_manifest']:
+            res.fail('ACTIVE', '%s approval_record 的 version_id／candidate_commit／freeze_manifest 與登記的核准不同' % acfg['version'])
+        if not str(ar.get('approved_by') or '').startswith('Owner'):
+            res.fail('ACTIVE', '%s approval_record.approved_by 不是 Owner' % acfg['version'])
+        stmt = ar.get('approval_statement') or ''
+        for ph in [cc_a] + acfg.get('statement_must_contain', []):
+            if ph not in stmt:
+                res.fail('ACTIVE', '%s 的 Owner 原話沒有「%s」（必須同時寫出版本與完整 SHA）' % (acfg['version'], ph))
+        if not re.fullmatch(r'[0-9a-f]{40}', cc_a) or git(repo, 'cat-file', '-e', cc_a + '^{commit}', check=False) is None:
+            res.fail('ACTIVE', '核准的 commit %s 不在 git 歷史中' % cc_a)
+        else:
+            n = check_hashes('生效版 %s @%s' % (acfg['version'], cc_a[:12]), av.get('normative_refs') or [], reader=Source(repo, cc_a))
+            if n != len(cfg['normative_paths']):
+                res.fail('ACTIVE', '生效版只核對到 %d 個規範引用（預期 %d）' % (n, len(cfg['normative_paths'])))
+        afz_t = src.text(acfg['freeze_manifest'])
+        afz = parse_yaml(afz_t) if afz_t else {}
+        if afz.get('version_id') != acfg['version'] or afz.get('candidate_commit') != cc_a:
+            res.fail('ACTIVE', '生效版凍結清單 %s 的 version_id／candidate_commit 與核准不同' % acfg['freeze_manifest'])
+        ac = acfg['activation_commit']
+        if git(repo, 'merge-base', '--is-ancestor', ac, rev or 'HEAD', check=False) is None:
+            res.fail('ACTIVE', '啟用 commit %s 不是受檢版本的祖先' % ac[:12])
+        else:
+            touched = set((git(repo, 'diff', '--name-only', ac + '^', ac, check=False) or '').split())
+            if not touched or touched - set(acfg['activation_commit_allowed_paths']):
+                res.fail('ACTIVE', '啟用 commit %s 改了 %s（只能改 %s，第 20.1 節第 3 條）' % (ac[:12], sorted(touched), acfg['activation_commit_allowed_paths']))
+        res.ok('[ACTIVE] 生效版本恰好 1 個 = Owner 核准的 %s（%s）；approval_record 完整、原話含版本與完整 SHA；%d 個規範引用在核准的 commit 上雜湊相符；啟用 commit %s 只改 %s'
+               % (acfg['version'], cc_a, len(av.get('normative_refs') or []), ac[:12], '、'.join(acfg['activation_commit_allowed_paths'])), since=m)
 
     m = len(res.fails)
     n = check_hashes('SAI_ACTIVE', refs)
@@ -657,8 +731,14 @@ def run(repo, rev=None, overrides=None, record_diff=None, activation_diff=None, 
         b = (vers.get(vid) or {}).get('normative_refs')
         if a is None or a != b:
             res.fail('PRESERVED', 'SAI_ACTIVE.yaml 中 %s 的 normative_refs 與 %s 上不同（不得修改）' % (vid, rv[:12]))
-    res.ok('[PRESERVED] %d 個受保護檔案（計劃書、M0 驗收表、rc.1 與 rc.2 凍結清單、SHA 改寫對照表、docs/evidence）與受保護的 commit 逐位元組相同；SAI_ACTIVE.yaml 中 %s 的 normative_refs 未改'
-           % (len(cfg['preserved_files']), '、'.join(vb)), since=m)
+    vbv = cfg.get('preserved_version_blocks_verbatim', {})
+    for vid, rv in vbv.items():
+        a = version_block(Source(repo, rv).text(F['active']), vid)
+        b = version_block(T['active'], vid)
+        if a is None or a != b:
+            res.fail('PRESERVED', 'SAI_ACTIVE.yaml 中 %s 的整個版本區塊與 %s 上不同（不得修改）' % (vid, rv[:12]))
+    res.ok('[PRESERVED] %d 個受保護檔案（計劃書、M0 驗收表、先前各版凍結清單、SHA 改寫對照表、docs/evidence）與受保護的 commit 逐位元組相同；SAI_ACTIVE.yaml 中 %s 的 normative_refs 未改；%s 的整個版本區塊逐字未改'
+           % (len(cfg['preserved_files']), '、'.join(vb), '、'.join(vbv) or '（無）'), since=m)
 
     ft = src.text(cfg['freeze_manifest'])
     if ft is None:

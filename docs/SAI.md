@@ -2,8 +2,8 @@
 
 ## 0. 狀態與讀法
 
-- 版本：`SAI-MS v1.2.0-rc.3`。狀態：**FINAL_ACTIVATION_CANDIDATE（最終啟用候選版，尚未啟用，沒有拘束力）**。登記在 `docs/SAI_ACTIVE.yaml`。前一個候選 `SAI-MS v1.2.0-rc.2` 最終審查（MS-RC2-REVIEW）95.25 分、通過送審門檻，但有 2 項 Medium；Chief Auditor 2026-12-15 指示先定點修正再啟用，所以 rc.2 由本版取代，狀態 **SUPERSEDED（`never_activated: true`）**，內容、凍結清單與審查紀錄保留不改。再前一個候選 `SAI-MS v1.2.0-rc.1` 最終審查（MS-FINAL）87.5 分、有 1 項 High，狀態 **FAILED**，內容、凍結清單與審查紀錄保留不改。`SAI-MS v1.1.0` 從未啟用，標 SUPERSEDED（`never_activated: true`）；更早的 `SAI-MS v1.0.0` 是 WITHDRAWN。v1.1.0 經第 1～4 輪獨立審核（MS-R1 65、MS-R2 82、MS-R3 86.5、MS-R4 92 分）；rc.1 依第 4 輪審核與 Chief Auditor 2026-12-13 整合審查修訂（第 19.5 節）；rc.2 依 MS-FINAL 與 Chief Auditor 2026-12-14 定點修正指示修訂（第 19.6 節）；本候選版依 MS-RC2-REVIEW 與 Chief Auditor 2026-12-15 定點收斂指示修訂（第 19.7 節）。
-- **生效版本只看 `docs/SAI_ACTIVE.yaml`**：`active_version` 與該版的 `approval_record`（含 Owner 核准的完整 commit SHA 與每個規範引用的雜湊）是唯一的生效指標。本檔文字裡寫的狀態是提議當時的狀態；本檔不能寫自己所在 commit 的 SHA，所以生效 SHA 一律記在 `docs/SAI_ACTIVE.yaml`。截至本候選版：**沒有生效版本（生效 SHA：無）**。版本號本身不能當作核准或啟用的依據（第 20.1 節）。
+- 版本：`SAI-MS v1.2.1-rc.1`。狀態：**FINAL_ACTIVATION_CANDIDATE（最終啟用候選版，尚未啟用，沒有拘束力）**。登記在 `docs/SAI_ACTIVE.yaml`。目前**生效**的是 `SAI-MS v1.2.0-rc.3`（ACTIVE，Owner 2026-12-16 核准，生效內容是 commit `1c3e5b94a941291919fe5b96908f50423b86e34b` 上的規範引用，第 20.4 節）；本候選版只修 rc.3 最終審查 MS-RC3-REVIEW 剩下的 Medium N-1（Owner 核准 rc.3 時指示列為 MS-BE-046 實作前必修），修正紀錄見第 19.8 節；在本候選版經獨立審查並由 Owner 依第 20.1 節核准前，rc.3 照常生效。以下是 rc.3 提議時的版本沿革：`SAI-MS v1.2.0-rc.3` 的前一個候選 `SAI-MS v1.2.0-rc.2` 最終審查（MS-RC2-REVIEW）95.25 分、通過送審門檻，但有 2 項 Medium；Chief Auditor 2026-12-15 指示先定點修正再啟用，所以 rc.2 由本版取代，狀態 **SUPERSEDED（`never_activated: true`）**，內容、凍結清單與審查紀錄保留不改。再前一個候選 `SAI-MS v1.2.0-rc.1` 最終審查（MS-FINAL）87.5 分、有 1 項 High，狀態 **FAILED**，內容、凍結清單與審查紀錄保留不改。`SAI-MS v1.1.0` 從未啟用，標 SUPERSEDED（`never_activated: true`）；更早的 `SAI-MS v1.0.0` 是 WITHDRAWN。v1.1.0 經第 1～4 輪獨立審核（MS-R1 65、MS-R2 82、MS-R3 86.5、MS-R4 92 分）；rc.1 依第 4 輪審核與 Chief Auditor 2026-12-13 整合審查修訂（第 19.5 節）；rc.2 依 MS-FINAL 與 Chief Auditor 2026-12-14 定點修正指示修訂（第 19.6 節）；本候選版依 MS-RC2-REVIEW 與 Chief Auditor 2026-12-15 定點收斂指示修訂（第 19.7 節）。
+- **生效版本只看 `docs/SAI_ACTIVE.yaml`**：`active_version` 與該版的 `approval_record`（含 Owner 核准的完整 commit SHA 與每個規範引用的雜湊）是唯一的生效指標。本檔文字裡寫的狀態是提議當時的狀態；本檔不能寫自己所在 commit 的 SHA，所以生效 SHA 一律記在 `docs/SAI_ACTIVE.yaml`。截至本候選版：**生效版本 `SAI-MS v1.2.0-rc.3`，生效 SHA `1c3e5b94a941291919fe5b96908f50423b86e34b`**（以 `docs/SAI_ACTIVE.yaml` 為準；rc.3 提議時的原文是「截至本候選版：**沒有生效版本（生效 SHA：無）**」，2026-12-16 rc.3 啟用後已不成立）。版本號本身不能當作核准或啟用的依據（第 20.1 節）。
 - 治理規則（核准紀錄格式、未決決定不自動生效、衝突處置、分支與入口、歷史保存、`PROJECT_STATE.md` 的角色、SAI 核准不等於實作驗收、提議的啟用條件、凍結清單）：第 20 節。
 - 附錄 P（v1.1.0 新增）：入口 `docs/SAI_Product_Experience_and_Engineering.md`，加上畫面規格 `docs/sai-p/P4_Screen_Specs.md`、完整追溯表 `docs/sai-p/P9_Traceability.md` 與出站連線安全契約 `docs/sai-p/P11_Outbound_Connection_Security.md`（本候選版新增；四個檔案合起來是附錄 P）。內容：產品定位與 MVP、使用者與工作、資訊架構、畫面、前端工程、後端工程、非功能需求、品質門檻。這是**新增需求**，啟用前沒有拘束力；全部最早從 M1 開始，不改 M0 驗收表。附錄 P 中標 `M1b` 的需求是否加進 M1 閘門由 Owner 決定（附錄 P 第 P10 節 PX-6），決定前不加進。
 - 本檔是唯一入口。需求盡量用「規範引用」指向既有文件的章節，不在這裡重抄。
@@ -29,10 +29,11 @@
 | `docs/sai-p/P9_Traceability.md`（附錄 P 第 P9 節） | NORMATIVE（啟用後） | 完整追溯表：每條需求 → J1～J13、計劃書章節、畫面、phase、優先、驗收 |
 | `docs/sai-p/P11_Outbound_Connection_Security.md`（附錄 P 第 P11 節） | NORMATIVE（啟用後） | 出站連線安全契約：出站路徑登記與現況、MS-BE-034～044、拒絕網段、DNS 與重新導向、憑證隔離、網路出口、對抗測試 |
 | `docs/SAI_ACTIVE.yaml` | NORMATIVE | 唯一的版本指標：版本、狀態、Owner 核准紀錄（第 20.1 節）、引用檔案的 blob 雜湊與 sha256 |
-| `docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml` | RECORD（紀錄，非規範） | 本候選版凍結清單：版本、候選 commit、每個規範引用與檢查器檔案的路徑＋git blob＋sha256、驗收清單、未決決定登記（第 20.9 節） |
+| `docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml` | RECORD（紀錄，非規範） | 本候選版（v1.2.1-rc.1）凍結清單：版本、候選 commit、每個規範引用與檢查器檔案的路徑＋git blob＋sha256、驗收清單、未決決定登記（第 20.9 節） |
+| `docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml` | RECORD（紀錄，非規範） | 生效版 rc.3（ACTIVE）的凍結清單，原封保留，不再修改（檢查器以 `[PRESERVED]` 核對）。rc.3 提議時的說明：本候選版凍結清單：版本、候選 commit、每個規範引用與檢查器檔案的路徑＋git blob＋sha256、驗收清單、未決決定登記（第 20.9 節） |
 | `docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml` | RECORD（紀錄，非規範） | 已由 rc.3 取代（SUPERSEDED，從未啟用）的候選版 rc.2 的凍結清單，原封保留，不再修改 |
 | `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml` | RECORD（紀錄，非規範） | 已 FAILED 的候選版 rc.1 的凍結清單，原封保留，不再修改 |
-| `tools/sai_check/`（`check.py`、`test_check.py`、`baseline.json`） | SUPPORTING（工具；雜湊列在凍結清單） | 規格一致性與回歸檢查器（只用 Python 標準函式庫），對照基準 `7d625bc`、rc.2 內容 `65946e2` 與凍結清單；指令見第 20.8 節第 4 條 |
+| `tools/sai_check/`（`check.py`、`test_check.py`、`baseline.json`） | SUPPORTING（工具；雜湊列在凍結清單） | 規格一致性與回歸檢查器（只用 Python 標準函式庫），對照基準 `7d625bc`、rc.2 內容 `65946e2`、生效的 rc.3 內容 `1c3e5b9`（v1.2.1 新增）與凍結清單，並核對生效版的核准紀錄與版本區塊；指令見第 20.8 節第 4 條 |
 | `docs/sai-owner-authorizations.json` | RECORD（紀錄，非規範） | Owner 對刻意刪除或放寬需求、畫面規格、驗收的逐項授權。目前**沒有任何授權**（`authorizations` 是空陣列）；沒有授權的刪除或放寬，檢查器一律判失敗 |
 | `docs/LLM_API_FinOps_V1.1_Strict_Plan.md` §25 | NORMATIVE | 架構契約 v2，Owner 2026-12-12 核准 |
 | 同上 §1～21、§23～24 | NORMATIVE（部分） | 沒被 §25 取代的部分仍有效。被取代的條文見第 17 節 |
@@ -516,6 +517,45 @@ PROPOSED 期間的修訂：版本尚未啟用時，可在同一版本號內修�
 | rc.1 改動的 7 條需求列 | — | — | 都是加嚴 |
 | P9 追溯與數量 | M1 18 條、合計 125 條 | M1 31 條、合計 139 條 | 隨新增需求更新 |
 
+### 19.8 `SAI-MS v1.2.1-rc.1`（最終啟用候選版，2026-12-16；只修 MS-RC3-REVIEW N-1）
+
+1. 前一版：`SAI-MS v1.2.0-rc.3`，**ACTIVE**（Owner 2026-12-16T12:27:31Z 核准版本號＋完整 SHA）；內容 commit `1c3e5b94a941291919fe5b96908f50423b86e34b`、紀錄 commit `8c9ccfae292b1a2257a9454cdf4526463e6f3cc1`、啟用 commit `a4892d246090d3107e3b3164934e469c5221cbe5`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml`（原封保留）。最終獨立審查 MS-RC3-REVIEW 97.5 分、六項啟用條件 PASS，剩 Medium N-1、Low N-2～N-5；Owner 核准原話「兩個中風險列為實作前必修」，N-1 列為 MS-BE-046 實作前必修（`docs/SAI_ACTIVE.yaml` rc.3 的 `approval_record.implementation_gates_from_owner`）。rc.3 已啟用，依第 18.2 節第 5 項不在同一版本號內改內容，所以發新版本號；rc.3 在本版經 Owner 核准啟用前照常生效，`docs/SAI_ACTIVE.yaml` 中 rc.3 的版本區塊逐字不改。版本號的選法：第 18.1 節只寫了啟用前的候選號規則，沒有寫啟用後的修正案怎麼編號；本版只修正一項審查發現、只加嚴既有需求 MS-BE-016、MS-BE-046 的規則與驗收，不新增需求 ID、不擴大範圍，所以在生效的 v1.2.0 上遞增修訂號（patch）成 v1.2.1，並以 `-rc.1` 表示它是 v1.2.1 的第一個送審候選；不用 `v1.2.0-rc.4`，因為那會讓已生效的 v1.2.0 又出現一個新的預發行號；新增需求或範圍的修正案才遞增次版本號（例：v1.1.0 新增附錄 P、v1.2.0 新增 P11）。回歸比對基準：`7d625bc1e07719f865ecf4f46b2f390e91a64fdc`（MS-R4）、`65946e2876d271a71c04954d9c318b4934eda362`（rc.2 內容）與生效的 rc.3 內容 `1c3e5b94a941291919fe5b96908f50423b86e34b`（新增）。
+2. 提議的變更（只修 N-1 與它讓其變得不成立的句子，不重新設計、不加無關功能；N-2～N-5 本版不處理）：
+   - (a) 附錄 P 新增第 P6.14.1 節「復原綁定登入許可」（cookie `__Host-ms_recovery_login`）：只在 P6.14 任一途徑完成時發給完成復原的那台瀏覽器；30 分鐘【假設】絕對效期、成功登入 1 次即作廢、失敗 3 次即作廢；只用來在 EP-A1、EP-A2 把該次登入算成獨立的「復原綁定來源」，不受未知來源上限限制；仍要新密碼與必要的 MFA，不建立或延長 session，不略過漸進延遲、單一 IP 429、step-up；經它登入成功後照 P6.6.1 發已知裝置（共用電腦除外）。
+   - (b) 復原完成時清除未知來源計數與全部來源鎖（範圍與 EP-C2 解鎖相同）並寫稽核：附錄 P 第 P6.14 節原則 3、P6.6「帳號層級未知來源上限」列、MS-BE-046 需求列、EP-A14 與 EP-A16 的回應。
+   - (c) 更正 P6.6「通知與解鎖」列的「最長 24 小時」：原文保留，加【v1.2.1 更正】說明持續低速攻擊下等待不會結束、R2 在上限期間從未知來源用不到、本人的出路是完成復原後經許可登入；「帳號層級未知來源上限」列補充「本狀態沒有最長期限」。
+   - (d) 驗收：P6.6 第 13 項；P6.14 第 10～13 項（持續低速攻擊下只有一位 ADMIN、復原後登入成功、攻擊者仍受上限限制；許可不是登入憑證；只有完成才發；稽核、回應一致與 cookie 屬性）；S-010 第 14 項與「復原完成後的登入」文案；MS-BE-046 驗收欄加一項。
+   - (e) 釐清（不放寬）：P6.6.1「發放條件」列說明「帳號復原的那一次登入」指 R2 復原碼登入與 EP-A14、EP-A16 的完成步驟，復原後經許可完成的登入是一般登入；P6.14.1 說明漸進延遲的連續失敗數只計實際驗證且錯誤的請求（被上限或延遲拒絕的不計），讓攻擊者不能靠持續送請求擋住許可的登入；P5.1 加第四個 cookie 的列與補充段落。
+   - (f) 治理與工具：本檔第 0、1 節的版本與生效狀態、第 20.4 節第 2 條「必然是 null」加更正、第 20.8 節第 4 條與第 20.9 節的凍結清單位置；新凍結清單 `docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml`；檢查器接受恰好一個 ACTIVE 版本且等於登記的核准（rc.3），核對 rc.3 的核准紀錄、生效雜湊與版本區塊逐字不變，把 `1c3e5b9` 加為第三個比較基準，並鎖定本版新增的規則與驗收。
+3. 理由與證據：MS-RC3-REVIEW N-1（審核紀錄資料夾 `sai-review/MS-RC3-REVIEW.md`，repo 外）：攻擊者每天從不同 IP 送 20 次錯誤密碼，就能讓本機帳號一直停在「只接受已知裝置」；只有一位 ADMIN 時沒有人能解鎖；R1～R5 復原撤銷全部已知裝置、復原那一次登入不發已知裝置，計數與來源鎖也沒有被清除，所以復原後仍被拒，「最長 24 小時」在持續攻擊下不成立。審查建議的修法（復原完成時清除計數與來源鎖、給復原一個綁定的已知來源、更正句子、加驗收）全部採用。Owner 2026-12-16 核准 rc.3 時指示列為實作前必修（原話見 `docs/SAI_ACTIVE.yaml`）。
+4. 受影響的需求與介面：需求數不變（140 條；M1 32 條；Must 127 條），沒有新增或刪除需求 ID；MS-BE-046 需求文字與驗收加嚴；MS-BE-016 的細節（P6.6、P6.6.1）加補充與更正；新增 cookie `__Host-ms_recovery_login`（P5.1、P6.14.1）；EP-A14 confirm 與 EP-A16 complete 的回應多設這個 cookie並清除計數（不建立 session、不新增端點或錯誤碼）；畫面 S-010 加一段文案與一項驗收。沒有刪除或放寬任何需求、畫面規格或驗收（檢查器對照 `7d625bc`、`65946e2`、`1c3e5b9` 驗證；授權檔仍是空的）。
+5. 相容與遷移影響：M0 驗收表不變，M0 仍是 **NOT PASSED**（SI-6）；計劃書未修改。MS-BE-046、MS-BE-016 是 M1 的新機制，尚未實作，沒有既有資料需要遷移。rc.3 照常生效；本版啟用前，MS-BE-046 依 Owner 指示不開始實作（N-1 是實作前必修）。
+6. 受影響的測試與驗收：附錄 P P6.6 驗收第 13 項、P6.14 驗收第 10～13 項、P6.14.1、MS-BE-046 驗收欄；P4 S-010 驗收第 14 項；檢查器 `tools/sai_check/` 新增 N-1 鎖定規則與負向對照（rc.2 的負向對照全部保留）。
+7. Owner 核准與啟用狀態：**未核准、未啟用。** 狀態 FINAL_ACTIVATION_CANDIDATE；要送獨立審查，並由 Owner 依第 20.1 節核准完整 SHA 後才能啟用。生效版本仍是 `SAI-MS v1.2.0-rc.3`。OC-1～OC-8（第 19.7 節）仍待 Owner 逐項確認；本版另請 Owner 確認下面 OC-9、OC-10（不是授權，也不改變任何需求的現行文字）。
+
+**Owner 確認清單（v1.2.1 新增）**
+
+| ID | 項目 | 方向 | 內容 |
+| --- | --- | --- | --- |
+| OC-9 | P6.14.1 漸進延遲計數的釐清 | 釐清（不增加攻擊者可驗證密碼的次數） | 「帳號層級漸進延遲」的連續失敗只計伺服器實際驗證且錯誤的請求；被未知來源上限或延遲拒絕的請求不計入。rc.3 原文沒有明寫；若照另一種讀法（都計入），持續送請求的攻擊者可把延遲一直維持在 30 秒，讓本人經許可的登入也被擋 |
+| OC-10 | 復原綁定登入許可的數字 | 新增【假設】 | 30 分鐘絕對效期、失敗 3 次作廢（比已知裝置的 5 次與 10 次更嚴）；請 Owner 確認或改得更嚴 |
+
+**變更登記（v1.2.1；本版每一處規範文字變更的方向與舊文，對照 `1c3e5b9`）**
+
+| # | 位置 | 方向 | 舊文（rc.3，`1c3e5b9`） | 新文摘要 |
+| --- | --- | --- | --- | --- |
+| N1-1 | 附錄 P MS-BE-046 列 | 加嚴 | 需求與驗收原文全部保留 | 需求欄後加 v1.2.1 句；驗收欄加「P6.14 驗收第 10～13 項」 |
+| N1-2 | 附錄 P P5.1 | 補充 | 原文全部保留（含「瀏覽器只持有」與 rc.3 更正） | 加 v1.2.1 補充段落與 `__Host-ms_recovery_login` 列 |
+| N1-3 | 附錄 P P6.6「帳號層級未知來源上限」列 | 加嚴、補充 | 原文全部保留 | 加許可的例外、復原完成清除計數與來源鎖、本狀態沒有最長期限 |
+| N1-4 | 附錄 P P6.6「通知與解鎖」列 | 更正（不放寬） | 「等鎖定到期（最長 24 小時）或走第 P6.14 節的復原途徑，沒有其他繞過方式」（原文保留） | 加【v1.2.1 更正】：持續攻擊下等待不會結束；R2 在上限期間用不到；完成復原後經許可登入是唯一新增的出路 |
+| N1-5 | 附錄 P P6.6 驗收 | 新增 | 第 1～12 項原文保留 | 第 13 項 |
+| N1-6 | 附錄 P P6.6.1「發放條件」列 | 釐清 | 「SSO 登入、接受邀請、帳號復原（P6.14）的那一次登入不發」（原文保留） | 說明「那一次登入」的範圍；經許可完成的登入照本列發放 |
+| N1-7 | 附錄 P P6.9.2 EP-A14、EP-A16 | 補充 | 原文全部保留 | 完成時清除計數與來源鎖、回應設許可 cookie |
+| N1-8 | 附錄 P P6.14 原則 3、驗收、新增 P6.14.1 | 加嚴、新增 | 原則與驗收第 1～9 項原文保留 | 原則 3 加清除與發許可；驗收第 10～13 項；P6.14.1 規則表 |
+| N1-9 | P4 S-010 | 新增 | 原文全部保留 | 「復原完成後的登入」文案；驗收第 14 項 |
+| N1-10 | 本檔第 0 節 | 狀態更新 | 「版本：`SAI-MS v1.2.0-rc.3`」（rc.3 的沿革文字保留在同一段）、「沒有生效版本（生效 SHA：無）」（原文引用保留） | 版本改 v1.2.1-rc.1，寫明 rc.3 生效 |
+| N1-11 | 本檔第 1、20.4、20.8、20.9 節，本節 | 更正、紀錄 | 第 20.4 節第 2 條「必然是 null」原文保留 | 新凍結清單列；「必然是 null」加更正；新比較基準與指令；本節 |
+
 ## 20. 治理：核准、啟用、未決決定、分支與歷史
 
 ### 20.1 Owner 核准紀錄格式
@@ -648,7 +688,7 @@ PROPOSED 期間的修訂：版本尚未啟用時，可在同一版本號內修�
 防止讀到過時規格或過時基準：
 
 1. 開工前在 `arch-contract-v2` 的最新遠端 commit 讀 `docs/SAI_ACTIVE.yaml`。`active_version` 是 null 時，沒有生效的 SAI，所有附錄 P 需求都只是提議，工作照 Owner 已核准的計劃書與 M0 凍結驗收表。
-2. 有生效版本時，用 `git hash-object` 與 `sha256sum` 在 `approval_record.candidate_commit` 上核對每個規範引用；工作目錄的檔案與核准雜湊不符時，以 `candidate_commit` 上的內容為準。例外：`docs/SAI_ACTIVE.yaml` 本身不從 `candidate_commit` 讀（那裡的 `active_version` 必然是 null），一律讀 `arch-contract-v2` 最新遠端的版本，並依第 18.2 節第 2 項只核對該版的 `normative_refs` 區塊與允許改動的欄位。
+2. 有生效版本時，用 `git hash-object` 與 `sha256sum` 在 `approval_record.candidate_commit` 上核對每個規範引用；工作目錄的檔案與核准雜湊不符時，以 `candidate_commit` 上的內容為準。例外：`docs/SAI_ACTIVE.yaml` 本身不從 `candidate_commit` 讀（那裡的 `active_version` 必然是 null【v1.2.1 更正：rc.3 以前如此；v1.2.1 起候選 commit 上是提議當時的生效版本，例：`SAI-MS v1.2.1-rc.1` 的候選 commit 上是 `SAI-MS v1.2.0-rc.3`；兩種情況都不是候選版本身】），一律讀 `arch-contract-v2` 最新遠端的版本，並依第 18.2 節第 2 項只核對該版的 `normative_refs` 區塊與允許改動的欄位。
 3. 狀態是 WITHDRAWN、SUPERSEDED 或 FINAL_ACTIVATION_CANDIDATE 的版本不能當作生效規格；審核報告中的舊受審 SHA（例：`7d625bc`）只是歷史。
 4. 實作基準以 `PROJECT_STATE.md` 第 2 項登記的 SHA 為準，並用 `git ls-remote` 核對遠端；不符時回報並停止，不自行挑一個。
 5. 任何不一致（指標、雜湊、分支、基準）都先回報 Owner，不自行修正後繼續。
@@ -681,7 +721,7 @@ PROPOSED 期間的修訂：版本尚未啟用時，可在同一版本號內修�
 1. 最終獨立審查總分 ≥ 95／100。
 2. 每個評分類別 ≥ 該類別滿分的 90%。
 3. 沒有未解決的 High 或 Critical 規格缺陷。
-4. 所有必要的規格閘門通過（第 20.3 節每條衝突已處置；第 20.9 節凍結清單的雜湊全部相符；一致性與回歸檢查全部通過）。一致性與回歸檢查在 repo 內，從候選 commit 的乾淨工作目錄執行（需要 git 歷史中的基準 `7d625bc` 與 `65946e2`）：`python3 tools/sai_check/check.py`（預期最後一行 `RESULT: PASS`）與 `python3 -m unittest discover -s tools/sai_check -p 'test_*.py'`（預期 `OK`）。檢查器無法判斷的語意變更，由審查員讀 `git diff 7d625bc <候選>` 與 `git diff 65946e2 <候選>` 判斷，並對照第 19.7 節的變更登記。
+4. 所有必要的規格閘門通過（第 20.3 節每條衝突已處置；第 20.9 節凍結清單的雜湊全部相符；一致性與回歸檢查全部通過）。一致性與回歸檢查在 repo 內，從候選 commit 的乾淨工作目錄執行（需要 git 歷史中的基準 `7d625bc` 與 `65946e2`；v1.2.1 起另需生效的 rc.3 內容 `1c3e5b94a941291919fe5b96908f50423b86e34b` 與 rc.3 啟用 commit `a4892d246090d3107e3b3164934e469c5221cbe5`）：`python3 tools/sai_check/check.py`（預期最後一行 `RESULT: PASS`）與 `python3 -m unittest discover -s tools/sai_check -p 'test_*.py'`（預期 `OK`）。檢查器無法判斷的語意變更，由審查員讀 `git diff 7d625bc <候選>` 與 `git diff 65946e2 <候選>` 判斷，並對照第 19.7 節的變更登記（v1.2.1 起另讀 `git diff 1c3e5b94a941291919fe5b96908f50423b86e34b <候選>`，對照第 19.8 節的變更登記）。
 5. 沒有未經授權的既有需求放寬。
 6. 完整可追溯與可重現（每個審核發現對到需求 ID 與驗收；規範引用集合可從 `candidate_commit` 完整取回）。
 
@@ -689,7 +729,7 @@ PROPOSED 期間的修訂：版本尚未啟用時，可在同一版本號內修�
 
 ### 20.9 最終候選版凍結清單
 
-位置：`docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml`（RECORD，非規範）。內容：版本、候選 commit、每個規範引用的路徑＋git blob＋sha256、檢查器檔案（`tools/sai_check/` 與 `docs/sai-owner-authorizations.json`）的路徑＋git blob＋sha256、檢查指令與預期輸出、驗收清單、未決決定登記、提議的啟用條件。已 FAILED 的 rc.1 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml` 與已 SUPERSEDED 的 rc.2 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml` 原封保留，不再修改（檢查器以 `[PRESERVED]` 核對）。
+位置：`docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml`（RECORD，非規範；v1.2.1-rc.1）。生效版 rc.3 的凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml` 原封保留，不再修改（檢查器以 `[PRESERVED]` 核對）；以下是 rc.3 提議時的說明，同樣適用於 v1.2.1-rc.1 的凍結清單。rc.3 提議時：位置：`docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml`（RECORD，非規範）。內容：版本、候選 commit、每個規範引用的路徑＋git blob＋sha256、檢查器檔案（`tools/sai_check/` 與 `docs/sai-owner-authorizations.json`）的路徑＋git blob＋sha256、檢查指令與預期輸出、驗收清單、未決決定登記、提議的啟用條件。已 FAILED 的 rc.1 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml` 與已 SUPERSEDED 的 rc.2 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml` 原封保留，不再修改（檢查器以 `[PRESERVED]` 核對）。
 
 候選 commit 的寫法（兩個 commit）：
 
