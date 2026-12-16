@@ -23,7 +23,7 @@
 - rc.1 凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（候選 `300b5de747ceda3f3738e5b73fcf74e26bf78a63`）原封保留，不再修改。【已驗證】
 - rc.3 最終審查（MS-RC3-REVIEW，2026-12-15）：**97.5 分，六項啟用條件 PASS**；剩 N-1 Medium、N-2～N-5 Low。報告：審核紀錄資料夾 `sai-review/MS-RC3-REVIEW.md`（repo 外）。【分數：開發者回報（審核員報告）；SHA：已驗證】
 - 2026-12-16 依 Owner 核准 rc.3 時的指示（N-1 列為 MS-BE-046 實作前必修）發 `SAI-MS v1.2.1-rc.1`（`docs/SAI.md` 第 19.8 節）：只修 MS-RC3-REVIEW N-1。附錄 P 新增第 P6.14.1 節「復原綁定登入許可」（`__Host-ms_recovery_login`：只在復原完成時發給完成復原的那台瀏覽器、30 分鐘【假設】、成功 1 次或失敗 3 次即作廢、仍要新密碼與 MFA、不建立 session）；復原完成時清除未知來源計數與來源鎖；更正 P6.6「最長 24 小時」（原文保留）；新增驗收 P6.6 第 13 項、P6.14 第 10～13 項、S-010 第 14 項；需求數不變（140 條）。檢查器改為接受恰好一個 ACTIVE 版本（= Owner 核准的 rc.3），核對 rc.3 的核准紀錄、生效雜湊與版本區塊逐字不變，並把 rc.3 內容 `1c3e5b9` 加為第三個比較基準；rc.2 的負向對照全部保留。狀態 FINAL_ACTIVATION_CANDIDATE，**未核准、未啟用**；生效版本仍是 rc.3。N-2～N-5（Low）本版不處理。【已驗證：本檔所在分支】
-- 凍結清單（v1.2.1-rc.1）：`docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml`（parent `a4892d246090d3107e3b3164934e469c5221cbe5`）。**v1.2.1-rc.1 候選 commit（內容）：見凍結清單 `candidate_commit`**（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
+- 凍結清單（v1.2.1-rc.1）：`docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml`（parent `a4892d246090d3107e3b3164934e469c5221cbe5`）。**v1.2.1-rc.1 候選 commit（內容）：`239bee0226179db45e31f91a18e37bec28899866`**（由只改凍結清單與本檔的紀錄 commit 填入；`docs/SAI.md` 第 20.9 節）。Owner 要核准的是這個完整 SHA。【已驗證】
 - 下一步：依生效的 rc.3 實作；先做 N-1（MS-BE-046 實作前必修）。（2026-12-16 更新）N-1 的規格修正已發 `SAI-MS v1.2.1-rc.1`，待獨立審查與 Owner 核准版本號＋完整候選 SHA；在 v1.2.1 啟用前 MS-BE-046 不開始實作。`docs/SAI.md` 第 19.7 節的 OC-1～OC-8 仍待 Owner 逐項確認（未生效）。rc.1、rc.2 都不能再啟用。【已驗證：Owner 2026-12-16 核准】
 - 啟用的規格 SHA：**`1c3e5b94a941291919fe5b96908f50423b86e34b`**（`SAI-MS v1.2.0-rc.3`，Owner 2026-12-16 核准）。【已驗證】
 - 啟用前有拘束力的：計劃書 §25（Owner 2026-12-12 核准）、凍結的 `docs/M0_Acceptance_Matrix.md`、`docs/SAI.md` 第 13 節的 Owner 決定。【已驗證】
@@ -39,7 +39,7 @@
 | 實作分支遠端 HEAD | `13b5fd496b83f67f7b5816292520108e8342fa5b`：`5691a3e` 的紀錄型後繼 commit（parent = `5691a3e`），只改 `.gitleaksignore` 與 `docs/Known_Defects.md` 的 SHA 引用，程式、測試、compose 與腳本都和 `5691a3e` 相同（2026-12-15 `git ls-remote` 與 `git diff 5691a3e 13b5fd4 --stat` 核對） | 【已驗證】 |
 | M0 實作基準（程式內容） | `5691a3e8babcaafa8c454bf5543b8df5d1dd2f82`（修正循環 5；第 6 輪受審 SHA）；M0 仍 **NOT PASSED** | 【已驗證】 |
 | 保留的已審 SHA | `54230e0`（第 3 輪）、`9c2540e`（第 4 輪）、`6a9ed40`（第 5 輪）、`5691a3e`（第 6 輪） | 【已驗證】 |
-| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `54230e0` 開出）。v1.1.0：首次提議 `b77974d`（parent `b76d677`）、MS-R1 後 `fa3e652`、MS-R2 後 `2377877`、MS-R3 後 `7d625bc1e07719f865ecf4f46b2f390e91a64fdc`（MS-R4 受審）。v1.2.0-rc.1（FAILED）：候選（內容）commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`（parent `7d625bc`）、紀錄 commit `f9c16bcdda350d1f0cf71250f895440681a74d91`。v1.2.0-rc.2：受審內容 commit `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`（parent `f9c16bc`）與其紀錄 commit `2c7bc8e`；2026-12-14 作者改寫後的候選（內容）commit `65946e2876d271a71c04954d9c318b4934eda362`（parent `2c7bc8e`），其後一個只改凍結清單與本檔的紀錄 commit `bd44ea165493e1787d8115327976a7a2dab439d5`。v1.2.0-rc.3：候選（內容）commit `1c3e5b94a941291919fe5b96908f50423b86e34b`（parent `bd44ea1`），其後一個只改凍結清單與本檔的紀錄 commit（`8c9ccfae292b1a2257a9454cdf4526463e6f3cc1`）與啟用 commit `a4892d246090d3107e3b3164934e469c5221cbe5`。v1.2.1-rc.1：候選（內容）commit 的 parent 是 `a4892d2`，完整 SHA 記在 v1.2.1-rc.1 凍結清單，其後一個只改凍結清單與本檔的紀錄 commit | 【已驗證】 |
+| 文件分支（規格分支） | `arch-contract-v2`（docs only，從 `54230e0` 開出）。v1.1.0：首次提議 `b77974d`（parent `b76d677`）、MS-R1 後 `fa3e652`、MS-R2 後 `2377877`、MS-R3 後 `7d625bc1e07719f865ecf4f46b2f390e91a64fdc`（MS-R4 受審）。v1.2.0-rc.1（FAILED）：候選（內容）commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`（parent `7d625bc`）、紀錄 commit `f9c16bcdda350d1f0cf71250f895440681a74d91`。v1.2.0-rc.2：受審內容 commit `b17a81c2d7efa2ff20457d7f17e84c14a42a5e09`（parent `f9c16bc`）與其紀錄 commit `2c7bc8e`；2026-12-14 作者改寫後的候選（內容）commit `65946e2876d271a71c04954d9c318b4934eda362`（parent `2c7bc8e`），其後一個只改凍結清單與本檔的紀錄 commit `bd44ea165493e1787d8115327976a7a2dab439d5`。v1.2.0-rc.3：候選（內容）commit `1c3e5b94a941291919fe5b96908f50423b86e34b`（parent `bd44ea1`），其後一個只改凍結清單與本檔的紀錄 commit（`8c9ccfae292b1a2257a9454cdf4526463e6f3cc1`）與啟用 commit `a4892d246090d3107e3b3164934e469c5221cbe5`。v1.2.1-rc.1：候選（內容）commit `239bee0226179db45e31f91a18e37bec28899866`（parent `a4892d2`），其後一個只改凍結清單與本檔的紀錄 commit | 【已驗證】 |
 | 分支角色 | 規格只看 `arch-contract-v2` 的 `docs/SAI_ACTIVE.yaml`；`m0-engineering-foundation` 是實作分支，它的 `docs/` 可能是舊規格副本，不能當規格；`main` 不是規格（`docs/SAI.md` 第 20.4 節） | 【已驗證】 |
 | `main` | `3b9fc18`（M0 基準，未變） | 【已驗證】 |
 
@@ -56,7 +56,7 @@
 | `SAI-MS v1.2.0-rc.1` 最終啟用候選版（**FAILED**，MS-FINAL 87.5 分） | 候選 commit `300b5de747ceda3f3738e5b73fcf74e26bf78a63`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.1.freeze.yaml`（保留不改） | 【已驗證】 |
 | `SAI-MS v1.2.0-rc.2` 最終啟用候選版（**SUPERSEDED**，從未啟用；MS-RC2-REVIEW 95.25 分） | 候選 commit `65946e2876d271a71c04954d9c318b4934eda362`、紀錄 commit `bd44ea165493e1787d8115327976a7a2dab439d5`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.2.freeze.yaml`（保留不改） | 【已驗證】 |
 | `SAI-MS v1.2.0-rc.3` 最終啟用候選版 | 候選 commit `1c3e5b94a941291919fe5b96908f50423b86e34b`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.0-rc.3.freeze.yaml`；檢查器 `tools/sai_check/`。未核准、未啟用、HOLD；**SAI 品質審核不等於實作驗收**（`docs/SAI.md` 第 20.7 節）。（2026-12-16 更新：Owner 已核准並啟用，狀態 ACTIVE，見第 1 項） | 【已驗證】 |
-| `SAI-MS v1.2.1-rc.1` 最終啟用候選版（只修 N-1） | 候選 commit 見凍結清單 `docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml` 的 `candidate_commit`；修正紀錄 `docs/SAI.md` 第 19.8 節。未核准、未啟用；生效版本仍是 rc.3 | 【已驗證】 |
+| `SAI-MS v1.2.1-rc.1` 最終啟用候選版（只修 N-1） | 候選 commit `239bee0226179db45e31f91a18e37bec28899866`；凍結清單 `docs/sai-freeze/SAI-MS-v1.2.1-rc.1.freeze.yaml`；修正紀錄 `docs/SAI.md` 第 19.8 節。未核准、未啟用；生效版本仍是 rc.3 | 【已驗證】 |
 
 ## 3a. 第 4～6 輪（2026-12-13 更新）
 
@@ -251,7 +251,7 @@ repo 內證據：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-a
 
 ## 14. 最後驗證更新
 
-- 時間：2026-12-16（UTC）。`SAI-MS v1.2.1-rc.1` 內容 commit 推到遠端 `arch-contract-v2`（parent `a4892d2`，rc.3 啟用 commit）；紀錄 commit 只改 v1.2.1-rc.1 凍結清單與本檔。
+- 時間：2026-12-16（UTC）。`SAI-MS v1.2.1-rc.1` 內容 commit `239bee0226179db45e31f91a18e37bec28899866` 推到遠端 `arch-contract-v2`（parent `a4892d2`，rc.3 啟用 commit）；紀錄 commit 只改 v1.2.1-rc.1 凍結清單與本檔。
 - 方法：`python3 tools/sai_check/check.py`、`python3 tools/sai_check/check.py --record-diff <A> --activation-diff <A>`（在紀錄 commit 上）與 `python3 -m unittest discover -s tools/sai_check -p 'test_*.py'`；`git diff 1c3e5b9 <A>` 逐檔確認只有新增文字（第 0 節版本列除外，第 19.8 節 N1-10）。
 
 以下是 2026-12-15 的紀錄（保留）：
