@@ -74,3 +74,23 @@
 **證據：** `tests/unit/test_password_policy_round2.py`、`tests/unit/test_credentials_and_roles_round2.py`、`tests/unit/test_docs_publish_no_accepted_password.py`、`tests/test_credential_lifecycle_live.py`（真實 PostgreSQL、正式模式，用審核者原本的輸入）。每個修正都做了反向對照（拿掉修正時對應測試失敗，沒有 commit）。缺陷登記 MS-D62～D80。
 
 **仍然保留的限制：** 註冊與登入沒有次數限制（MS-D35，M1）；啟動時每個帳號 3 次 bcrypt（MS-D79，M1）；測試檔內的固定值是公開的，政策仍接受（既有斷言不改，交 Owner 決定）。
+
+## 7. 第三輪（第 8 輪審核之後，起點 `14e4663`）
+
+第 8 輪（審核者 O、P）在同一條必過項又找到兩類問題。審核者自己的修法建議都是「多比對幾種例子」；這一輪仍先找根因，再用產生的變體（不是審核者的例子）測試。
+
+**RC-G　憑證的來源沒有被記錄。** 前兩輪檢查了設定值、範例密碼、密碼強度與 token，但從不問「這個已存的密碼是在哪裡設定的」。開發模式不檢查帳號密碼，而且任何人都能用公開的範例密碼當種子管理員；在那裡建立的 ADMIN（密碼很強，由建立者決定），或被改掉的種子管理員密碼，同一資料庫改成正式模式後照樣有效（O8-1，High）。第二輪讓開發 token 失效，只處理了 token，沒有處理用 token 寫進去的帳號。
+修正：新 migration `8c3f5a1e9d27` 加 `users.credential_env`、`credential_policy_version`。`app/models/entities.py` 的 mapper event（`app/core/credential_provenance.py`）在新增帳號、改密碼（任何路徑：API、CLI、種子）時記錄寫入程序的 `APP_ENV` 與當時執行的密碼政策版本；非正式類環境改角色也記錄。正式類環境登入時，憑證不是在正式類環境設定的帳號（包括升級前就有的帳號，值為 NULL）不發 token，回 403 `AUTH_PASSWORD_CHANGE_REQUIRED`、稽核原因 `credential_not_set_in_production`；啟動時列出這些帳號。升級的明確路徑是在正式環境執行 `python -m app.cli reset-password`（輸出寫明 `set in APP_ENV=production`）或由在正式環境登入的管理員改密碼；用開發設定跑 CLI 不算。種子管理員：密碼等於通過設定檢查的 `DEFAULT_ADMIN_PASSWORD` 時記為正式設定；否則不套用、寫稽核並說明用 CLI（O8-3：密碼在正式環境改過時也說明 `DEFAULT_ADMIN_PASSWORD` 對它無效）。選擇「登入時強制重設」而不是「拒絕啟動」：拒絕啟動會讓一個開發期帳號擋住整個服務，而 403 讓其他帳號照常運作，且每次都寫稽核。代價：升級後，在開發環境或升級前設定密碼的帳號（種子管理員除外）都要在正式環境重設一次。
+
+**RC-H　規則只看輸入的寫法，估計器高估組合。** 每條字詞規則只比對輸入的原樣（SASLprep、轉小寫），所以重音寫法（`Coração2026!!`，P8-1）、其他文字的仿字（`Pаsswоrd2026!`，P8-4）、反寫（`nimdA-metsyS-2026`，P8-2）都過。zxcvbn 對多段組合把估計乘上段數的階乘、把分隔符當暴力字元，`Default-Pass-2026` 估計超過 10^12，但前 100 名常見字的這種組合只要約 10^5.4 次就能試完（O8-2）。`ß` 轉小寫變兩個字元，讓鍵盤規則丟 TypeError（P8-3）。
+修正（`app/core/password_composition.py`，接在既有規則之後，原有規則不動）：① 其他寫法：去重音（逐字 NFKD、去掉組合符號，不分解的字母另列）、仿字換成拉丁字母（UTS #39 confusables 的西里爾、希臘、亞美尼亞字母，NFKD 前後各一次，並從輸入原文算一次），字詞規則、外洩清單與組合估計都對每種寫法再跑；② 反寫：已知字、外洩清單、組合估計都比對反寫；③ 組合估計：字母段取字典排名的最佳切法（已知字第 1 名、反寫乘 2、不是字的字母 26），年份、兩位數、分隔符固定猜測數，全部大小寫一致時只算一次，相乘再乘 10，低於 10^12 以 `common_words` 拒絕；④ fail closed：任何規則出錯都拒絕（`check_failed`），只記錯誤類型；`_key_of` 讓鍵盤規則接受任何字元。
+
+**其他：** stamp 過或被刪 trigger 的資料庫在啟動時補回 credential_version trigger 並寫稽核（P8-5）；沒有 `alembic_version` 的舊 schema 依各 revision 加的表與欄位判斷版本，stamp 在那一版再升級，不一致時結束碼 1 並說明（P8-6），舊 migration 一個都沒改；403 只在密碼正確時出現，判定接受（MS-D90）。
+
+**測得的結果（固定亂數種子，見測試）：** 審核者的輸入全部拒絕。產生的變體：重音 400 個、仿字 400 個、反寫字 300 個、反寫整串 300 個、反寫的產品／角色字 300 個，0 個被接受。兩個常見字＋分隔符＋年份：前 100 名 0%（第 8 輪前 94.5%～97.2%），前 1,000 名 0.3%～0.9%，前 3,000 名約 22%～27%（估計已接近 10^12，見限制）。誤殺：隨機 12、14、16、20 字元各 1,000 個，新規則 0 個拒絕；4、5 個中等常見字（排名 2,000～20,000）組成的通行句 0 個被拒。最壞一次檢查約 70 ms。
+
+**證據：** `tests/unit/test_password_policy_round3.py`、`tests/unit/test_startup_round3.py`、`tests/test_round3_live.py`（真實 PostgreSQL、正式模式）。每個修正都做了反向對照（拿掉修正時對應測試失敗，沒有 commit），第二輪的反向對照也重跑。缺陷登記 MS-D81～D90。
+
+**改變的既有斷言（都變嚴格）：** `test_account_password_policy_live.py::test_changed_default_admin_email_with_a_strong_old_admin_starts_directly` 原本斷言開發期設定的舊管理員在正式模式可登入，這正是 O8-1，改為 403 → 正式環境 CLI 重設 → 200；`test_config_security.py` 的五個常見字加一位數改為拒絕（另加一個含隨機段的值保留原本的邊界）；`test_password_policy_round2.py` 的 `Alice-Chen-2026`、`Bob.Wang.2026!` 對無關帳號改為 `common_words`；`test_credential_lifecycle_live.py` 的 head revision 改為 `8c3f5a1e9d27`（新 migration）。
+
+**仍然保留的限制：** 組合估計是模型：前 3,000 名常見字的兩字組合仍有約兩成被接受（MS-D82），要再收緊可提高組合估計的門檻或要求管理員密碼更長，交 Owner 決定；只有英文字典，其他語言的字按字母數估計；升級後需要重設非種子帳號的密碼（MS-D81 的代價）；MS-D35、D79 不變。

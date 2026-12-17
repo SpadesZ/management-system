@@ -20,7 +20,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
     func,
+    inspect,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -78,6 +80,13 @@ class User(Base):
     credential_version: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("1"), server_onupdate=FetchedValue()
     )
+    # Added by migration 8c3f5a1e9d27 (round 3, O8-1): where the account's credentials were last set. The normalised
+    # APP_ENV of the process that set the password (or, outside production, changed the role) and the password policy
+    # version it enforced (NULL when it enforced none). Written by app.core.credential_provenance on every insert and
+    # update; NULL means unknown (a row from before this revision, or written with SQL). A production-like login
+    # accepts only credentials set in a production-like environment.
+    credential_env: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    credential_policy_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
@@ -89,6 +98,27 @@ class User(Base):
         from app.core.rbac import canonical_role_code  # app.core.rbac imports app.models (cycle at import time)
 
         return canonical_role_code(value)
+
+
+@event.listens_for(User, "before_insert")
+def _user_credentials_inserted(_mapper, _connection, target: User) -> None:
+    # Credential provenance (round 3, O8-1): see app.core.credential_provenance.
+    from app.core.credential_provenance import record_credential_write  # imports settings; avoid a cycle
+
+    record_credential_write(target, inserted=True, password_changed=True, role_changed=True)
+
+
+@event.listens_for(User, "before_update")
+def _user_credentials_updated(_mapper, _connection, target: User) -> None:
+    from app.core.credential_provenance import record_credential_write
+
+    state = inspect(target)
+    record_credential_write(
+        target,
+        inserted=False,
+        password_changed=state.attrs.password_hash.history.has_changes(),
+        role_changed=state.attrs.role.history.has_changes(),
+    )
 
 
 class Role(Base):

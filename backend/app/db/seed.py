@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import write_audit_log
 from app.core.config import Settings, get_settings
+from app.core.credential_provenance import CREDENTIAL_NOT_SET_IN_PRODUCTION, mark_credentials_set, set_in_production
 from app.core.password_policy import PUBLIC_EXAMPLE_PASSWORDS
 from app.core.rbac import (
     REGISTERED_ROLE_CODES,
@@ -163,6 +164,68 @@ def _ensure_role_check_constraint(db: Session) -> None:
         )
 
 
+# The credential_version trigger of migration 7a4c9e2d1b68, repeated here (a migration must not import application
+# code, and application code must not import a migration). tests/unit/test_startup_round3.py checks that both are the
+# same SQL.
+CREDENTIAL_VERSION_FUNCTION = "users_bump_credential_version"
+CREDENTIAL_VERSION_TRIGGER = "trg_users_credential_version"
+CREDENTIAL_VERSION_FUNCTION_SQL = f"""
+CREATE OR REPLACE FUNCTION {CREDENTIAL_VERSION_FUNCTION}() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.password_hash IS DISTINCT FROM OLD.password_hash
+       OR NEW.role IS DISTINCT FROM OLD.role
+       OR NEW.status IS DISTINCT FROM OLD.status THEN
+        NEW.credential_version := GREATEST(COALESCE(NEW.credential_version, 0), OLD.credential_version + 1);
+    ELSE
+        NEW.credential_version := GREATEST(COALESCE(NEW.credential_version, 0), OLD.credential_version);
+    END IF;
+    RETURN NEW;
+END $$
+"""
+CREDENTIAL_VERSION_TRIGGER_SQL = (
+    f"CREATE TRIGGER {CREDENTIAL_VERSION_TRIGGER} BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION "
+    f"{CREDENTIAL_VERSION_FUNCTION}()"
+)
+
+
+def _ensure_credential_version_trigger(db: Session) -> None:
+    """Every database gets the credential_version trigger (round 3, P8-5). A stamped database, or one where the
+    trigger was dropped, kept the column but not the trigger: a password reset then left the version unchanged and
+    earlier tokens valid. Like the role CHECK constraint, the trigger is added at startup when it is missing (every
+    APP_ENV), and the addition is audited."""
+    bind = db.get_bind()
+    if bind.dialect.name != "postgresql":
+        return
+    has_column = db.scalar(
+        text(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'users' "
+            "AND column_name = 'credential_version'"
+        )
+    )
+    if has_column is None:
+        return
+    present = db.scalar(
+        text("SELECT 1 FROM pg_trigger WHERE tgname = :name AND tgrelid = to_regclass('users') AND NOT tgisinternal"),
+        {"name": CREDENTIAL_VERSION_TRIGGER},
+    )
+    if present is not None:
+        return
+    db.execute(text(CREDENTIAL_VERSION_FUNCTION_SQL))
+    db.execute(text(CREDENTIAL_VERSION_TRIGGER_SQL))
+    write_audit_log(
+        db,
+        actor_user_id=None,
+        action="USER_CREDENTIAL_VERSION_TRIGGER_ADDED",
+        resource_type="users",
+        resource_id=CREDENTIAL_VERSION_TRIGGER,
+        source="STARTUP",
+        ip_address=None,
+        before_json=None,
+        after_json=None,
+    )
+    logger.warning("The credential_version trigger was missing on users and has been added.")
+
+
 def normalize_account_roles(db: Session) -> None:
     """Every stored role is a registered role code (root-cause fix RC-A). Migration 5b7e2c9d4a13 does this and adds
     a CHECK constraint; this repeats it for a database whose schema was stamped (init_db stamps a legacy schema
@@ -254,10 +317,12 @@ def secure_active_accounts(db: Session, settings: Settings) -> None:
         found = list(pool.map(_public_example_password_of, [account.password_hash for account in accounts]))
     seed_admin = find_seed_admin(db, settings)
     still_public: list[tuple[str, str]] = []
+    seed_admin_replaced = False
     for account, example in zip(accounts, found):
         if example is None:
             continue
         if seed_admin is not None and account.id == seed_admin.id:
+            seed_admin_replaced = True
             account.password_hash = security_manager.hash_password(settings.default_admin_password)
             write_audit_log(
                 db,
@@ -289,9 +354,96 @@ def secure_active_accounts(db: Session, settings: Settings) -> None:
             after_json=None,
             metadata_json={"reason": "public_example_password", "role": role_code_of(account)},
         )
+    if seed_admin is not None and seed_admin.status == ResourceStatus.ACTIVE.value and not seed_admin_replaced:
+        _settle_seed_admin_credentials(db, settings, seed_admin)
     db.commit()
     if still_public:
         raise PublicExamplePasswordError(settings.app_env, sorted(still_public))
+    _report_credentials_not_set_in_production(settings, accounts)
+
+
+def _settle_seed_admin_credentials(db: Session, settings: Settings, seed_admin: User) -> None:
+    """Production-like start, seed admin without a public example password (round 3, O8-1, O8-3).
+
+    - Credentials not set in production (a development run, or a row from before provenance was recorded): when the
+      stored password is DEFAULT_ADMIN_PASSWORD, which the production settings check accepted and which only the
+      operator knows, the credentials are recorded as set in production. Otherwise the account cannot sign in here;
+      DEFAULT_ADMIN_PASSWORD is not forced onto it (an administrator may have changed it on purpose, MS-D59), the
+      start says so and audits it, and the operator sets the password with the reset-password CLI.
+    - Credentials set in production, but not DEFAULT_ADMIN_PASSWORD: the password was changed in production; the
+      start says that DEFAULT_ADMIN_PASSWORD does not apply to this account (O8-3: before, nothing was said and the
+      operator could believe the configured value worked).
+    """
+    try:
+        configured = security_manager.verify_password(settings.default_admin_password, seed_admin.password_hash)
+    except ValueError:  # a hash this application did not write
+        configured = False
+    if set_in_production(seed_admin):
+        if not configured:
+            logger.warning(
+                "The seed admin account (DEFAULT_ADMIN_EMAIL) has a password that was changed in production; "
+                "DEFAULT_ADMIN_PASSWORD is used only when the seed admin is created or still has a public example "
+                "password, so it does not sign in to this account."
+            )
+        return
+    if configured:
+        mark_credentials_set(seed_admin, settings)
+        write_audit_log(
+            db,
+            actor_user_id=None,
+            action="SEED_ADMIN_CREDENTIALS_SET_IN_PRODUCTION",
+            resource_type="users",
+            resource_id=str(seed_admin.id),
+            source="STARTUP",
+            ip_address=None,
+            before_json=None,
+            after_json=None,
+            metadata_json={"reason": "configured_password", "role": role_code_of(seed_admin)},
+        )
+        return
+    write_audit_log(
+        db,
+        actor_user_id=None,
+        action="SEED_ADMIN_PASSWORD_NOT_APPLIED",
+        resource_type="users",
+        resource_id=str(seed_admin.id),
+        source="STARTUP",
+        ip_address=None,
+        before_json=None,
+        after_json=None,
+        metadata_json={
+            "reason": CREDENTIAL_NOT_SET_IN_PRODUCTION,
+            "role": role_code_of(seed_admin),
+            "credential_env": seed_admin.credential_env,
+        },
+    )
+    logger.warning(
+        "The seed admin account (DEFAULT_ADMIN_EMAIL) has a password that was not set in production and is not "
+        "DEFAULT_ADMIN_PASSWORD: it cannot sign in, and DEFAULT_ADMIN_PASSWORD is not applied to it. Set its "
+        "password with 'python -m app.cli reset-password --email <email>' in this environment."
+    )
+
+
+MAX_LISTED_ACCOUNTS = 20
+
+
+def _report_credentials_not_set_in_production(settings: Settings, accounts: list[User]) -> None:
+    """Log the active accounts whose credentials were not set in a production-like environment: they get HTTP 403
+    AUTH_PASSWORD_CHANGE_REQUIRED at login until their password is set here (round 3, O8-1)."""
+    pending = [(account.email, role_code_of(account)) for account in accounts if not set_in_production(account)]
+    if not pending:
+        return
+    listed = "\n".join(f"  - {email} ({role})" for email, role in sorted(pending)[:MAX_LISTED_ACCOUNTS])
+    more = len(pending) - MAX_LISTED_ACCOUNTS
+    logger.warning(
+        "APP_ENV=%r: %d active account(s) have credentials that were not set in a production-like environment (set "
+        "by a development run, or before this was recorded). They cannot sign in until an administrator or "
+        "'python -m app.cli reset-password --email <email>' sets their password here:\n%s%s",
+        settings.app_env,
+        len(pending),
+        listed,
+        f"\n  ... and {more} more" if more > 0 else "",
+    )
 
 
 # Kept for code that imported the earlier name (MS-D52).
@@ -318,6 +470,8 @@ def seed_base_data(db: Session) -> None:
         db.flush()
 
     normalize_account_roles(db)
+    _ensure_credential_version_trigger(db)
+    db.commit()
 
     existing_admin = find_seed_admin(db, settings)
     same_email_account = db.scalar(select(User).where(User.email == seed_admin_email(settings)))

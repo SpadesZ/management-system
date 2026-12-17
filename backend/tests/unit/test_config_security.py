@@ -294,7 +294,11 @@ def test_example_values_are_matched_without_case_or_whitespace(setting, value, n
         ("Postgres!2026", False),
         ("Changeme!2026", False),
         ("Tr4il-Mix-Orbit-91", True),  # strong values still pass
-        ("MyPassword-is-long!7", True),  # a base word inside a longer passphrase is not rejected
+        # A base word inside a longer passphrase is not rejected by the common-word rules. Round 3 (O8-2): the first
+        # value is five common words and a digit, refused by the composition estimate (common_words), so the second
+        # one, with a random part, now shows that the base-word rules alone do not reject a longer passphrase.
+        ("MyPassword-is-long!7", False),
+        ("MyPassword-is-Qv7#Lr4x-long", True),
         # Repair cycle 3 (finding E L-E1): look-alike characters and keyboard or alphabet runs.
         ("P@ssw0rd2024!", False),
         ("S3cr3t-2026!!", False),

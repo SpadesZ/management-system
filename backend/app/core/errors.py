@@ -18,8 +18,8 @@ AUTH_UNAUTHORIZED = ErrorCode("AUTH_UNAUTHORIZED", "Unauthorized.")
 # an administrator (PATCH /users/{id}) or the reset-password CLI sets a new password.
 AUTH_PASSWORD_CHANGE_REQUIRED = ErrorCode(
     "AUTH_PASSWORD_CHANGE_REQUIRED",
-    "This account's password does not meet the password policy and must be changed before it can sign in. "
-    "Ask an administrator to set a new password.",
+    "This account's password does not meet the password policy, or was not set in this production environment, "
+    "and must be changed before it can sign in. Ask an administrator to set a new password.",
 )
 # A new password (create, update, register) that fails the password policy in a production-like environment.
 PASSWORD_POLICY_VIOLATION = ErrorCode("PASSWORD_POLICY_VIOLATION", "The password does not meet the password policy.")

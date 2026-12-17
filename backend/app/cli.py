@@ -12,6 +12,9 @@
 # password policy (the same rules as the login check) in every environment. The change is written to audit_logs
 # (USER_PASSWORD_RESET, source CLI). The command is the recovery path for an account that the login check refuses
 # (AUTH_PASSWORD_CHANGE_REQUIRED) or that stops a production start (public example password).
+# Round 3 (O8-1): the account records the APP_ENV this command runs in as where its credentials were set. Run with the
+# production settings, it is the explicit way to promote an account created by a development run (whose password a
+# production login otherwise refuses); run with APP_ENV=development, the account stays refused in production.
 #
 # Exit codes: 0 done, 1 refused (unsafe settings, policy, unknown or ambiguous email), 2 usage error.
 
@@ -26,6 +29,7 @@ import sys  # noqa: E402
 from sqlalchemy import func, select  # noqa: E402
 
 from app.core.audit import write_audit_log  # noqa: E402
+from app.core.config import get_settings  # noqa: E402
 from app.core.password_policy import account_password_issue, account_password_message  # noqa: E402
 from app.core.rbac import role_code_of  # noqa: E402
 from app.core.security import security_manager  # noqa: E402
@@ -73,10 +77,13 @@ def reset_password(email: str, new_password: str, *, out=sys.stdout, err=sys.std
             ip_address=None,
             before_json=None,
             after_json=None,
-            metadata_json={"role": role_code_of(user), "status": user.status},
+            metadata_json={"role": role_code_of(user), "status": user.status, "app_env": get_settings().normalized_env},
         )
         session.commit()
-        print(f"Password set for {user.email} (status {user.status}).", file=out)
+        # The mapper event recorded this process's APP_ENV as where the credentials were set (round 3, O8-1): run
+        # in the production environment, this is the way an account from a development run is promoted.
+        app_env = get_settings().normalized_env
+        print(f"Password set for {user.email} (status {user.status}; set in APP_ENV={app_env}).", file=out)
         return 0
     finally:
         session.close()

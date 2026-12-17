@@ -296,8 +296,18 @@ LONG_WALK_STRETCH = 6
 MIN_LONG_WALK_SHARE = 0.6
 
 
+def _key_of(ch: str) -> str:
+    """One character as its key: lowercased and shifted symbols read as their key. Always one character: "ß"
+    case-folds to "ss" and "İ" lowercases to two characters, which made ord() fail with a TypeError (round 3, P8-3:
+    a traceback at startup and HTTP 500 on registration); such a character is kept as it is (no key has it)."""
+    for folded in (ch.casefold(), ch.lower()):
+        if len(folded) == 1:
+            return folded.translate(_SHIFTED)
+    return ch
+
+
 def _keys_next_to_each_other(left: str, right: str) -> bool:
-    a, b = left.casefold().translate(_SHIFTED), right.casefold().translate(_SHIFTED)
+    a, b = _key_of(left), _key_of(right)
     # A repeated key ("aa", "A" then "a") is not a walk: it fails every test below. Repetition has its own rule.
     if a.isalnum() and b.isalnum() and a.isascii() and b.isascii() and abs(ord(a) - ord(b)) == 1:
         return True
@@ -404,6 +414,16 @@ def _contains_example(password: str, example: str) -> bool:
 
 
 def database_password_issue(password: str, user_inputs: tuple[str, ...] | list[str] = ()) -> str | None:
+    """Why a database password is weak (see _database_password_issue); an unexpected error in a rule refuses the
+    password ("check_failed"), as for account passwords (round 3, P8-3)."""
+    try:
+        return _database_password_issue(password, user_inputs)
+    except Exception as exc:  # noqa: BLE001 - fail closed
+        logger.error("A database password check failed with %s; the password is refused.", type(exc).__name__)
+        return "check_failed"
+
+
+def _database_password_issue(password: str, user_inputs: tuple[str, ...] | list[str] = ()) -> str | None:
     """Why a database password is weak ("length", "example", "common_word", "near_common_word", "letter_run",
     "keyboard_walk", "repeated", "repeated_block", "guessable", "password_word", "breached", "context_words",
     "common_list_unavailable"), or None. The canonical form is checked because
@@ -429,8 +449,9 @@ def database_password_issue(password: str, user_inputs: tuple[str, ...] | list[s
     if is_guessable_password(normalized, user_inputs):
         return "guessable"
     # Round 2: the same added rules as account passwords (other-language "password" words, the common-password
-    # list, context words), with the database user, name and host as context.
-    return _round2_issue(normalized, user_inputs)
+    # list, context words), with the database user, name and host as context. Round 3: other spellings and the
+    # composition estimate, also as for account passwords.
+    return _round2_issue(normalized, user_inputs) or _round3_issue(normalized, user_inputs, DEFAULT_DATABASE_PASSWORD)
 
 
 def is_weak_database_password(password: str, user_inputs: tuple[str, ...] | list[str] = ()) -> bool:
@@ -657,15 +678,14 @@ def context_word_cover(password: str, user_inputs=()) -> tuple[str, int]:
     """The password with every context word taken out, and how many characters were taken out."""
     value = canonical_secret(password)[:MAX_ESTIMATED_CHARS]
     folded = _folded(value).translate(_LOOKALIKES)
-    words = sorted(
-        {
-            _folded(word).translate(_LOOKALIKES)
-            for word in _estimator_inputs(user_inputs)
-            if len(word) >= MIN_CONTEXT_WORD_LENGTH
-        },
-        key=len,
-        reverse=True,
-    )
+    forward = {
+        _folded(word).translate(_LOOKALIKES)
+        for word in _estimator_inputs(user_inputs)
+        if len(word) >= MIN_CONTEXT_WORD_LENGTH
+    }
+    # Round 3 (P8-2): a context word written backwards ("nimdA-metsyS-2026" is DEFAULT_ADMIN_NAME reversed) is as
+    # known to an attacker as the word itself; zxcvbn's reversed-word matching does not see the context words.
+    words = sorted(forward | {word[::-1] for word in forward}, key=len, reverse=True)
     covered = [False] * len(value)
     for word in words:
         if len(word) < MIN_CONTEXT_WORD_LENGTH:
@@ -801,6 +821,19 @@ def is_common_list_password(password: str) -> bool:
     return any(_on_common_list(form) for form in _undecorated_forms(common_list_form(password)))
 
 
+_common_list_size: int | None = None
+
+
+def _common_list_rank(word: str) -> int:
+    """A rank bound for a lowercase word on the breached list (the number of entries), or 0 when it is not listed."""
+    global _common_list_size
+    if not _on_common_list(word):
+        return 0
+    if _common_list_size is None:
+        _common_list_size = _common_list().count(b"\n") - 1
+    return _common_list_size
+
+
 def _round2_issue(password: str, user_inputs=()) -> str | None:
     if is_password_word_password(password):
         return "password_word"
@@ -811,6 +844,61 @@ def _round2_issue(password: str, user_inputs=()) -> str | None:
         return "common_list_unavailable"
     if is_context_word_password(password, user_inputs):
         return "context_words"
+    return None
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Round 3 (M0 audit round 8: O8-2, P8-1, P8-2, P8-4). Two causes behind the round-8 findings (app.core.password_
+# composition has the details): (1) every rule saw only the password as typed, so the same weak word with accents,
+# with look-alike letters of another script or written backwards passed; (2) zxcvbn's estimate is inflated for
+# passwords built from several common parts ("Default-Pass-2026"). The rules now run again on every other spelling
+# of the password, the breached list is also checked backwards, and a second estimate for passwords built from
+# common words, years, short numbers and separators must also reach 10**12 (rule "common_words").
+# PASSWORD_POLICY_VERSION is recorded with every account password a production-like process sets
+# (users.credential_policy_version, round 3, O8-1); raise it whenever the policy refuses more than before.
+# ---------------------------------------------------------------------------------------------------------------
+PASSWORD_POLICY_VERSION = 3
+
+
+def _composition_known_words(user_inputs=()) -> tuple[str, ...]:
+    """Words the composition estimate treats as known (rank 1): the context words (with their parts, at least
+    MIN_CONTEXT_WORD_LENGTH characters, also without accents) and "password" in other languages."""
+    words = [word for word in _estimator_inputs(user_inputs) if len(word) >= MIN_CONTEXT_WORD_LENGTH]
+    words += [_folded(word) for word in words]
+    return tuple(words) + PASSWORD_WORDS_ANYWHERE + PASSWORD_WORDS_WHOLE
+
+
+def _other_spelling_issue(form: str, user_inputs=(), example: str | None = None) -> str | None:
+    """The word rules, applied to another spelling of the password (without accents, look-alike letters as Latin)."""
+    if example and _contains_example(form, example):
+        return "example"
+    if is_common_base_word_password(form):
+        return "common_word"
+    if is_near_common_word_password(form):
+        return "near_common_word"
+    if is_guessable_password(form, user_inputs):
+        return "guessable"
+    return _round2_issue(form, user_inputs)
+
+
+def _round3_issue(password: str, user_inputs=(), example: str | None = DEFAULT_ADMIN_PASSWORD) -> str | None:
+    from app.core.password_composition import composition_guesses_log10, fold_confusables, matching_forms
+
+    canonical = canonical_secret(password)[:MAX_ESTIMATED_CHARS]
+    forms = matching_forms(canonical, canonical_secret(fold_confusables(password))[:MAX_ESTIMATED_CHARS])
+    for form in forms[1:]:
+        issue = _other_spelling_issue(form, user_inputs, example)
+        if issue:
+            return issue
+    try:
+        if any(is_common_list_password(form[::-1]) for form in forms):
+            return "breached"
+        known = _composition_known_words(user_inputs)
+        for form in forms:
+            if composition_guesses_log10(form, known, _common_list_rank) < MIN_PASSWORD_GUESSES_LOG10:
+                return "common_words"
+    except CommonPasswordListError:
+        return "common_list_unavailable"
     return None
 
 
@@ -839,6 +927,18 @@ def _admin_password_rule(password: str) -> str | None:
 
 
 def password_policy_issue(password: str, user_inputs=()) -> str | None:
+    """The one password policy (see _password_policy_issue). An unexpected error inside a rule refuses the password
+    ("check_failed", fail closed) instead of failing the request or the start with a traceback (round 3, P8-3: a
+    character that changes length when case-folded made a rule raise TypeError, HTTP 500 on registration). The error
+    type is logged, never the password."""
+    try:
+        return _password_policy_issue(password, user_inputs)
+    except Exception as exc:  # noqa: BLE001 - fail closed; every rule is covered by tests that require no error
+        logger.error("A password check failed with %s; the password is refused.", type(exc).__name__)
+        return "check_failed"
+
+
+def _password_policy_issue(password: str, user_inputs=()) -> str | None:
     """The one password policy (root-cause fix RC-B/RC-C): why a login password is refused, as one rule name, or
     None. Used for DEFAULT_ADMIN_PASSWORD, for every account password that is set (create, update, register,
     reset) and, in a production-like environment, for every password used to log in. user_inputs are the
@@ -859,6 +959,8 @@ def password_policy_issue(password: str, user_inputs=()) -> str | None:
         issue = "guessable"
     if issue is None:
         issue = _round2_issue(effective, user_inputs)
+    if issue is None:
+        issue = _round3_issue(effective, user_inputs)
     if issue and effective != password:
         return "bcrypt_prefix"
     return issue
@@ -923,6 +1025,15 @@ _ADMIN_PASSWORD_MESSAGES = {
         "DEFAULT_ADMIN_PASSWORD is mostly words an attacker knows here (the account email or name, the admin name, "
         "role or product names, or example values) plus a few other characters; without those words the rest is "
         "easy to guess. Choose a longer, random password."
+    ),
+    "common_words": (
+        "DEFAULT_ADMIN_PASSWORD is built only from common words, names, years, short numbers and separators (like "
+        "two common words and a year); an attacker who combines such parts needs fewer than 10^12 guesses. Choose a "
+        "longer, random password."
+    ),
+    "check_failed": (
+        "DEFAULT_ADMIN_PASSWORD could not be checked (a password check failed; the error type is in the log); choose "
+        "another password."
     ),
     "common_list_unavailable": (
         "DEFAULT_ADMIN_PASSWORD cannot be checked: the common-password list shipped with the application is missing "

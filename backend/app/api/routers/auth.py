@@ -10,6 +10,7 @@ from sqlalchemy import select
 from app.api.deps import CurrentUserDep, DBSessionDep, enforce_account_password_policy
 from app.core.audit import write_audit_log
 from app.core.config import get_settings
+from app.core.credential_provenance import credential_provenance_problem
 from app.core.errors import AUTH_INVALID_CREDENTIALS, AUTH_PASSWORD_CHANGE_REQUIRED
 from app.core.password_policy import account_password_issue
 from app.core.rbac import role_code_of
@@ -53,9 +54,17 @@ def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
         # production-like environment a password that verifies but fails the password policy (public example,
         # common word, too easy to guess, ...) gets no token, for every role, also for an account that was
         # deactivated and reactivated. The refusal is audited; an administrator or the reset-password CLI sets a
-        # new password. The check runs only after the password verified, so it reveals nothing to a guesser that
-        # a 401 would not.
+        # new password. The check runs only after the password verified. A 403 therefore tells the caller that the
+        # password was right (round 8, Info): accepted, as with any "password change required" answer, because the
+        # 403 grants nothing (no token, every attempt audited) and a password that gets it is one the policy says an
+        # attacker could find anyway; see docs/Known_Defects.md MS-D90.
         issue = account_password_issue(payload.password, email=user.email, name=user.name)
+        if issue is None:
+            # Round 3 (O8-1): the password must also have been set in a production-like environment. A development
+            # run checks no account password and lets anyone act as the seed admin with the example password, so an
+            # account (or a password) written there is not trusted here, however strong (app.core.credential_
+            # provenance). The administrator or the reset-password CLI sets the password again in production.
+            issue = credential_provenance_problem(user)
         if issue is not None:
             write_audit_log(
                 db,
@@ -71,6 +80,7 @@ def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
                     "reason": issue,
                     "role": role_code_of(user),
                     "error_code": AUTH_PASSWORD_CHANGE_REQUIRED.code,
+                    "credential_env": user.credential_env,
                 },
             )
             db.commit()

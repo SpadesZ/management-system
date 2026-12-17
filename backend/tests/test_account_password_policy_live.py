@@ -453,6 +453,14 @@ def test_changed_default_admin_email_with_a_strong_old_admin_starts_directly():
         api, port = _start_production(prod_env)
         try:
             _admin_token(port, "Second.Admin@example.com", admin_password)
+            # Round 3 (O8-1): the old admin's password was set by the development run (where no account password is
+            # checked and anyone can act as the seed admin), so production refuses it until it is set again here.
+            # Before round 3 this line asserted that it signed in, which was the O8-1 defect.
+            code, body = _login(port, SEED_ADMIN_EMAIL, old_password)
+            assert code == 403 and _error_code(body) == "AUTH_PASSWORD_CHANGE_REQUIRED", body
+            done = _run(["-m", "app.cli", "reset-password", "--email", SEED_ADMIN_EMAIL], prod_env,
+                        stdin=old_password + "\n")
+            assert done.returncode == 0, done.stdout + done.stderr
             _admin_token(port, SEED_ADMIN_EMAIL, old_password)
         finally:
             _stop(api)

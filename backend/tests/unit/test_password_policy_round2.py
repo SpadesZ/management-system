@@ -72,8 +72,17 @@ def test_m_n1_settings_check_refuses_the_default_admin_name_with_a_year():
 )
 def test_m_n1_the_account_name_with_a_year_is_refused_only_for_that_account(email, name, password):
     assert account_password_issue(password, email=email, name=name) == "context_words"
-    # For an unrelated account the same value is only an estimate question; with the account words it is refused.
-    assert password_policy_issue(password, ADMIN_INPUTS) is None
+    # For an unrelated account the context rule does not apply; the value is only an estimate question. Round 3
+    # (O8-2): a common first name, a common surname and a year are refused by the composition estimate for every
+    # account ("common_words"); a name that is on no list (Quintrell) is still accepted for an unrelated account.
+    assert password_policy_issue(password, ADMIN_INPUTS) == UNRELATED_ACCOUNT_RESULT[password]
+
+
+UNRELATED_ACCOUNT_RESULT = {
+    "Alice-Chen-2026": "common_words",
+    "Bob.Wang.2026!": "common_words",
+    "Quintrell-Vasquez-2026": None,
+}
 
 
 def test_m_n1_auditor_battery_of_product_and_role_words_is_refused_completely():
