@@ -188,11 +188,87 @@ CREDENTIAL_VERSION_TRIGGER_SQL = (
 )
 
 
+class CredentialTriggerStateError(AccountSafetyError):
+    """Production-like start: the database would not run the credential_version trigger (round 4, Q9-3)."""
+
+    def __init__(self, app_env: str, problems: list[str]) -> None:
+        self.problems = problems
+        lines = "\n".join(f"  - {problem}" for problem in problems)
+        super().__init__(
+            f"Refusing to start with APP_ENV={app_env!r}: the credential_version trigger on users would not run, so a "
+            f"password reset, role change or deactivation would not end earlier tokens:\n{lines}"
+        )
+
+
+# tgtype bits of pg_trigger: ROW (1) | BEFORE (2) | UPDATE (16).
+CREDENTIAL_VERSION_TRIGGER_TYPE = 1 | 2 | 16
+_ENABLED = ("O", "A")  # enabled (origin and local), enabled always
+
+
+def _function_body(sql_text: str) -> str:
+    """The body between the dollar quotes, without whitespace (as pg_proc.prosrc holds it, compared loosely)."""
+    body = sql_text.split("$$")[1]
+    return "".join(body.split())
+
+
+def _credential_trigger_problems(db: Session) -> tuple[list[str], list[str]]:
+    """(problems a start repairs, problems a production-like start refuses)."""
+    rows = db.execute(
+        text(
+            "SELECT t.tgname, t.tgenabled, t.tgtype, p.proname, p.prosrc, l.lanname FROM pg_trigger t "
+            "JOIN pg_proc p ON p.oid = t.tgfoid JOIN pg_language l ON l.oid = p.prolang "
+            "WHERE t.tgrelid = to_regclass('users') AND NOT t.tgisinternal ORDER BY t.tgname"
+        )
+    ).all()
+    repair: list[str] = []
+    refuse: list[str] = []
+    ours = [row for row in rows if row[0] == CREDENTIAL_VERSION_TRIGGER]
+    if not ours:
+        repair.append("missing")
+    else:
+        name, enabled, tgtype, function, source, language = ours[0]
+        if str(enabled) not in _ENABLED:
+            repair.append("disabled")
+        if int(tgtype) != CREDENTIAL_VERSION_TRIGGER_TYPE:
+            repair.append("not BEFORE UPDATE FOR EACH ROW")
+        if function != CREDENTIAL_VERSION_FUNCTION or language != "plpgsql":
+            repair.append(f"runs another function ({function})")
+        elif "".join(str(source).split()) != _function_body(CREDENTIAL_VERSION_FUNCTION_SQL):
+            repair.append("its function was changed")
+    # The function may also be changed without the trigger (CREATE OR REPLACE on the same name).
+    stored = db.scalar(
+        text("SELECT prosrc FROM pg_proc WHERE proname = :name AND pronamespace = current_schema()::regnamespace"),
+        {"name": CREDENTIAL_VERSION_FUNCTION},
+    )
+    if stored is not None and "".join(str(stored).split()) != _function_body(CREDENTIAL_VERSION_FUNCTION_SQL):
+        if "its function was changed" not in repair:
+            repair.append("its function was changed")
+    others = [row[0] for row in rows if row[0] != CREDENTIAL_VERSION_TRIGGER]
+    if others:
+        refuse.append(
+            "other triggers on users (" + ", ".join(others) + "): one could undo the credential_version change; "
+            "drop them or review them with the security owner"
+        )
+    role = db.scalar(text("SELECT current_setting('session_replication_role')"))
+    if role != "origin":
+        refuse.append(
+            f"session_replication_role is {role!r} (ordinary triggers do not run); set it to 'origin' for the "
+            "application's database user (ALTER DATABASE / ALTER ROLE ... RESET session_replication_role)"
+        )
+    return repair, refuse
+
+
 def _ensure_credential_version_trigger(db: Session) -> None:
-    """Every database gets the credential_version trigger (round 3, P8-5). A stamped database, or one where the
-    trigger was dropped, kept the column but not the trigger: a password reset then left the version unchanged and
-    earlier tokens valid. Like the role CHECK constraint, the trigger is added at startup when it is missing (every
-    APP_ENV), and the addition is audited."""
+    """Every database gets the credential_version trigger, in the state migration 7a4c9e2d1b68 creates (round 3,
+    P8-5; round 4, Q9-3). Round 3 checked only that a trigger of that name existed; one that was disabled (ALTER TABLE
+    users DISABLE TRIGGER), whose function was replaced by one that does nothing, or a trigger of the same name that
+    runs another function, passed, and a password reset left earlier tokens valid. Now:
+      - the trigger and its function are compared with the expected definition (enabled, BEFORE UPDATE FOR EACH ROW,
+        the expected function, the function's body). Missing or different: they are created again, every account's
+        credential_version is raised by one (tokens issued while the trigger did not work are ended), and the repair
+        is audited, in every APP_ENV;
+      - other triggers on users, or session_replication_role other than 'origin' (ordinary triggers do not run),
+        refuse a production-like start (CredentialTriggerStateError) and are logged elsewhere."""
     bind = db.get_bind()
     if bind.dialect.name != "postgresql":
         return
@@ -204,26 +280,52 @@ def _ensure_credential_version_trigger(db: Session) -> None:
     )
     if has_column is None:
         return
-    present = db.scalar(
-        text("SELECT 1 FROM pg_trigger WHERE tgname = :name AND tgrelid = to_regclass('users') AND NOT tgisinternal"),
-        {"name": CREDENTIAL_VERSION_TRIGGER},
-    )
-    if present is not None:
+    settings = get_settings()
+    repair, refuse = _credential_trigger_problems(db)
+    if refuse:
+        if settings.is_production_like:
+            db.rollback()
+            for problem in refuse:
+                write_audit_log(
+                    db,
+                    actor_user_id=None,
+                    action="STARTUP_REFUSED_CREDENTIAL_TRIGGER_STATE",
+                    resource_type="users",
+                    resource_id=CREDENTIAL_VERSION_TRIGGER,
+                    source="STARTUP",
+                    ip_address=None,
+                    before_json=None,
+                    after_json=None,
+                    metadata_json={"problem": problem},
+                )
+            db.commit()
+            raise CredentialTriggerStateError(settings.app_env, refuse)
+        for problem in refuse:
+            logger.warning("credential_version trigger: %s", problem)
+    if not repair:
         return
     db.execute(text(CREDENTIAL_VERSION_FUNCTION_SQL))
+    db.execute(text(f"DROP TRIGGER IF EXISTS {CREDENTIAL_VERSION_TRIGGER} ON users"))
     db.execute(text(CREDENTIAL_VERSION_TRIGGER_SQL))
+    ended = db.execute(text("UPDATE users SET credential_version = credential_version + 1")).rowcount
     write_audit_log(
         db,
         actor_user_id=None,
-        action="USER_CREDENTIAL_VERSION_TRIGGER_ADDED",
+        action="USER_CREDENTIAL_VERSION_TRIGGER_ADDED" if repair == ["missing"] else "USER_CREDENTIAL_VERSION_TRIGGER_REPAIRED",
         resource_type="users",
         resource_id=CREDENTIAL_VERSION_TRIGGER,
         source="STARTUP",
         ip_address=None,
-        before_json=None,
+        before_json={"problems": repair},
         after_json=None,
+        metadata_json={"accounts_with_tokens_ended": ended},
     )
-    logger.warning("The credential_version trigger was missing on users and has been added.")
+    logger.warning(
+        "The credential_version trigger on users was %s; it has been created again and the tokens of %d account(s) "
+        "were ended.",
+        ", ".join(repair),
+        ended,
+    )
 
 
 def normalize_account_roles(db: Session) -> None:
@@ -296,52 +398,38 @@ def find_seed_admin(db: Session, settings: Settings) -> User | None:
     return (exact or candidates or [None])[0]
 
 
-def secure_active_accounts(db: Session, settings: Settings) -> None:
-    """Production-like start: no ACTIVE account of any role may keep a public example password (RC-B; MS-D52 checked
-    only accounts whose role was exactly "ADMIN").
-
-    The settings check only sees DEFAULT_ADMIN_PASSWORD; an account created by a development run keeps whatever was
-    set then. The seed admin (DEFAULT_ADMIN_EMAIL) is moved to the configured password, which has already passed
-    the production checks, so the configured value is the one that works. Any other active account with a public
-    example password stops the start (PublicExamplePasswordError, exit code 1). Every change and every refused
-    account is audited. Other weak passwords cannot be found from a hash; the login check refuses them
-    (AUTH_PASSWORD_CHANGE_REQUIRED).
-    """
-    if not settings.is_production_like:
-        return
+def _probe_public_example_passwords(db: Session) -> list[tuple[User, str]]:
+    """The ACTIVE accounts, of any role, whose password is a public example password, with that password."""
     accounts = db.scalars(
         select(User).where(User.status == ResourceStatus.ACTIVE.value).order_by(User.id)
     ).all()
     # bcrypt releases the GIL, so the probes of many accounts run in parallel.
     with ThreadPoolExecutor(max_workers=_probe_workers()) as pool:
         found = list(pool.map(_public_example_password_of, [account.password_hash for account in accounts]))
+    return [(account, example) for account, example in zip(accounts, found) if example is not None]
+
+
+def refuse_public_example_accounts(db: Session, settings: Settings) -> list[tuple[User, str]]:
+    """Production-like start: no ACTIVE account of any role may keep a public example password (RC-B; MS-D52 checked
+    only accounts whose role was exactly "ADMIN"). Any such account other than the seed admin stops the start
+    (PublicExamplePasswordError, exit code 1); every refused account is audited.
+
+    Round 4 (Q9-6): this runs before the start writes any account. Before, the seed admin was created (or given
+    DEFAULT_ADMIN_PASSWORD) and committed first, so a refused start left a seed admin with the password configured at
+    that moment; after the operator changed DEFAULT_ADMIN_PASSWORD the old value still signed in. Now a refused start
+    rolls back everything it changed in accounts and commits only the refusal audit records.
+
+    Returns the probed accounts (with the seed admin among them, if it has an example password) for
+    secure_active_accounts, so the passwords are probed once."""
+    if not settings.is_production_like:
+        return []
+    probed = _probe_public_example_passwords(db)
     seed_admin = find_seed_admin(db, settings)
-    still_public: list[tuple[str, str]] = []
-    seed_admin_replaced = False
-    for account, example in zip(accounts, found):
-        if example is None:
-            continue
-        if seed_admin is not None and account.id == seed_admin.id:
-            seed_admin_replaced = True
-            account.password_hash = security_manager.hash_password(settings.default_admin_password)
-            write_audit_log(
-                db,
-                actor_user_id=None,
-                action="SEED_ADMIN_PASSWORD_REPLACED",
-                resource_type="users",
-                resource_id=str(account.id),
-                source="STARTUP",
-                ip_address=None,
-                before_json=None,
-                after_json=None,
-                metadata_json={"reason": "public_example_password", "role": role_code_of(account)},
-            )
-            logger.warning(
-                "The seed admin account (DEFAULT_ADMIN_EMAIL) used a public example password; "
-                "it now uses DEFAULT_ADMIN_PASSWORD."
-            )
-            continue
-        still_public.append((account.email, role_code_of(account)))
+    refused = [(account, example) for account, example in probed if seed_admin is None or account.id != seed_admin.id]
+    if not refused:
+        return probed
+    db.rollback()
+    for account, _ in refused:
         write_audit_log(
             db,
             actor_user_id=None,
@@ -354,11 +442,53 @@ def secure_active_accounts(db: Session, settings: Settings) -> None:
             after_json=None,
             metadata_json={"reason": "public_example_password", "role": role_code_of(account)},
         )
+    db.commit()
+    raise PublicExamplePasswordError(
+        settings.app_env, sorted((account.email, role_code_of(account)) for account, _ in refused)
+    )
+
+
+def secure_active_accounts(db: Session, settings: Settings, probed: list[tuple[User, str]] | None = None) -> None:
+    """Production-like start, after refuse_public_example_accounts found no other account with a public example
+    password: the seed admin (DEFAULT_ADMIN_EMAIL) is moved off a public example password onto the configured password,
+    which has already passed the production checks, so the configured value is the one that works; its credentials are
+    settled (_settle_seed_admin_credentials); the accounts whose credentials were not set here are listed. Every change
+    is audited. Other weak passwords cannot be found from a hash; the login check refuses them
+    (AUTH_PASSWORD_CHANGE_REQUIRED)."""
+    if not settings.is_production_like:
+        return
+    if probed is None:
+        probed = refuse_public_example_accounts(db, settings)
+    seed_admin = find_seed_admin(db, settings)
+    seed_admin_replaced = False
+    for account, _ in probed:
+        if seed_admin is None or account.id != seed_admin.id:
+            # refuse_public_example_accounts stops the start for these; reaching here means it was not called.
+            raise PublicExamplePasswordError(settings.app_env, [(account.email, role_code_of(account))])
+        seed_admin_replaced = True
+        account.password_hash = security_manager.hash_password(settings.default_admin_password)
+        write_audit_log(
+            db,
+            actor_user_id=None,
+            action="SEED_ADMIN_PASSWORD_REPLACED",
+            resource_type="users",
+            resource_id=str(account.id),
+            source="STARTUP",
+            ip_address=None,
+            before_json=None,
+            after_json=None,
+            metadata_json={"reason": "public_example_password", "role": role_code_of(account)},
+        )
+        logger.warning(
+            "The seed admin account (DEFAULT_ADMIN_EMAIL) used a public example password; "
+            "it now uses DEFAULT_ADMIN_PASSWORD."
+        )
     if seed_admin is not None and seed_admin.status == ResourceStatus.ACTIVE.value and not seed_admin_replaced:
         _settle_seed_admin_credentials(db, settings, seed_admin)
     db.commit()
-    if still_public:
-        raise PublicExamplePasswordError(settings.app_env, sorted(still_public))
+    accounts = db.scalars(
+        select(User).where(User.status == ResourceStatus.ACTIVE.value).order_by(User.id)
+    ).all()
     _report_credentials_not_set_in_production(settings, accounts)
 
 
@@ -380,10 +510,14 @@ def _settle_seed_admin_credentials(db: Session, settings: Settings, seed_admin: 
         configured = False
     if set_in_production(seed_admin):
         if not configured:
+            # Round 4 (Q9-6): the old message said the password "was changed in production"; it may also be the
+            # DEFAULT_ADMIN_PASSWORD of an earlier start (the value configured when the account was created).
             logger.warning(
-                "The seed admin account (DEFAULT_ADMIN_EMAIL) has a password that was changed in production; "
-                "DEFAULT_ADMIN_PASSWORD is used only when the seed admin is created or still has a public example "
-                "password, so it does not sign in to this account."
+                "The seed admin account (DEFAULT_ADMIN_EMAIL) has a password, set in a production-like environment, "
+                "that is not the current DEFAULT_ADMIN_PASSWORD (it was set by an administrator, by the "
+                "reset-password CLI, or by an earlier start with another DEFAULT_ADMIN_PASSWORD). DEFAULT_ADMIN_PASSWORD "
+                "is used only when the seed admin is created or still has a public example password, so it does not "
+                "sign in to this account; use 'python -m app.cli reset-password --email <email>' to set it."
             )
         return
     if configured:
@@ -473,24 +607,6 @@ def seed_base_data(db: Session) -> None:
     _ensure_credential_version_trigger(db)
     db.commit()
 
-    existing_admin = find_seed_admin(db, settings)
-    same_email_account = db.scalar(select(User).where(User.email == seed_admin_email(settings)))
-    if existing_admin is None and same_email_account is not None:
-        # The account with DEFAULT_ADMIN_EMAIL is no longer an ADMIN (an administrator changed its role): no second
-        # account with that email is created and its password is not touched.
-        logger.warning("The account with DEFAULT_ADMIN_EMAIL is not an ADMIN; no seed admin is created.")
-    elif existing_admin is None:
-        admin = User(
-            employee_no=_free_admin_employee_no(db),
-            name=settings.default_admin_name,
-            email=seed_admin_email(settings),
-            password_hash=security_manager.hash_password(settings.default_admin_password),
-            department_id=admin_dept.id,
-            role=RoleCode.ADMIN.value,
-            status=ResourceStatus.ACTIVE.value,
-        )
-        db.add(admin)
-
     roles_by_code: dict[str, Role] = {}
     for role_code in RoleCode:
         role = db.scalar(select(Role).where(Role.code == role_code.value))
@@ -543,5 +659,31 @@ def seed_base_data(db: Session) -> None:
             db.add(Provider(code=code, name=name, base_url=base_url, status=ResourceStatus.ACTIVE.value))
 
     db.commit()
+    # Round 4 (Q9-6): every check that can refuse the start runs before the start writes an account; a refused start
+    # leaves the accounts as they were (only the refusal audit records are committed).
     verify_role_permissions(db, settings)
-    secure_active_accounts(db, settings)
+    probed = refuse_public_example_accounts(db, settings)
+    _create_seed_admin_if_missing(db, settings, admin_dept)
+    secure_active_accounts(db, settings, probed)
+
+
+def _create_seed_admin_if_missing(db: Session, settings: Settings, admin_dept: Department) -> None:
+    existing_admin = find_seed_admin(db, settings)
+    same_email_account = db.scalar(select(User).where(User.email == seed_admin_email(settings)))
+    if existing_admin is None and same_email_account is not None:
+        # The account with DEFAULT_ADMIN_EMAIL is no longer an ADMIN (an administrator changed its role): no second
+        # account with that email is created and its password is not touched.
+        logger.warning("The account with DEFAULT_ADMIN_EMAIL is not an ADMIN; no seed admin is created.")
+    elif existing_admin is None:
+        db.add(
+            User(
+                employee_no=_free_admin_employee_no(db),
+                name=settings.default_admin_name,
+                email=seed_admin_email(settings),
+                password_hash=security_manager.hash_password(settings.default_admin_password),
+                department_id=admin_dept.id,
+                role=RoleCode.ADMIN.value,
+                status=ResourceStatus.ACTIVE.value,
+            )
+        )
+    db.commit()

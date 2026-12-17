@@ -1,6 +1,6 @@
 # File Path: backend/app/main.py
 # Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.7
+# Version: v0.8
 
 # Validate settings before anything else is imported: several modules read settings at import time, and a
 # refused production start must print only the explanation (exit code 1), not a traceback.
@@ -12,8 +12,13 @@ import os  # noqa: E402
 import sys  # noqa: E402
 from contextlib import asynccontextmanager  # noqa: E402
 
-from fastapi import FastAPI  # noqa: E402
+import json  # noqa: E402
+
+from fastapi import FastAPI, Request  # noqa: E402
+from fastapi.encoders import jsonable_encoder  # noqa: E402
+from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from starlette.responses import Response  # noqa: E402
 
 from app.api.routers.asset_contracts import router as asset_contracts_router  # noqa: E402
 from app.api.routers.assistant import router as assistant_router  # noqa: E402
@@ -71,6 +76,17 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_error(_: Request, exc: RequestValidationError) -> Response:
+    """The same 422 body as FastAPI's own handler ({"detail": [{"type", "loc", "msg", ...}]}) without the submitted
+    value (round 4, R9-5): FastAPI echoes it as "input", which put a submitted password into the response, and a lone
+    surrogate in it made the response fail to encode (HTTP 500, with the password in the logged traceback). The body
+    is written as ASCII JSON, so no submitted character can make it fail."""
+    errors = [{key: value for key, value in error.items() if key != "input"} for error in exc.errors()]
+    body = json.dumps({"detail": jsonable_encoder(errors)}, ensure_ascii=True, default=str)
+    return Response(content=body, status_code=422, media_type="application/json")
 
 
 @app.get("/healthz", tags=["health"])

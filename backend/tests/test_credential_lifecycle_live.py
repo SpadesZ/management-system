@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_credential_lifecycle_live.py
 # Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.1
+# Version: v0.2
 # Round 2 of the S1 root-cause fix (M0 audit round 7), on a real PostgreSQL in production mode, with the auditors'
 # exact inputs. Each test makes its own database and login role and runs the real API with uvicorn.
 #   1. M-N2, N7-5: a token issued by a development run, or by an earlier release, is refused in production.
@@ -23,6 +23,8 @@ import psycopg2
 import psycopg2.errors
 import pytest
 from jose import jwt
+
+from app.core import config
 
 from tests.test_account_password_policy_live import (
     EXAMPLE_ADMIN_PASSWORD,
@@ -270,7 +272,11 @@ def test_m_n1_n7_1_context_and_other_language_passwords_are_refused_everywhere()
 
             cli = _run(["-m", "app.cli", "reset-password", "--email", SEED_ADMIN_EMAIL], prod_env,
                        stdin="System-Admin-2026\n")
-            assert cli.returncode == 1 and "context_words" in cli.stderr, cli.stderr
+            # Round 4: the breached-list rule now refuses it first ("systemadmin" with the separators removed, the one
+            # normaliser of R9-2), so the reason may be either rule; it must still be a context-word password for the
+            # seed admin (the round-2 property this line checked), now asserted directly.
+            assert cli.returncode == 1 and ("context_words" in cli.stderr or "(rule: breached)" in cli.stderr), cli.stderr
+            assert config.is_context_word_password("System-Admin-2026", (SEED_ADMIN_EMAIL, "System Admin"))
 
             # M-N6: the login check uses the account's own name: "Alice-Chen-2026" is refused for Alice Chen.
             code, body = _login(port, "alice.chen@corp.example", "Alice-Chen-2026")
@@ -318,6 +324,18 @@ def test_n7_3_n7_7_every_public_example_password_is_found_and_the_seed_match_is_
         with _connect(dbname).cursor() as cur:
             cur.execute("SELECT password_hash FROM users WHERE id = %s", (employee_id,))
             assert cur.fetchone()[0] == employee_hash  # the employee keeps its own password
+        # Round 4 (Q9-6): a refused start writes no account, so the seed admin's example password is replaced by the
+        # first start that is not refused, not by the refused one (before round 4 the refused start committed it).
+        assert _audit_rows(dbname, "SEED_ADMIN_PASSWORD_REPLACED") == []
+        with _connect(dbname).cursor() as cur:
+            cur.execute("UPDATE users SET status = 'DISABLED' WHERE email = ANY(%s)",
+                        (["Admin@example.com", "fin-smoke@example.com", "sec-db@example.com"],))
+        api, port = _start_production(_production_env(url, db_password, admin_password))
+        try:
+            _admin_token(port, SEED_ADMIN_EMAIL, admin_password)
+            assert _login(port, SEED_ADMIN_EMAIL, EXAMPLE_ADMIN_PASSWORD)[0] == 401
+        finally:
+            _stop(api)
         replaced = [rid for rid, _ in _audit_rows(dbname, "SEED_ADMIN_PASSWORD_REPLACED")]
         assert replaced == [str(_user_id(dbname, SEED_ADMIN_EMAIL))]
 

@@ -1,6 +1,6 @@
 # File Path: backend/app/core/password_composition.py
-# Timestamp: 2026-12-17T22:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-18T02:00:00+08:00
+# Version: v0.2
 #
 # Round 3 of the S1 root-cause fix (M0 audit round 8: O8-2, P8-1, P8-2, P8-3, P8-4).
 #
@@ -19,11 +19,19 @@
 # any spelling breaks a rule or when either estimate is under 10^12; nothing here can make a password pass that an
 # earlier rule refuses.
 
+import gzip
+import hashlib
 import math
 import re
 import unicodedata
 from datetime import UTC, datetime
 from functools import lru_cache
+from pathlib import Path
+
+
+class PasswordDataError(RuntimeError):
+    """A data file of the password policy is missing or does not match its pinned SHA-256; the policy then refuses
+    every password (fail closed, like the breached list)."""
 
 # ---------------------------------------------------------------------------------------------------------------
 # Other spellings (P8-1, P8-3, P8-4).
@@ -143,6 +151,28 @@ _CASE_BOUNDARY = re.compile(r"(?<=[a-z])(?=[A-Z])")
 _L33T = {"@": "a", "4": "a", "0": "o", "1": "i", "!": "i", "3": "e", "$": "s", "5": "s", "7": "t"}
 
 
+# Round 4 (M0 audit round 9, Q9-2, R9-1): words beyond English. zxcvbn's lists are English, so "Sommer.Schatz.2024!!",
+# "Gwanrija#2026!" (관리자, "admin", romanised) or "Laogong520@1314" were priced as random letters. Two more ranked lists
+# are used: (1) the multilingual word list derived from the breached list (scripts/build_password_lexicon.py: every
+# run of letters of a listed password that at least two listed passwords use, most frequent first; the rank is what
+# an attacker who tries the most common password words first pays), (2) common Chinese password words and the
+# most common Taiwan surnames (app.core.password_multilingual).
+PASSWORD_LEXICON = Path(__file__).resolve().parent / "data" / "password_lexicon.txt.gz"
+LEXICON_FILE_SHA256 = "a1ef4064d00a8e548fc3a12f313442906338e37f977c18850f44c52645e2ad66"
+
+
+@lru_cache(maxsize=1)
+def password_lexicon() -> dict[str, int]:
+    try:
+        raw = PASSWORD_LEXICON.read_bytes()
+    except OSError as exc:
+        raise PasswordDataError(f"{PASSWORD_LEXICON.name} is missing") from exc
+    if hashlib.sha256(raw).hexdigest() != LEXICON_FILE_SHA256:
+        raise PasswordDataError(f"{PASSWORD_LEXICON.name} does not match its pinned SHA-256")
+    words = gzip.decompress(raw).decode("utf-8").split("\n")
+    return {word: rank for rank, word in enumerate((word for word in words if word), start=1)}
+
+
 @lru_cache(maxsize=1)
 def _ranked_dictionaries() -> tuple[dict, ...]:
     from zxcvbn import matching
@@ -150,7 +180,29 @@ def _ranked_dictionaries() -> tuple[dict, ...]:
     return tuple(matching.RANKED_DICTIONARIES.values())
 
 
-def _word_rank(word: str, known: frozenset[str]) -> int | None:
+@lru_cache(maxsize=1)
+def _added_dictionaries() -> tuple[tuple[dict, int], ...]:
+    """The round-4 ranked lists, each marked True when it is the curated table whose short entries keep their rank."""
+    from app.core.password_multilingual import multilingual_word_ranks
+
+    return ((password_lexicon(), False), (multilingual_word_ranks(), True))
+
+
+# A word of the round-4 lists (the breached-list lexicon and the Chinese words and surnames) shorter than
+# MIN_ADDED_PIECE letters is used only when it is the whole run of letters ("Sky", "Hsu"): inside a longer run or as a
+# piece split off at a capital, short entries ("nat", "hsu", "YUe") turn random letters into cheap words (round 4
+# measured random passwords refused).
+MIN_ADDED_PIECE = 4
+# ... and a short entry of the breached-list lexicon costs at least SHORT_ADDED_WORD_GUESSES: the lexicon holds
+# thousands of two- and three-letter fragments ("xq", "zzb"), and ranked by position every two- or three-letter run
+# between symbols of a random password was almost free. The curated Taiwan surname and Chinese word table keeps its
+# own ranks (about 70 surnames, most common first) when the run is written as a name is ("lin", "Lin", "LIN"): a floor
+# there priced "Lin" like a random syllable and let "Lin_Shuhui-1998!" (the auditors' Taiwan-name class) through
+# again (round 4 measured 13 of 300). Odd capitals ("cAI") keep the floor: random passwords are full of them.
+SHORT_ADDED_WORD_GUESSES = 200  # the same as SYLLABLE_GUESSES below
+
+
+def _word_rank(word: str, known: frozenset[str], whole: bool = True, name_case: bool = False) -> int | None:
     if word in known:
         return KNOWN_WORD_RANK
     best = None
@@ -158,6 +210,13 @@ def _word_rank(word: str, known: frozenset[str]) -> int | None:
         rank = ranked.get(word)
         if rank is not None and (best is None or rank < best):
             best = rank
+    if whole or len(word) >= MIN_ADDED_PIECE:
+        for ranked, curated in _added_dictionaries():
+            rank = ranked.get(word)
+            if rank is not None and len(word) < MIN_ADDED_PIECE and not (curated and name_case):
+                rank = max(rank, SHORT_ADDED_WORD_GUESSES)
+            if rank is not None and (best is None or rank < best):
+                best = rank
     return best
 
 
@@ -174,9 +233,22 @@ def _case_factor(run: str) -> float:
     return float(sum(math.comb(total, k) for k in range(1, min(upper, lower) + 1)))
 
 
-def _letter_run_guesses(run: str, known: frozenset[str], on_common_list) -> float:
+# Round 4 (Q9-2, R9-1): a run of letters made only of romanised Mandarin syllables ("Guanliyuan", "Chihwei",
+# "Wangxiaoming") is pinyin or a Taiwan name, and an attacker builds it from syllables, not letters: each syllable
+# costs SYLLABLE_GUESSES. There are about 410 syllables without tones, far from equally frequent; 200 (about 7.6 bits)
+# is charged per syllable. Only runs that are wholly syllables are read this way, so a random run of letters keeps its
+# brute-force price.
+SYLLABLE_GUESSES = 200
+
+
+def _letter_run_guesses(run: str, known: frozenset[str], on_common_list, whole_run: bool = True) -> float:
+    """whole_run: run is a whole run of letters of the password (not a piece split off at a capital)."""
+    from app.core.password_multilingual import ROMANIZED_SYLLABLES, syllables_of
+
     low = run.lower()
     size = len(low)
+    syllable_run = low.isascii() and syllables_of(low) is not None
+    name_case = run.islower() or run.isupper() or (run[:1].isupper() and run[1:].islower())
     best = [1.0] + [math.inf] * size
     for end in range(1, size + 1):
         for start in range(max(0, end - MAX_WORD_LENGTH), end):
@@ -185,11 +257,14 @@ def _letter_run_guesses(run: str, known: frozenset[str], on_common_list) -> floa
                 cost = ASCII_LETTER_GUESSES if piece.isascii() else OTHER_LETTER_GUESSES
             else:
                 cost = math.inf
-            rank = _word_rank(piece, known)
+            if syllable_run and piece in ROMANIZED_SYLLABLES:
+                cost = min(cost, SYLLABLE_GUESSES)
+            whole = whole_run and start == 0 and end == size
+            rank = _word_rank(piece, known, whole, whole and name_case)
             if rank is not None:
                 cost = min(cost, rank)
             if len(piece) >= 3:
-                reversed_rank = _word_rank(piece[::-1], known)
+                reversed_rank = _word_rank(piece[::-1], known, whole)
                 if reversed_rank is not None:
                     cost = min(cost, REVERSED_WORD_FACTOR * reversed_rank)
             if best[start] * cost < best[end]:
@@ -212,13 +287,87 @@ def _year_guesses(digits: str, reference_year: int) -> float | None:
     return None
 
 
-def _digit_guesses(digits: str, reference_year: int) -> float:
-    year = _year_guesses(digits, reference_year)
+# Round 4 (Q9-2, R9-1): digits are read as an attacker writes them, not only as years. A run of digits is split into
+# the cheapest sequence of: years, numbers that mean something ("520" and "1314" are "I love you" and "for a lifetime"
+# in Chinese, "5201314" both; lucky numbers; keypad patterns), one digit repeated, digits in order, dates (MMDD,
+# YYMMDD, YYYYMMDD in the usual orders, and the Taiwan (ROC) calendar yyyMMDD), Taiwan mobile numbers (09 and 8 digits),
+# and single digits (10 each). Before, every run that was not a year cost 10 per digit: "19900101" 10^8 instead of
+# about 2 x 10^5.
+KNOWN_NUMBERS = (
+    "520", "521", "1314", "5201314", "1314520", "5211314", "584520", "9420", "7758521", "3344", "168", "1688", "518",
+    "5418", "530", "1711", "2580", "147258369", "159357", "147258", "258369", "963852741", "741852963", "007", "911",
+    "101", "1111", "1212", "2468", "13579", "0000",
+)
+KNOWN_NUMBER_GUESSES = 50
+DIGIT_RUN_GUESSES_PER_LENGTH = 10  # one digit repeated: which digit, and how many times
+SEQUENCE_GUESSES_PER_LENGTH = 20  # digits in order: start, direction, length
+DATE_DAYS = 366
+DATE_ORDERS = 3
+CENTURY_YEARS = 100
+TWO_CENTURY_YEARS = 200
+ROC_YEARS = 130
+TAIWAN_MOBILE_GUESSES = 10**8
+MAX_DIGIT_PIECE = 12
+
+
+def _valid_month_day(month: int, day: int) -> bool:
+    return 1 <= month <= 12 and 1 <= day <= 31
+
+
+def _date_guesses(piece: str) -> float | None:
+    size = len(piece)
+    if size == 4 and (_valid_month_day(int(piece[:2]), int(piece[2:])) or _valid_month_day(int(piece[2:]), int(piece[:2]))):
+        return float(DATE_DAYS * 2)
+    if size == 6:
+        a, b, c = int(piece[:2]), int(piece[2:4]), int(piece[4:])
+        if _valid_month_day(b, c) or _valid_month_day(b, a) or _valid_month_day(a, b):
+            return float(CENTURY_YEARS * DATE_DAYS * DATE_ORDERS)
+    if size == 7 and 1 <= int(piece[:3]) <= ROC_YEARS and _valid_month_day(int(piece[3:5]), int(piece[5:])):
+        return float(ROC_YEARS * DATE_DAYS)
+    if size == 8:
+        head, tail = int(piece[:4]), int(piece[4:])
+        if (1900 <= head <= 2099 and _valid_month_day(int(piece[4:6]), int(piece[6:]))) or (
+            1900 <= tail <= 2099
+            and (_valid_month_day(int(piece[2:4]), int(piece[:2])) or _valid_month_day(int(piece[:2]), int(piece[2:4])))
+        ):
+            return float(TWO_CENTURY_YEARS * DATE_DAYS * DATE_ORDERS)
+    return None
+
+
+def _digit_piece_guesses(piece: str, reference_year: int) -> float:
+    size = len(piece)
+    costs = [10.0**size]
+    year = _year_guesses(piece, reference_year)
     if year is not None:
-        return year
-    if len(digits) == 2:
-        return float(TWO_DIGIT_GUESSES)
-    return 10.0 ** len(digits)
+        costs.append(year)
+    if size == 2:
+        costs.append(float(TWO_DIGIT_GUESSES))
+    if piece in KNOWN_NUMBERS:
+        costs.append(float(KNOWN_NUMBER_GUESSES))
+    if size >= 3 and len(set(piece)) == 1:
+        costs.append(float(DIGIT_RUN_GUESSES_PER_LENGTH * size))
+    if size >= 3:
+        steps = {(int(b) - int(a)) % 10 for a, b in zip(piece, piece[1:])}
+        if steps in ({1}, {9}):
+            costs.append(float(SEQUENCE_GUESSES_PER_LENGTH * size))
+    date = _date_guesses(piece)
+    if date is not None:
+        costs.append(date)
+    if (size == 10 and piece.startswith("09")) or (size == 12 and piece.startswith("8869")):
+        costs.append(float(TAIWAN_MOBILE_GUESSES))
+    return min(costs)
+
+
+def _digit_guesses(digits: str, reference_year: int) -> float:
+    """The cheapest way to write a run of digits as the pieces above."""
+    size = len(digits)
+    best = [1.0] + [math.inf] * size
+    for end in range(1, size + 1):
+        for start in range(max(0, end - MAX_DIGIT_PIECE), end):
+            cost = best[start] * _digit_piece_guesses(digits[start:end], reference_year)
+            if cost < best[end]:
+                best[end] = cost
+    return best[size]
 
 
 def _read_l33t(value: str) -> tuple[str, int]:
@@ -272,7 +421,7 @@ def _composition_guesses(value: str, known: frozenset[str], on_common_list, refe
             # is followed by a capital ("HelloWorld"), whichever is cheaper.
             split = [word for word in _CASE_BOUNDARY.sub(" ", part).split(" ") if word]
             whole = _letter_run_guesses(part, known, on_common_list)
-            pieces = math.prod(_letter_run_guesses(word, known, on_common_list) for word in split)
+            pieces = math.prod(_letter_run_guesses(word, known, on_common_list, len(split) == 1) for word in split)
             if len(split) > 1 and pieces < whole:
                 guesses *= pieces
                 words.extend(split)

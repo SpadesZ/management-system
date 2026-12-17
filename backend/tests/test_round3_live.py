@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_round3_live.py
 # Timestamp: 2026-12-17T22:00:00+08:00
-# Version: v0.1
+# Version: v0.2
 # Round 3 of the S1 root-cause fix (M0 audit round 8), on a real PostgreSQL in production mode, with the auditors'
 # reproductions. Each test makes its own database and login role and runs the real API with uvicorn.
 #   1. O8-1: an ADMIN account (or a new seed admin password) written by a development run, where anyone can sign in
@@ -19,6 +19,8 @@ import uuid
 
 import pytest
 
+from app.core.config import MIN_PASSWORD_GUESSES_LOG10
+from app.core.password_composition import composition_guesses_log10
 from tests.test_account_password_policy_live import (
     EXAMPLE_ADMIN_PASSWORD,
     SEED_ADMIN_EMAIL,
@@ -239,7 +241,12 @@ def test_o8_3_seed_admin_with_the_configured_password_is_recorded_and_a_changed_
             _admin_token(port, SEED_ADMIN_EMAIL, changed)
         finally:
             output = _stop_with_output(api)
-        assert "changed in production" in output and "does not sign in to this account" in output
+        # Round 4 (Q9-6): the message no longer claims the password "was changed in production" (it may be the
+        # DEFAULT_ADMIN_PASSWORD of an earlier start); it says where the password was set and that the current value
+        # does not sign in to this account.
+        assert "changed in production" not in output
+        assert "set in a production-like environment, that is not the current DEFAULT_ADMIN_PASSWORD" in output
+        assert "does not sign in to this account" in output
 
 
 # --- 3. weak passwords of each class -------------------------------------------------------------------------------
@@ -282,7 +289,11 @@ def test_weak_passwords_are_refused_at_create_register_and_cli_never_with_500():
                 assert body["detail"]["reason"] != "check_failed"
             done = _run(["-m", "app.cli", "reset-password", "--email", SEED_ADMIN_EMAIL], prod_env,
                         stdin="Welcome-Home-2026!\n")
-            assert done.returncode == 1 and "common_words" in done.stderr, done.stderr
+            # Round 4: the breached-list rule now refuses it first ("welcomehome" with the separator removed, the one
+            # normaliser of R9-2); the composition estimate that this line checked must still refuse it on its own.
+            assert done.returncode == 1 and ("(rule: common_words)" in done.stderr
+                                             or "(rule: breached)" in done.stderr), done.stderr
+            assert composition_guesses_log10("Welcome-Home-2026!") < MIN_PASSWORD_GUESSES_LOG10
             # A strong password with ß is accepted (P8-3 was an error, not a rule).
             strong = f"Zt4-{uuid.uuid4().hex[:12]}-ßq"
             code, body = _request(port, "POST", "/auth/register", body={

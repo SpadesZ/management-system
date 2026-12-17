@@ -1,6 +1,6 @@
 # File Path: backend/app/api/deps.py
 # Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.3
+# Version: v0.4
 
 from types import SimpleNamespace
 from typing import Annotated
@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.credential_provenance import credential_provenance_problem
 from app.core.errors import AUTH_UNAUTHORIZED, PASSWORD_POLICY_VIOLATION, SCOPE_FORBIDDEN
 from app.core.password_policy import account_password_issue, account_password_message
 from app.core.rbac import (
@@ -47,10 +48,15 @@ def get_current_user(db: DBSessionDep, token: Annotated[str, Depends(oauth2_sche
     # The token must have been issued in this APP_ENV and for the account's current credentials (round 2): a
     # development token is refused in production, and a password change, reset, role change or deactivation ends
     # every token issued before it. Tokens of earlier releases carry neither claim and are refused.
+    # Round 4 (Q9-1): in a production-like environment the account's credentials must also have been set there, on
+    # every request, not only at login. A token issued before the upgrade that added provenance (or by any path that
+    # skips the login check) for an account whose credentials were set in development, or are unknown (NULL, also when
+    # cleared with SQL), is refused; the same rule as the production login (app.core.credential_provenance).
     if (
         user is None
         or user.status != "ACTIVE"
         or security_manager.token_binding_problem(payload, user.credential_version) is not None
+        or (get_settings().is_production_like and credential_provenance_problem(user) is not None)
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -117,13 +123,15 @@ def require_roles(*allowed_roles: str):
     return _checker
 
 
-def enforce_account_password_policy(password: str | None, *, email: str | None, name: str | None) -> None:
+def enforce_account_password_policy(
+    password: str | None, *, email: str | None, name: str | None, role: str | None = None
+) -> None:
     """In a production-like environment a password that becomes effective (create, update, register) must pass the
     password policy, for every role (root-cause fix RC-B). HTTP 422 PASSWORD_POLICY_VIOLATION names the rule, never
     the password. Development keeps accepting any password so local test fixtures keep working."""
     if password is None or not get_settings().is_production_like:
         return
-    issue = account_password_issue(password, email=email, name=name)
+    issue = account_password_issue(password, email=email, name=name, role=role)
     if issue is None:
         return
     raise HTTPException(

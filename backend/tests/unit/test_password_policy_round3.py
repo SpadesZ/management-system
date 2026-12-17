@@ -128,7 +128,11 @@ def test_round8_inputs_are_refused_for_the_admin_accounts_and_the_database(passw
     ["Default-Pass-2026", "Superman-Matrix-2027!", "Hello-World-2026!", "Happy-Birthday-2026", "Summer-Winter-2026"],
 )
 def test_o8_2_common_parts_are_refused_by_the_composition_estimate(password):
-    assert password_policy_issue(password) == "common_words"
+    # Round 4 (R9-2): the breached-list rule, which runs first, now also looks values up with separators taken out
+    # ("helloworld"), so some of these are refused as "breached". The composition estimate itself must still put
+    # every one of them below 10**12.
+    assert password_policy_issue(password) in {"common_words", "breached"}
+    assert composition_guesses_log10(password, config._composition_known_words(()), config._common_list_rank) < 12
     assert "10^12" in account_password_message("common_words")
 
 

@@ -62,7 +62,7 @@ def reset_password(email: str, new_password: str, *, out=sys.stdout, err=sys.std
                 return 1
             matches = exact
         user = matches[0]
-        issue = account_password_issue(new_password, email=user.email, name=user.name)
+        issue = account_password_issue(new_password, email=user.email, name=user.name, role=user.role)
         if issue is not None:
             print(f"Refused: {account_password_message(issue)} (rule: {issue})", file=err)
             return 1

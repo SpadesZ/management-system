@@ -1,19 +1,21 @@
 # File Path: backend/app/schemas/auth.py
 # Timestamp: 2026-05-26T12:00:00+08:00
-# Version: v0.2
+# Version: v0.3
 
 from pydantic import BaseModel, EmailStr, Field
+
+from app.schemas.common import PasswordText
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: PasswordText
 
 
 class RegisterRequest(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
+    password: PasswordText
     employee_no: str | None = Field(default=None, min_length=3, max_length=64)
     department_id: int | None = None
 

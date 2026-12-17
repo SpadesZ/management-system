@@ -58,7 +58,7 @@ def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
         # password was right (round 8, Info): accepted, as with any "password change required" answer, because the
         # 403 grants nothing (no token, every attempt audited) and a password that gets it is one the policy says an
         # attacker could find anyway; see docs/Known_Defects.md MS-D90.
-        issue = account_password_issue(payload.password, email=user.email, name=user.name)
+        issue = account_password_issue(payload.password, email=user.email, name=user.name, role=user.role)
         if issue is None:
             # Round 3 (O8-1): the password must also have been set in a production-like environment. A development
             # run checks no account password and lets anyone act as the seed admin with the example password, so an
@@ -122,7 +122,7 @@ def register(payload: RegisterRequest, db: DBSessionDep) -> RegisterResponse:
     if len(payload.password.encode("utf-8")) > 72:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Password is too long")
     # Production-like: the new password must pass the one password policy (RC-B).
-    enforce_account_password_policy(payload.password, email=payload.email, name=payload.name)
+    enforce_account_password_policy(payload.password, email=payload.email, name=payload.name, role=RoleCode.EMPLOYEE.value)
 
     department: Department | None
     if payload.department_id is not None:

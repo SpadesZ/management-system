@@ -1,12 +1,13 @@
 # File Path: backend/app/core/config.py
-# Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.8
+# Timestamp: 2026-12-18T02:00:00+08:00
+# Version: v0.9
 
 import base64
 import gzip
 import hashlib
 import binascii
 import logging
+import math
 import re
 import sys
 import unicodedata
@@ -554,15 +555,29 @@ def context_word_parts(value) -> list[str]:
     return parts
 
 
+def _multilingual_role_words() -> tuple[str, ...]:
+    """Role and administration words beyond English (round 4, M0 audit round 9, Q9-2, R9-1): Chinese characters,
+    pinyin and Zhuyin keystrokes ("ej03xu3m06" is 管理員), and other languages and keyboard layouts
+    (app.core.password_multilingual). Known as a whole, like the example values."""
+    from app.core.password_multilingual import multilingual_role_words
+
+    return multilingual_role_words()
+
+
 def _estimator_inputs(user_inputs) -> list[str]:
-    """Every word an attacker is assumed to know: product names, role names, the public example values, and each
-    value of user_inputs (account email and name, DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_NAME, database user and name)
-    with all of its parts."""
+    """Every word an attacker is assumed to know: product names, role names (also in Chinese and other languages and
+    keyboard layouts), the public example values, and each value of user_inputs (account email and name,
+    DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_NAME, database user and name) with all of its parts."""
     words: list[str] = []
-    for value in (*PRODUCT_USER_INPUTS, *ROLE_CONTEXT_WORDS, *PRODUCT_CONTEXT_WORDS, *(user_inputs or ())):
+    whole = set(EXAMPLE_VALUES) | set(_multilingual_role_words())
+    for value in (
+        *PRODUCT_USER_INPUTS, *ROLE_CONTEXT_WORDS, *PRODUCT_CONTEXT_WORDS, *_multilingual_role_words(),
+        *(user_inputs or ()),
+    ):
         # The example values are known as a whole; their parts are ordinary words ("this", "password") that the
-        # common-word rules and the estimate already handle.
-        words.extend([value] if value in EXAMPLE_VALUES else context_word_parts(value))
+        # common-word rules and the estimate already handle. Keystroke spellings are known as a whole too: their parts
+        # ("3ej03xu3m06") are not words.
+        words.extend([value] if value in whole else context_word_parts(value))
     seen: set[str] = set()
     unique = []
     for word in words:
@@ -676,25 +691,24 @@ def _folded(value: str) -> str:
 # password, with those words taken out, must itself reach the 10**12 estimate. The words then add no strength.
 def context_word_cover(password: str, user_inputs=()) -> tuple[str, int]:
     """The password with every context word taken out, and how many characters were taken out."""
+    from app.core.password_forms import cover
+
     value = canonical_secret(password)[:MAX_ESTIMATED_CHARS]
-    folded = _folded(value).translate(_LOOKALIKES)
-    forward = {
-        _folded(word).translate(_LOOKALIKES)
-        for word in _estimator_inputs(user_inputs)
-        if len(word) >= MIN_CONTEXT_WORD_LENGTH
-    }
+    folded = _folded(value)
+    read = folded.translate(_LOOKALIKES)
+    forward = {_folded(word).lower() for word in _estimator_inputs(user_inputs) if len(word) >= MIN_CONTEXT_WORD_LENGTH}
+    reversible = {word for word in forward if word.isalpha()}
+    reversible |= {word.translate(_LOOKALIKES) for word in reversible}
+    forward |= {word.translate(_LOOKALIKES) for word in forward}
     # Round 3 (P8-2): a context word written backwards ("nimdA-metsyS-2026" is DEFAULT_ADMIN_NAME reversed) is as
     # known to an attacker as the word itself; zxcvbn's reversed-word matching does not see the context words.
-    words = sorted(forward | {word[::-1] for word in forward}, key=len, reverse=True)
-    covered = [False] * len(value)
-    for word in words:
-        if len(word) < MIN_CONTEXT_WORD_LENGTH:
-            continue
-        start = folded.find(word)
-        while start != -1:
-            for index in range(start, start + len(word)):
-                covered[index] = True
-            start = folded.find(word, start + 1)
+    # Keystroke words ("hk4g4", "ej03xu3m06": Zhuyin keys with tone digits) are not reversed: nobody types the keys of a
+    # word backwards, and a short reversed keystroke word is found in random passwords by chance (round 4).
+    words = sorted(forward | {word[::-1] for word in reversible}, key=len, reverse=True)
+    # Round 4 (R9-2): words are found with separators inside too ("Ad-min-2026"), through the one normaliser
+    # (app.core.password_forms.cover), in the text as typed (keystroke words such as "ej03xu3m06" keep their digits)
+    # and with look-alike digits and symbols read as letters.
+    covered = [a or b for a, b in zip(cover(folded, words, MIN_CONTEXT_WORD_LENGTH), cover(read, words, MIN_CONTEXT_WORD_LENGTH))]
     rest = "".join(ch for ch, hidden in zip(value, covered) if not hidden)
     return rest, sum(covered)
 
@@ -730,7 +744,10 @@ PASSWORD_WORDS_WHOLE = ("senha", "haslo", "heslo", "sifre", "parol", "sandi", "g
 
 def is_password_word_password(password: str) -> bool:
     value = _folded(canonical_secret(password))
-    compact = "".join(ch for ch in value if not ch.isspace())
+    # Round 4 (R9-2): separators inside the word do not hide it ("Contra-seña"); the one normaliser removes them.
+    from app.core.password_forms import squeeze
+
+    compact = squeeze(value)
     letters = "".join(ch for ch in compact if ch.isalpha())
     read = "".join(ch for ch in compact.translate(_LOOKALIKES) if ch.isalpha())
     for word in PASSWORD_WORDS_ANYWHERE:
@@ -818,7 +835,15 @@ def _undecorated_forms(form: str) -> set[str]:
 
 
 def is_common_list_password(password: str) -> bool:
-    return any(_on_common_list(form) for form in _undecorated_forms(common_list_form(password)))
+    """On the breached list (round 4, R9-2): looked up under every key of the one normaliser
+    (app.core.password_forms.lookup_keys: case-folded, without the separators and symbols inside, each also backwards),
+    each with a few digits or symbols removed from its start or end. Before, separators were removed only at the start
+    and the end: "Wo-ai-ni-5201314" (the listed "woaini5201314") and "Correct.Horse.Battery.Staple" were accepted."""
+    from app.core.password_forms import lookup_keys
+
+    return any(
+        _on_common_list(form) for key in lookup_keys(common_list_form(password)) for form in _undecorated_forms(key)
+    )
 
 
 _common_list_size: int | None = None
@@ -834,7 +859,7 @@ def _common_list_rank(word: str) -> int:
     return _common_list_size
 
 
-def _round2_issue(password: str, user_inputs=()) -> str | None:
+def _round2_issue(password: str, user_inputs=(), estimates: bool = True) -> str | None:
     if is_password_word_password(password):
         return "password_word"
     try:
@@ -842,7 +867,7 @@ def _round2_issue(password: str, user_inputs=()) -> str | None:
             return "breached"
     except CommonPasswordListError:
         return "common_list_unavailable"
-    if is_context_word_password(password, user_inputs):
+    if estimates and is_context_word_password(password, user_inputs):
         return "context_words"
     return None
 
@@ -857,10 +882,10 @@ def _round2_issue(password: str, user_inputs=()) -> str | None:
 # PASSWORD_POLICY_VERSION is recorded with every account password a production-like process sets
 # (users.credential_policy_version, round 3, O8-1); raise it whenever the policy refuses more than before.
 # ---------------------------------------------------------------------------------------------------------------
-PASSWORD_POLICY_VERSION = 3
+PASSWORD_POLICY_VERSION = 4  # round 4 (M0 audit round 9): the one normaliser, multilingual words, digit patterns
 
 
-def _composition_known_words(user_inputs=()) -> tuple[str, ...]:
+def _composition_known_words(user_inputs=()) -> tuple[str, ...]:  # noqa: D401
     """Words the composition estimate treats as known (rank 1): the context words (with their parts, at least
     MIN_CONTEXT_WORD_LENGTH characters, also without accents) and "password" in other languages."""
     words = [word for word in _estimator_inputs(user_inputs) if len(word) >= MIN_CONTEXT_WORD_LENGTH]
@@ -868,36 +893,52 @@ def _composition_known_words(user_inputs=()) -> tuple[str, ...]:
     return tuple(words) + PASSWORD_WORDS_ANYWHERE + PASSWORD_WORDS_WHOLE
 
 
-def _other_spelling_issue(form: str, user_inputs=(), example: str | None = None) -> str | None:
-    """The word rules, applied to another spelling of the password (without accents, look-alike letters as Latin)."""
+def _other_spelling_issue(form: str, user_inputs=(), example: str | None = None, bonus: float = 0.0) -> str | None:
+    """The word rules, applied to another spelling of the password (app.core.password_forms.spellings). bonus is log10
+    of the price of the reading (0 for accents and look-alike letters; 2 per l33t substitution and 2 for a Zhuyin or
+    tone-number reading, as factors). The rules that find a word refuse every spelling as they refuse the password."""
     if example and _contains_example(form, example):
         return "example"
     if is_common_base_word_password(form):
         return "common_word"
     if is_near_common_word_password(form):
         return "near_common_word"
+    # The two zxcvbn-based estimates (guessable, and the rest after the context words) are not used for a reading
+    # (bonus > 0): a reading can shorten the text ("|<" is read as "k") and zxcvbn prices every unmatched character at
+    # 10 guesses, so random 12- and 14-character passwords read as l33t or Zhuyin fell below 10**12 although the typed
+    # text did not (round 4 measured 40 of 1000). Readings are priced by the composition estimate instead, which knows
+    # the context words (as rank 1) and the price of the reading (_round3_issue).
+    if bonus > 0:
+        return _round2_issue(form, user_inputs, estimates=False)
     if is_guessable_password(form, user_inputs):
         return "guessable"
     return _round2_issue(form, user_inputs)
 
 
 def _round3_issue(password: str, user_inputs=(), example: str | None = DEFAULT_ADMIN_PASSWORD) -> str | None:
-    from app.core.password_composition import composition_guesses_log10, fold_confusables, matching_forms
+    """Rounds 3 and 4: every other spelling of the password (app.core.password_forms.spellings: accents removed,
+    look-alike letters of any script read as Latin, l33t read, Zhuyin keystrokes and tone numbers read as pinyin) goes
+    through the word rules; every spelling is looked up in the breached list under every key of the one normaliser
+    (with and without separators, forwards and backwards); and every spelling must reach 10**12 in the composition
+    estimate, with the price of its reading added."""
+    from app.core.password_composition import PasswordDataError, composition_guesses_log10
+    from app.core.password_forms import spellings
 
     canonical = canonical_secret(password)[:MAX_ESTIMATED_CHARS]
-    forms = matching_forms(canonical, canonical_secret(fold_confusables(password))[:MAX_ESTIMATED_CHARS])
-    for form in forms[1:]:
-        issue = _other_spelling_issue(form, user_inputs, example)
-        if issue:
-            return issue
     try:
-        if any(is_common_list_password(form[::-1]) for form in forms):
+        forms = spellings(canonical, password[: MAX_ESTIMATED_CHARS * 2])
+        for form in forms[1:]:
+            issue = _other_spelling_issue(form.text, user_inputs, example, math.log10(form.factor))
+            if issue:
+                return issue
+        if any(is_common_list_password(form.text) for form in forms):
             return "breached"
         known = _composition_known_words(user_inputs)
         for form in forms:
-            if composition_guesses_log10(form, known, _common_list_rank) < MIN_PASSWORD_GUESSES_LOG10:
+            estimate = composition_guesses_log10(form.text, known, _common_list_rank) + math.log10(form.factor)
+            if estimate < MIN_PASSWORD_GUESSES_LOG10:
                 return "common_words"
-    except CommonPasswordListError:
+    except (CommonPasswordListError, PasswordDataError):
         return "common_list_unavailable"
     return None
 
@@ -926,13 +967,34 @@ def _admin_password_rule(password: str) -> str | None:
     return None
 
 
-def password_policy_issue(password: str, user_inputs=()) -> str | None:
+def invalid_password_characters(password: str) -> bool:
+    """Round 4 (R9-5): a password must be text that can be stored and compared: no NUL, no other control character
+    (C0, DEL, C1) and no lone surrogate (which cannot be encoded as UTF-8). Such a password is refused with a rule name
+    instead of failing the request (HTTP 500) or reaching the hash function."""
+    for char in password:
+        code = ord(char)
+        if code < 0x20 or 0x7F <= code <= 0x9F or 0xD800 <= code <= 0xDFFF:
+            return True
+    return False
+
+
+def role_password_issue(password: str, role: str | None) -> str | None:
+    """The one place for a rule that depends on the account's role (round 4). It refuses nothing today: a stricter
+    rule for administrator passwords (a minimum length, or generated passwords only) waits for an Owner decision
+    (docs/Known_Defects.md). Every call site passes the role of the account whose password is checked, so such a rule
+    is added here and nowhere else."""
+    return None
+
+
+def password_policy_issue(password: str, user_inputs=(), role: str | None = None) -> str | None:
     """The one password policy (see _password_policy_issue). An unexpected error inside a rule refuses the password
     ("check_failed", fail closed) instead of failing the request or the start with a traceback (round 3, P8-3: a
     character that changes length when case-folded made a rule raise TypeError, HTTP 500 on registration). The error
     type is logged, never the password."""
     try:
-        return _password_policy_issue(password, user_inputs)
+        if invalid_password_characters(password):
+            return "invalid_characters"
+        return _password_policy_issue(password, user_inputs) or role_password_issue(password, role)
     except Exception as exc:  # noqa: BLE001 - fail closed; every rule is covered by tests that require no error
         logger.error("A password check failed with %s; the password is refused.", type(exc).__name__)
         return "check_failed"
@@ -969,8 +1031,9 @@ def _password_policy_issue(password: str, user_inputs=()) -> str | None:
 
 
 def admin_password_issue(password: str, user_inputs=()) -> str | None:
-    """Why DEFAULT_ADMIN_PASSWORD (or any account password) is refused; the same rules as password_policy_issue."""
-    return password_policy_issue(password, user_inputs)
+    """Why DEFAULT_ADMIN_PASSWORD (or any account password) is refused; the same rules as password_policy_issue,
+    checked for the administrator role (the seed account's role)."""
+    return password_policy_issue(password, user_inputs, role="ADMIN")
 
 
 _ADMIN_PASSWORD_MESSAGES = {
@@ -1036,8 +1099,13 @@ _ADMIN_PASSWORD_MESSAGES = {
         "another password."
     ),
     "common_list_unavailable": (
-        "DEFAULT_ADMIN_PASSWORD cannot be checked: the common-password list shipped with the application is missing "
-        "or altered (app/core/data/common_passwords.txt.gz); reinstall the application."
+        "DEFAULT_ADMIN_PASSWORD cannot be checked: a password data file shipped with the application is missing "
+        "or altered (app/core/data/common_passwords.txt.gz, password_lexicon.txt.gz or confusables_latin.tsv); "
+        "reinstall the application."
+    ),
+    "invalid_characters": (
+        "DEFAULT_ADMIN_PASSWORD contains a control character (such as NUL) or an invalid character; choose a new "
+        "password."
     ),
 }
 
@@ -1376,8 +1444,47 @@ def validate_runtime_settings(settings: Settings) -> Settings:
     return settings
 
 
+def conflicting_setting_names(environ=None, env_file: str | None = ".env") -> list[str]:
+    """Settings given twice under names that differ only in case, with different values (round 4, Q9-5). Settings
+    are read without regard to case, and when the environment holds APP_ENV=production and app_env=development the
+    one that wins depends on the order of the environment: a container started as production ran as development with
+    no secrets set. Such a start is refused in every environment, naming the settings, never the values. The process
+    environment and the .env file are checked each on its own; between them the documented order holds (the
+    environment wins)."""
+    import os
+
+    from dotenv import dotenv_values
+
+    fields = {name.casefold(): name.upper() for name in Settings.model_fields}
+    sources = [dict(os.environ if environ is None else environ)]
+    if env_file and os.path.isfile(env_file):
+        sources.append({key: value for key, value in dotenv_values(env_file).items() if key})
+    conflicts: set[str] = set()
+    for source in sources:
+        seen: dict[str, set[str | None]] = {}
+        names: dict[str, set[str]] = {}
+        for key, value in source.items():
+            field = fields.get(key.casefold())
+            if field is None:
+                continue
+            seen.setdefault(field, set()).add(value)
+            names.setdefault(field, set()).add(key)
+        conflicts |= {field for field, values in seen.items() if len(values) > 1 and len(names[field]) > 1}
+    return sorted(conflicts)
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
+    conflicts = conflicting_setting_names()
+    if conflicts:
+        raise InsecureConfigurationError(
+            "(ambiguous)",
+            [
+                f"{name} is set more than once with different values under names that differ only in case (for "
+                "example APP_ENV and app_env); set it once."
+                for name in conflicts
+            ],
+        )
     return validate_runtime_settings(Settings())
 
 

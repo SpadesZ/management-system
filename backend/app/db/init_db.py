@@ -1,6 +1,6 @@
 # File Path: backend/app/db/init_db.py
 # Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.4
+# Version: v0.5
 
 from pathlib import Path
 
@@ -24,6 +24,11 @@ _REFUSAL_CLASS_NAMES = frozenset({"UnregisteredRoleValuesError"})
 
 class LegacySchemaError(AccountSafetyError):
     """A database with application tables but no alembic_version could not be brought to head (round 3, P8-6)."""
+
+
+class MigrationStateError(AccountSafetyError):
+    """alembic_version and the schema do not agree, or the upgrade failed (round 4, Q9-4): the start is refused with a
+    message instead of a traceback and exit code 3."""
 
 
 class MigrationRefusedError(AccountSafetyError):
@@ -87,6 +92,68 @@ def _marker_present(connection, inspector, kind: str, table: str, name: str | No
     ).first() is not None
 
 
+# Round 4 (Q9-4): the messages no longer suggest 'alembic stamp': stamping a revision the schema does not have is how
+# a database gets into the states below (stamped at head without the head's columns).
+_RESTORE_ADVICE = (
+    "Restore the database from a backup taken before the change, or have the database owner repair it; do not change "
+    "alembic_version by hand, because a revision recorded there that the schema does not have skips migrations."
+)
+
+
+def _revision_order(cfg: Config) -> list[str]:
+    """Every revision of the migration scripts, newest first (one branch)."""
+    from alembic.script import ScriptDirectory
+
+    return [script.revision for script in ScriptDirectory.from_config(cfg).walk_revisions("base", "heads")]
+
+
+def check_version_table(connection, inspector, cfg: Config) -> str | None:
+    """Round 4 (Q9-4): what alembic_version says must agree with the schema before anything is upgraded. Returns
+    None when the database has no stamped revision (an empty alembic_version is treated like a missing one), else the
+    stamped revision. Refused (MigrationStateError, no traceback): more than one row, a revision the scripts do not
+    know, a schema without what the stamped revision added, or with what a later revision adds."""
+    rows = [row[0] for row in connection.execute(text("SELECT version_num FROM alembic_version")).all()]
+    if not rows:
+        return None
+    order = _revision_order(cfg)
+    if len(rows) > 1:
+        raise MigrationStateError(
+            "Refusing to start: alembic_version has more than one row (" + ", ".join(sorted(rows)) + "); this "
+            "application has one migration branch. " + _RESTORE_ADVICE
+        )
+    stamped = rows[0]
+    if stamped not in order:
+        raise MigrationStateError(
+            f"Refusing to start: alembic_version names revision {stamped!r}, which this application's migrations do "
+            "not contain (a newer release, or an edited version table). Start the release that wrote it, or "
+            + _RESTORE_ADVICE
+        )
+    position = order.index(stamped)
+    newer = set(order[:position])
+    missing: list[str] = []
+    ahead: list[str] = []
+    for revision, kind, table, name in LEGACY_SCHEMA_MARKERS:
+        if kind == "constraint" or revision not in order:
+            continue
+        present = _marker_present(connection, inspector, kind, table, name)
+        label = f"{kind} {table}{'.' + name if kind == 'column' else ''} (revision {revision})"
+        if revision in newer and present:
+            ahead.append(label)
+        elif revision not in newer and not present:
+            missing.append(label)
+    if missing or ahead:
+        details = []
+        if missing:
+            details.append("it lacks " + ", ".join(missing))
+        if ahead:
+            details.append("it already has " + ", ".join(ahead) + ", which later revisions add")
+        raise MigrationStateError(
+            f"Refusing to start: alembic_version says revision {stamped}, but the schema does not match it: "
+            + "; ".join(details) + ". No revision is guessed. " + _RESTORE_ADVICE
+        )
+    return stamped
+
+
 def legacy_schema_revision(connection, inspector) -> str:
     """The revision a schema without alembic_version matches (see LEGACY_SCHEMA_MARKERS)."""
     present = [
@@ -109,9 +176,7 @@ def legacy_schema_revision(connection, inspector) -> str:
     if missing:
         raise LegacySchemaError(
             "Refusing to start: the database has no alembic_version table and its schema is inconsistent: it has what "
-            f"revision {revision} adds but lacks " + ", ".join(missing) + ". No revision is guessed. Restore the "
-            "database, or recreate alembic_version with 'alembic stamp <revision>' for the revision the schema really "
-            "has, and start again."
+            f"revision {revision} adds but lacks " + ", ".join(missing) + ". No revision is guessed. " + _RESTORE_ADVICE
         )
     return revision
 
@@ -130,8 +195,8 @@ def _run_migrations() -> None:
                 for table_name in ("users", "departments", "providers", "models")
             )
 
-            if has_version_table:
-                command.upgrade(cfg, "head")
+            if has_version_table and check_version_table(connection, inspector, cfg) is not None:
+                _upgrade(cfg)
                 return
 
             if has_legacy_schema:
@@ -145,14 +210,27 @@ def _run_migrations() -> None:
                     raise LegacySchemaError(
                         "Refusing to start: the database had no alembic_version table; its schema matched revision "
                         f"{revision}, but upgrading from there failed ({type(exc).__name__}). Nothing was changed. "
-                        "Restore the database, or recreate alembic_version with 'alembic stamp <revision>' for the "
-                        "revision the schema really has, and start again."
+                        + _RESTORE_ADVICE
                     ) from None
                 return
 
-            command.upgrade(cfg, "head")
+            _upgrade(cfg)
         finally:
             cfg.attributes.pop("connection", None)
+
+
+def _upgrade(cfg: Config) -> None:
+    """alembic upgrade head; a failure that is not a deliberate refusal becomes MigrationStateError (round 4, Q9-4:
+    it ended the start with a traceback and exit code 3). The transaction is rolled back, so nothing was changed."""
+    try:
+        command.upgrade(cfg, "head")
+    except Exception as exc:  # noqa: BLE001 - a deliberate refusal keeps its own message
+        if _migration_refusal(exc) is not None:
+            raise
+        raise MigrationStateError(
+            f"Refusing to start: upgrading the database to the current revision failed ({type(exc).__name__}). "
+            "Nothing was changed. " + _RESTORE_ADVICE
+        ) from None
 
 
 def _seed() -> None:

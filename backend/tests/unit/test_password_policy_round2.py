@@ -53,13 +53,21 @@ STRONG_SETTINGS = dict(
     ["System-Admin-2026", "Finops-Admin-2026", "TokenButler-Admin-2026", "Example-Admin-2026"],
 )
 def test_m_n1_default_admin_name_and_product_words_with_a_year_are_refused(password):
-    assert admin_password_issue(password, ADMIN_INPUTS) == "context_words"
+    # Round 4 (R9-2): the breached-list rule, which runs first, now also looks the value up with its separators taken
+    # out ("systemadmin"), so some of these are refused as "breached". The context rule itself must still refuse
+    # every one of them, and the value must be refused for one of the two reasons.
+    assert admin_password_issue(password, ADMIN_INPUTS) in {"context_words", "breached"}
+    assert config.is_context_word_password(password, ADMIN_INPUTS)
 
 
 def test_m_n1_settings_check_refuses_the_default_admin_name_with_a_year():
     settings = Settings(**STRONG_SETTINGS, default_admin_password="System-Admin-2026")
     problems = [problem for problem in find_insecure_settings(settings) if "DEFAULT_ADMIN_PASSWORD" in problem]
-    assert problems == [config._ADMIN_PASSWORD_MESSAGES["context_words"]]
+    # Round 4 (R9-2): "System-Admin-2026" is now first refused by the breached-list rule (with separators taken out);
+    # exactly one problem is still reported, and it is one of the two messages.
+    assert len(problems) == 1
+    assert problems[0] in {config._ADMIN_PASSWORD_MESSAGES["context_words"], config._ADMIN_PASSWORD_MESSAGES["breached"]}
+    assert config.is_context_word_password("System-Admin-2026", (settings.default_admin_email, settings.default_admin_name))
 
 
 @pytest.mark.parametrize(

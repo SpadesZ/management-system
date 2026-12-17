@@ -158,13 +158,11 @@ def test_alembic_uses_exactly_the_validated_database_url(weak_first):
     )
     output = result.stdout + result.stderr
     assert result.returncode != 0, output  # nothing listens on either port
-    if resolved_url == weak_url:
-        # The validated settings hold the weak URL: refused before any connection is attempted.
-        assert result.returncode == 1, output
-        assert "DATABASE_URL uses an empty, short" in result.stderr
-        assert f"port {weak_port}" not in output
-    else:
-        # The validated settings hold the strong URL: Alembic tries exactly that one, never the weak one.
-        assert REFUSAL not in result.stderr
-        assert f"port {strong_port}" in output
-        assert f"port {weak_port}" not in output
+    # Round 4 (Q9-5): the same setting under two spellings with different values is refused in every order, before
+    # any connection is attempted (before, the order decided which URL was used; the weak one was still refused, the
+    # strong one was used). Stricter than before: neither URL is used.
+    assert result.returncode == 1, output
+    assert "DATABASE_URL is set more than once with different values" in result.stderr
+    assert f"port {weak_port}" not in output
+    assert f"port {strong_port}" not in output
+    assert weak_url not in output and strong_url not in output

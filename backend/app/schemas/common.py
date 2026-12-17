@@ -1,10 +1,26 @@
 # File Path: backend/app/schemas/common.py
 # Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Version: v0.2
 
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+
+from app.core.config import invalid_password_characters
+
+
+def _valid_password_text(value: str) -> str:
+    # Round 4 (R9-5): a password with NUL, another control character or a lone surrogate is a 422 here, before it
+    # reaches the hash function (passlib refuses NUL with an exception) or UTF-8 encoding (a lone surrogate cannot be
+    # encoded); both were HTTP 500. The message never contains the value.
+    if invalid_password_characters(value):
+        raise ValueError("The password contains a control character or an invalid character.")
+    return value
+
+
+# Every password field of a request (login, register, create and update user).
+PasswordText = Annotated[str, Field(min_length=8, max_length=128), AfterValidator(_valid_password_text)]
 
 
 class APIMessage(BaseModel):

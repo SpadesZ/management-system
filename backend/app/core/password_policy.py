@@ -30,10 +30,13 @@ def account_password_context(email: str | None, name: str | None) -> tuple[str, 
     return tuple(str(value) for value in values if value)
 
 
-def account_password_issue(password: str, *, email: str | None, name: str | None) -> str | None:
+def account_password_issue(
+    password: str, *, email: str | None, name: str | None, role: str | None = None
+) -> str | None:
     """The policy rule that refuses this account password, or None. Used for create, update, register, the
-    reset-password CLI and the production login check, always with the account's own email and name."""
-    return password_policy_issue(password, account_password_context(email, name))
+    reset-password CLI and the production login check, always with the account's own email, name and role (the role
+    reaches the one role-dependent hook, app.core.config.role_password_issue)."""
+    return password_policy_issue(password, account_password_context(email, name), role=role)
 
 
 def account_password_message(issue: str) -> str:

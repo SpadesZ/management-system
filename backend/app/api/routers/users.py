@@ -72,7 +72,7 @@ def create_user(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="User already exists")
 
     # Production-like: the new password must pass the one password policy, for every role (RC-B).
-    enforce_account_password_policy(payload.password, email=payload.email, name=payload.name)
+    enforce_account_password_policy(payload.password, email=payload.email, name=payload.name, role=payload.role)
 
     entity = User(
         employee_no=payload.employee_no,
@@ -141,7 +141,7 @@ def patch_user(
         entity.status = payload.status
     if payload.password is not None:
         # Production-like: the new password must pass the one password policy, for every role (RC-B).
-        enforce_account_password_policy(payload.password, email=entity.email, name=entity.name)
+        enforce_account_password_policy(payload.password, email=entity.email, name=entity.name, role=entity.role)
         entity.password_hash = security_manager.hash_password(payload.password)
 
     db.flush()
