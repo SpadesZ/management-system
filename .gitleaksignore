@@ -1,6 +1,6 @@
 # File Path: .gitleaksignore
-# Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-18T02:00:00+08:00
+# Version: v0.3
 #
 # Reviewed gitleaks false positives (fingerprints: commit:file:rule:line). Each entry needs a reason.
 # 6b170a3: the generic-api-key rule matched the keyword argument "credential_type=credential_type" in a
@@ -16,3 +16,7 @@
 11e0b5e25e1caddc3d12049c6edd14a6f139275a:backend/app/core/data/COMMON_PASSWORDS_LICENSE.txt:generic-api-key:6
 11e0b5e25e1caddc3d12049c6edd14a6f139275a:backend/scripts/build_common_password_list.py:generic-api-key:35
 11e0b5e25e1caddc3d12049c6edd14a6f139275a:backend/tests/test_credential_lifecycle_live.py:generic-api-key:238
+# 8346668 (S1 root cause, round 4): the generic-api-key rule matched an import line in config.py
+# ("from app.core.password_composition import PasswordDataError, composition_guesses_log10"): the keyword is the
+# module and class name and the "value" is a function name. There is no secret.
+834666879b1869a3c8b245673e2f8ed7e46640da:backend/app/core/config.py:generic-api-key:924

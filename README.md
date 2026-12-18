@@ -147,7 +147,14 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 
 第 8 輪後（第三輪根因修正，2026-12-17）再加兩條，同樣在原有規則之後：④ 其他寫法：以上的字詞規則也套用在去掉重音的寫法（`Coração`→`Coracao`、`Straße`→`Strasse`）、把其他文字的仿字（西里爾、希臘、亞美尼亞字母裡長得像拉丁字母的字）換成拉丁字母的寫法上；已知字、外洩清單與下一條的組合估計也比對反過來寫的字（`nimdA-metsyS-2026`）；⑤ 組合估計：密碼拆成字母段、數字段、符號段，字母段用 zxcvbn 字典的排名（已知字算第 1 名、反寫的字排名乘 2），年份、兩位數、分隔符各有固定的猜測數，全部相乘再乘 10（樣式選擇），也必須至少 10^12，否則拒絕（規則名 `common_words`，例：兩個常見字加分隔符加年份）。任何一條規則本身出錯時，密碼一律拒絕（`check_failed`，只記錯誤類型，不記密碼），不會回 500 或印 traceback。
 
-密碼政策保證什麼、不保證什麼：上面每一條規則都會執行，並有測試；強度估計是估計，不是證明。它擋得住常見密碼、外洩清單上的密碼（也包括去重音、仿字、反寫的寫法）、字典字與名字的組合、帳號與產品自己的字；兩個前 100 名常見字加分隔符加年份：0%被接受（第 8 輪前 94～97%）；前 1,000 名：約 0.3～0.9% 被接受；前 3,000 名：約兩成被接受，因為這時估計已接近 10^12（MS-D82）。不在英文字典裡的其他語言字（例如德文字）沒有字典可比，按字母數估計。要確定夠強，請用密碼管理器產生 16 字元以上的隨機值。隨機 12 字元的值約有 3% 會被拒絕（多半是估計低於 10^12），14 字元約 0.3%、16 字元幾乎不會；被拒絕時換一個即可（第三輪的新規則對隨機值：12、14、16、20 字元各 1,000 個，0 個被拒）。
+第 9 輪後（第四輪根因修正，2026-12-18，說明見 `docs/M0_S1_Root_Cause.md` 第 8 節）：⑥ 唯一的正規化：每份清單（外洩清單、常見字、已知字）查詢前都用同一個函式 `app/core/password_forms.py` 的 `lookup_keys`：轉小寫、去掉看起來是打字加的內部分隔符（`Wo-ai-ni-5201314`、`Correct.Horse.Battery.Staple` 都在清單上），也比對反寫；⑦ 其他讀法：注音鍵位（`Ej03xu3m06` 讀成「管理員」的拼音 `guanliyuan`）、拼音聲調數字、俄文與希臘文羅馬化、Unicode UTS #39 中長得像單一拉丁字母或數字的 1,367 個字（仿字）、進階 l33t，每種讀法都跑字詞規則、外洩清單與組合估計（讀法本身算進估計的價格）；⑧ 中文字典：中文、拼音、注音鍵位的角色字（管理員、系統管理員等）與常見中文密碼字、台灣常見姓氏、外洩清單詞庫；整段都是拼音音節的字母段按音節估計；數字段讀成愛情數字（`520`、`1314`）、日期（含民國年）、重複、順序與台灣手機號；⑨ 控制字元（NUL 等）與單獨的代理字元：請求的密碼欄位回 422（不是 500），回應與 log 都不含送出的值。資料檔（外洩清單詞庫、仿字對照表）以 SHA-256 釘住，缺少或被改時一律拒絕；來源與授權見 `backend/app/core/data/THIRD_PARTY_DATA.md`。
+
+密碼政策保證什麼、不保證什麼：上面每一條規則都會執行，並有測試；強度估計是估計，不是證明，所以這裡只寫有量測的範圍（固定亂數種子，見 `docs/M0_S1_Root_Cause.md` 第 8 節）。
+- 外洩清單：清單上的值本身、前後加最多 6 個數字或符號、內部加分隔符、去重音、仿字、l33t、反寫的寫法，都有產生變體的測試（審核者 R 的 1,000 個加分隔符抽樣：第四輪前 103 個被接受，現在 0 個）。清單外的值不在此保證內。
+- 中文與拼音：審核者 R 的拼音 600 個（角色字、常見中文密碼字＋分隔符＋年份或數字）0 個被接受（第四輪前 115）；審核者 Q 的題庫 4,322 個中 185 個被接受（第四輪前 822）：注音 0/233、拼音 1/179、台灣姓名＋年份 0/300、民國日期＋字 0/299、日期＋名字 0/500。
+- 英文常見字：兩個前 100 名常見字加分隔符加年份 0% 被接受；前 1,000 名約 0.3～0.9%；前 3,000 名約兩成（估計已接近 10^12，MS-D82）。
+- 已知不擋的（估計在 10^12 上下，交 Owner 決定）：產品名＋型號（MS-D100）、較少見的台灣姓氏或名字加日期（MS-D101）、兩個非英文字加年份、台灣手機號加字、其他鍵盤配置的路徑（MS-D102）。除中文詞與姓氏外，其他語言的字沒有字典，按字母數估計。
+- 要確定夠強，請用密碼管理器產生 16 字元以上的隨機值。隨機 12 字元的值約有 3% 會被拒絕（多半是估計低於 10^12），14 字元約 0.3%、16 字元幾乎不會；被拒絕時換一個即可（第四輪讀法對隨機值的影響：4,000 個隨機值多 1 個被拒、1,000 個英數值多 1 個被拒，MS-D104）。
 
 API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic upgrade` 都會做這個檢查；被拒絕時只印出說明（沒有 Python traceback），結束碼 1。設定值格式錯誤（例如 `DEBUG=' true'`）也一樣：只列出設定名稱與錯誤類型、不印出值、結束碼 1。Alembic 連線用的就是通過檢查的那個設定物件的 `database_url`（`DATABASE_URL` 不分大小寫、也可來自 `.env`），不會另外讀環境變數。開發環境用 `.env.example` 的範例值仍可啟動，只會記警告。
 
@@ -157,15 +164,16 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 - 重設密碼（被登入檢查擋下或讓啟動失敗的帳號）：`python -m app.cli reset-password --email <email>`，新密碼從標準輸入讀（終端機上不回顯；也可以 `printf '%s\n' "$NEW_PASSWORD" | python -m app.cli reset-password --email <email>`），套用同一密碼政策（所有環境），寫稽核 `USER_PASSWORD_RESET`。容器：`docker compose run --rm backend python -m app.cli reset-password --email <email>`。結束碼：0 成功，1 被拒（設定不安全、密碼不合格、找不到帳號）。
 - 角色只能是 `ADMIN`、`AUDITOR`、`EMPLOYEE`、`FINANCE`、`MANAGER`、`SECURITY`。API 收到 ` admin ` 會存成 `ADMIN`，其他值回 422；migration `5b7e2c9d4a13` 把既有的寫法正規化（寫稽核）並加 CHECK constraint；有未登記的角色值時 migration 失敗、列出 user id、不改資料，要先把那些帳號設成已登記的角色（MS-D58）。正規化只去前後的 ASCII 空白、只把 ASCII 字母轉大寫：`admın`（無點 i）、`ſecurity` 這類 Unicode 仿字不算已登記的角色，線上、離線（`alembic upgrade --sql`）與 stamp 過的舊資料庫結果都一樣（stamp 過的資料庫由啟動時補上 CHECK constraint）；被拒絕時 API 只印說明、結束碼 1。
 - 角色的權限只能是 `app/core/rbac.py` 定義的那一組：`role_permissions` 多出的列不給任何權限，正式類啟動時若這張表與定義不同（例如 EMPLOYEE 多了 `role.admin`），列出差異、寫稽核 `STARTUP_REFUSED_ROLE_PERMISSION_DRIFT`、結束碼 1，要先刪掉多出的列。
-- 存取 token 綁定簽發時的 `APP_ENV` 與帳號的憑證版本（`users.credential_version`，資料庫 trigger 在密碼、角色或狀態改變時加 1，包括直接寫 SQL；trigger 不見時，例如 stamp 過的資料庫，啟動時補回並寫稽核 `USER_CREDENTIAL_VERSION_TRIGGER_ADDED`）：開發模式簽的 token 在正式模式無效；改密碼、重設密碼、改角色、停用後，之前的 token 立即失效。升級到這個版本後之前簽的 token 全部失效，所有人要重新登入。
-- 憑證來源（第三輪根因修正，migration `8c3f5a1e9d27`）：每個帳號記錄密碼最後是在哪個 `APP_ENV` 設定的（`users.credential_env`）與當時執行的密碼政策版本（`credential_policy_version`，非正式類環境為空）。新增帳號、改密碼都會記錄；非正式類環境改角色也會記錄（那裡任何人都能用範例密碼當管理員）。正式類環境登入時，密碼不是在正式類環境設定的帳號（開發環境建立或改過、或升級前就有的帳號）即使密碼很強也不發 token，回 403 `AUTH_PASSWORD_CHANGE_REQUIRED`，稽核原因 `credential_not_set_in_production`；啟動時列出這些帳號（最多 20 個）。升級方式：在正式環境用 `python -m app.cli reset-password --email <email>`（輸出會寫 `set in APP_ENV=production`），或由在正式環境登入的管理員改密碼。用開發環境設定跑 CLI 不算。
-- 種子管理員在正式類啟動時：仍是範例密碼 → 改成 `DEFAULT_ADMIN_PASSWORD`（同前）；密碼就是 `DEFAULT_ADMIN_PASSWORD` 但來源未記錄 → 記為正式環境設定（稽核 `SEED_ADMIN_CREDENTIALS_SET_IN_PRODUCTION`）；密碼是別的值且不是在正式環境設定的 → 不套用 `DEFAULT_ADMIN_PASSWORD`、寫稽核 `SEED_ADMIN_PASSWORD_NOT_APPLIED`、log 說明要用 CLI 重設；密碼已在正式環境被改過 → log 說明 `DEFAULT_ADMIN_PASSWORD` 對這個帳號無效（O8-3）。
+- 存取 token 綁定簽發時的 `APP_ENV` 與帳號的憑證版本（`users.credential_version`，資料庫 trigger 在密碼、角色或狀態改變時加 1，包括直接寫 SQL；trigger 不見時，例如 stamp 過的資料庫，啟動時補回並寫稽核 `USER_CREDENTIAL_VERSION_TRIGGER_ADDED`；第四輪起啟動時比對 trigger 的狀態而不只是名稱：被停用、function 被換掉、同名 trigger 執行別的 function，都重建、所有帳號的憑證版本加 1（之前的 token 失效）並寫稽核 `USER_CREDENTIAL_VERSION_TRIGGER_REPAIRED`；users 上有其他 trigger 或 `session_replication_role` 不是 `origin` 時，正式類環境拒絕啟動、結束碼 1）：開發模式簽的 token 在正式模式無效；改密碼、重設密碼、改角色、停用後，之前的 token 立即失效。升級到這個版本後之前簽的 token 全部失效，所有人要重新登入。
+- 憑證來源（第三輪根因修正，migration `8c3f5a1e9d27`）：每個帳號記錄密碼最後是在哪個 `APP_ENV` 設定的（`users.credential_env`）與當時執行的密碼政策版本（`credential_policy_version`，非正式類環境為空）。新增帳號、改密碼都會記錄；非正式類環境改角色也會記錄（那裡任何人都能用範例密碼當管理員）。正式類環境登入時，密碼不是在正式類環境設定的帳號（開發環境建立或改過、或升級前就有的帳號）即使密碼很強也不發 token，回 403 `AUTH_PASSWORD_CHANGE_REQUIRED`，稽核原因 `credential_not_set_in_production`；啟動時列出這些帳號（最多 20 個）。第四輪起每個已登入的請求也套用同一條規則（不只登入時）：帳號的憑證不是在正式類環境設定的，之前發的 token 也回 401（Q9-1）。升級方式：在正式環境用 `python -m app.cli reset-password --email <email>`（輸出會寫 `set in APP_ENV=production`），或由在正式環境登入的管理員改密碼。用開發環境設定跑 CLI 不算。
+- 種子管理員在正式類啟動時（第四輪起，所有可能拒絕啟動的檢查都在寫入任何帳號之前；被拒的啟動不寫任何帳號，只 commit 拒絕的稽核）：仍是範例密碼 → 改成 `DEFAULT_ADMIN_PASSWORD`（同前）；密碼就是 `DEFAULT_ADMIN_PASSWORD` 但來源未記錄 → 記為正式環境設定（稽核 `SEED_ADMIN_CREDENTIALS_SET_IN_PRODUCTION`）；密碼是別的值且不是在正式環境設定的 → 不套用 `DEFAULT_ADMIN_PASSWORD`、寫稽核 `SEED_ADMIN_PASSWORD_NOT_APPLIED`、log 說明要用 CLI 重設；密碼是在正式類環境設定、但不是目前的 `DEFAULT_ADMIN_PASSWORD`（管理員或 CLI 改過，或是先前一次啟動的設定值）→ log 說明 `DEFAULT_ADMIN_PASSWORD` 對這個帳號無效（O8-3）。
 - 403 只在密碼正確時出現，所以它會讓知道密碼的人確認密碼正確；這是刻意接受的（不發 token、每次都寫稽核，見 MS-D90）。
-- 沒有 `alembic_version` 表的資料庫（舊 schema）：依各 revision 加的表與欄位判斷它是哪一版，stamp 在那一版再升到 head；判斷不一致時拒絕啟動、說明缺什麼、結束碼 1（MS-D88）。
+- 沒有 `alembic_version` 表的資料庫（舊 schema）：依各 revision 加的表與欄位判斷它是哪一版，stamp 在那一版再升到 head；判斷不一致時拒絕啟動、說明缺什麼、結束碼 1（MS-D88）。空的 `alembic_version` 視同沒有。`alembic_version` 有記錄時，升級前先比對它與 schema：多於一列、不認得的 revision、缺少該 revision 加的表或欄位、或已有更新 revision 才加的表或欄位，都拒絕啟動、只印說明、結束碼 1，不改 `alembic_version`（MS-D97）。不要手動改 `alembic_version`：記錄了 schema 沒有的 revision 會跳過 migration。
 - 改 `DEFAULT_ADMIN_EMAIL` 後，種子會用下一個沒人用的員工編號（`ADMIN0002`…）建立新管理員（MS-D61）。種子管理員只會是 ADMIN 帳號：email 只差大小寫的其他角色帳號不會被當成種子管理員，也不會被改密碼。
 
 `APP_ENV` 的預設與 `test`：
 - 沒有設定 `APP_ENV`（環境變數、`.env` 都沒有）時，預設是 `development`，**不做任何正式環境檢查**；啟動時會記一筆 warning「APP_ENV is not set」。這是為了讓本機開發與 CI 不用多設變數；要求一定要設 `APP_ENV` 會改變現有行為，登記為已知缺陷 MS-D37（M1 處理）。
+- 同一個設定以只差大小寫的名稱設定兩次且值不同（例如 `APP_ENV=production` 與 `app_env=development`）時，一律拒絕啟動、結束碼 1，只列設定名稱（MS-D95）；環境變數與 `.env` 各自檢查，兩者之間環境變數優先。
 - 部署時一定要明確設 `APP_ENV=production`（或 `staging`）。後端容器映像已預設 `APP_ENV=production`，所以容器沒給 `APP_ENV` 時會做檢查。
 - `test` 只有在明確設定時才會出現（預設永遠是 `development`），與 `development`、`dev`、`local` 一樣不做檢查，只能用在開發機或 CI，不能用在任何部署。
 
