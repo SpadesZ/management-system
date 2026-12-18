@@ -26,9 +26,24 @@
 # set the password there: an administrator (PATCH /users/{id}) or python -m app.cli reset-password in the production
 # environment.
 
-from app.core.config import PASSWORD_POLICY_VERSION, PRODUCTION_ENVS, Settings, get_settings
+import hashlib
+import hmac
+
+from app.core.config import (
+    ADMIN_ROLE_CODE,
+    MIN_ADMIN_ROLE_PASSWORD_LENGTH,
+    PASSWORD_POLICY_VERSION,
+    PRODUCTION_ENVS,
+    Settings,
+    get_settings,
+    is_admin_role,
+    role_password_issue,
+)
 
 CREDENTIAL_NOT_SET_IN_PRODUCTION = "credential_not_set_in_production"
+# Round 5 (Owner decision 2026-12-18): an ADMIN whose stored password is not known to meet the administrator rule.
+ADMIN_RULE_NOT_VERIFIED = "admin_rule_not_verified"
+ADMIN_RULE_ATTESTATION_VERSION = 1
 
 
 def _environment(settings: Settings) -> str:
@@ -58,3 +73,58 @@ def set_in_production(user) -> bool:
 def credential_provenance_problem(user) -> str | None:
     """Why a production-like login may not use this account's stored credentials, or None."""
     return None if set_in_production(user) else CREDENTIAL_NOT_SET_IN_PRODUCTION
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Round 5 (Owner decision 2026-12-18): administrator passwords have at least 16 characters (app.core.config.
+# role_password_issue). The rule is checked wherever the plain-text password is at hand: create, update (also a role
+# change to ADMIN with a new password), register, the reset-password CLI, DEFAULT_ADMIN_PASSWORD and the production
+# login. Between logins only the bcrypt hash is stored, which does not tell the length, yet every request of an ADMIN
+# in a production-like environment must be refused when the password is shorter (as the round-4 provenance check does
+# for credentials not set in production). So the code that has the plain text and finds that it meets the rule writes
+# users.admin_rule_attestation: an HMAC-SHA256 over the current password hash, with a key derived from JWT_SECRET_KEY.
+#   - It matches only the hash it was written for: a password changed by any other path, also with SQL, has none
+#     (the mapper event also clears it when password_hash changes without a new one).
+#   - It cannot be written without the key, so a row edited with SQL does not get one.
+#   - A new JWT_SECRET_KEY ends every attestation, like every token: the next login of each ADMIN checks the password
+#     again and writes a new one (the startup lists the ADMIN accounts without one).
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def _attestation_key(settings: Settings) -> bytes:
+    return hmac.new(
+        settings.jwt_secret_key.encode("utf-8"), b"management-system/admin-password-rule", hashlib.sha256
+    ).digest()
+
+
+def admin_rule_attestation(password_hash: str, settings: Settings | None = None) -> str:
+    """The attestation for this password hash (64 hex characters)."""
+    settings = settings or get_settings()
+    message = f"v{ADMIN_RULE_ATTESTATION_VERSION}|min{MIN_ADMIN_ROLE_PASSWORD_LENGTH}|{password_hash}".encode("utf-8")
+    return hmac.new(_attestation_key(settings), message, hashlib.sha256).hexdigest()
+
+
+def record_admin_rule(user, password: str, settings: Settings | None = None) -> None:
+    """Called right after user.password_hash was set from password, or after password verified against it. Writes the
+    attestation when the password meets the administrator rule (for any role, so that a later promotion to ADMIN does
+    not need a new password), and clears it otherwise."""
+    if user.password_hash and role_password_issue(password, ADMIN_ROLE_CODE) is None:
+        user.admin_rule_attestation = admin_rule_attestation(user.password_hash, settings)
+    else:
+        user.admin_rule_attestation = None
+
+
+def admin_rule_attested(user, settings: Settings | None = None) -> bool:
+    """True when the stored attestation belongs to the stored password hash."""
+    value, password_hash = user.admin_rule_attestation, user.password_hash
+    if not isinstance(value, str) or not password_hash:
+        return False
+    return hmac.compare_digest(value, admin_rule_attestation(password_hash, settings))
+
+
+def admin_rule_problem(user, settings: Settings | None = None) -> str | None:
+    """For an ADMIN: ADMIN_RULE_NOT_VERIFIED when its stored password is not known to meet the administrator rule.
+    None for every other role."""
+    if not is_admin_role(getattr(user, "role", None)):
+        return None
+    return None if admin_rule_attested(user, settings) else ADMIN_RULE_NOT_VERIFIED

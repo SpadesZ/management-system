@@ -444,6 +444,7 @@ def test_offline_sql_upgrade_gives_the_online_result():
                 cur.execute("SELECT credential_version FROM users WHERE id = %s", (spaced,))
                 assert cur.fetchone()[0] >= 1
                 cur.execute("SELECT version_num FROM alembic_version")
-                assert cur.fetchone()[0] == "8c3f5a1e9d27"  # the head (round 3 added 8c3f5a1e9d27 after 7a4c9e2d1b68)
+                # the head (round 3 added 8c3f5a1e9d27 after 7a4c9e2d1b68, round 5 added b5e7d2c4a961 after it)
+                assert cur.fetchone()[0] == "b5e7d2c4a961"
         finally:
             conn.close()

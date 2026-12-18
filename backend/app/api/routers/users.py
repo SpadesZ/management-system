@@ -9,10 +9,12 @@ from app.api.deps import (
     CurrentUserDep,
     DBSessionDep,
     enforce_account_password_policy,
+    enforce_admin_role_change,
     get_pagination_query,
     require_roles,
 )
 from app.core.audit import write_audit_log
+from app.core.credential_provenance import record_admin_rule
 from app.core.security import security_manager
 from app.models.entities import Department, User
 from app.models.enums import RoleCode
@@ -84,6 +86,8 @@ def create_user(
         role=payload.role,
         status=payload.status,
     )
+    # Round 5: record whether this password meets the administrator rule (an ADMIN's always does, it was checked above).
+    record_admin_rule(entity, payload.password)
     db.add(entity)
     db.flush()
 
@@ -115,6 +119,10 @@ def patch_user(
     if entity is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
+    # Round 5 (Owner decision 2026-12-18): a role change to ADMIN needs a password known to meet the administrator rule;
+    # refused before anything is changed (app.api.deps.enforce_admin_role_change).
+    enforce_admin_role_change(entity, payload.role, payload.password)
+
     before = {
         "name": entity.name,
         "department_id": entity.department_id,
@@ -141,8 +149,10 @@ def patch_user(
         entity.status = payload.status
     if payload.password is not None:
         # Production-like: the new password must pass the one password policy, for every role (RC-B).
+        # The role checked is the account's role after this request (an ADMIN password has 16 characters or more).
         enforce_account_password_policy(payload.password, email=entity.email, name=entity.name, role=entity.role)
         entity.password_hash = security_manager.hash_password(payload.password)
+        record_admin_rule(entity, payload.password)
 
     db.flush()
 

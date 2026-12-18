@@ -70,6 +70,7 @@ def _build_alembic_config() -> Config:
 # (revision, kind, table, name): kind "table" (table exists), "column" (table.name exists), "constraint" (optional
 # marker: used to place the schema but not required when a later marker is present).
 LEGACY_SCHEMA_MARKERS = (
+    ("b5e7d2c4a961", "column", "users", "admin_rule_attestation"),
     ("8c3f5a1e9d27", "column", "users", "credential_env"),
     ("7a4c9e2d1b68", "column", "users", "credential_version"),
     ("6f1d3b8a2c57", "constraint", "users", "ck_users_role_registered"),

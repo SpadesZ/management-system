@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.api.deps import CurrentUserDep, DBSessionDep, enforce_account_password_policy
 from app.core.audit import write_audit_log
 from app.core.config import get_settings
-from app.core.credential_provenance import credential_provenance_problem
+from app.core.credential_provenance import admin_rule_attested, credential_provenance_problem, record_admin_rule
 from app.core.errors import AUTH_INVALID_CREDENTIALS, AUTH_PASSWORD_CHANGE_REQUIRED
 from app.core.password_policy import account_password_issue
 from app.core.rbac import role_code_of
@@ -92,6 +92,14 @@ def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
                     "retryable": AUTH_PASSWORD_CHANGE_REQUIRED.retryable,
                 },
             )
+        # Round 5 (Owner decision 2026-12-18): the password verified and passed the policy for the account's role (an
+        # ADMIN's has 16 characters or more, else 403 above with reason admin_min_length). Record that it meets the
+        # administrator rule, so every later request of an ADMIN can be checked without the plain text
+        # (app.api.deps.get_current_user). Written only when missing or for another hash.
+        if not admin_rule_attested(user):
+            record_admin_rule(user, payload.password)
+            if user.admin_rule_attestation is not None:
+                db.commit()
 
     access_token = security_manager.create_access_token(
         subject=str(user.id),
@@ -158,6 +166,7 @@ def register(payload: RegisterRequest, db: DBSessionDep) -> RegisterResponse:
         role=RoleCode.EMPLOYEE.value,
         status="ACTIVE",
     )
+    record_admin_rule(user, payload.password)  # round 5: lets a later promotion to ADMIN keep this password
     db.add(user)
     db.flush()
 

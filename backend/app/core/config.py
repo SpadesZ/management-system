@@ -882,7 +882,7 @@ def _round2_issue(password: str, user_inputs=(), estimates: bool = True) -> str 
 # PASSWORD_POLICY_VERSION is recorded with every account password a production-like process sets
 # (users.credential_policy_version, round 3, O8-1); raise it whenever the policy refuses more than before.
 # ---------------------------------------------------------------------------------------------------------------
-PASSWORD_POLICY_VERSION = 4  # round 4 (M0 audit round 9): the one normaliser, multilingual words, digit patterns
+PASSWORD_POLICY_VERSION = 5  # round 5 (Owner decision 2026-12-18): administrator passwords have 16 characters or more
 
 
 def _composition_known_words(user_inputs=()) -> tuple[str, ...]:  # noqa: D401
@@ -978,11 +978,52 @@ def invalid_password_characters(password: str) -> bool:
     return False
 
 
+# Owner decision of 2026-12-18 (round 5): an administrator password has at least 16 characters. This is the
+# measurable rule for the frozen S1 item "default or too weak administrator password". It is added to every other
+# rule (the estimates, the lists, the provenance check), never instead of one.
+MIN_ADMIN_ROLE_PASSWORD_LENGTH = 16
+ADMIN_ROLE_CODE = "ADMIN"
+ADMIN_MIN_LENGTH_ISSUE = "admin_min_length"
+
+
+def password_character_count(password: str) -> int:
+    """How many characters the administrator length rule counts (round 5).
+
+    Counted on the part bcrypt uses (the first 72 UTF-8 bytes, bcrypt_effective_part), after the same mapping the
+    policy applies before every comparison (canonical_secret: invisible format characters and the SASLprep
+    "mapped to nothing" characters removed). The text is then normalised twice, NFC and NFKC, and the smaller count of
+    Unicode code points is taken, without combining marks (general categories Mn and Me) and format characters (Cf):
+    zero-width characters, combining marks stacked on a letter, and compatibility characters that NFKC expands (one
+    ligature becomes three letters) cannot make a short password reach the minimum. A precomposed letter with an
+    accent counts once in either spelling; a CJK character, a fullwidth letter and an emoji count as one each."""
+    effective = bcrypt_effective_part(password)
+    visible = "".join(
+        ch for ch in effective if ord(ch) not in _SASLPREP_MAPPED_TO_NOTHING and unicodedata.category(ch) != "Cf"
+    )
+    counts = (
+        sum(1 for ch in unicodedata.normalize(form, visible) if unicodedata.category(ch) not in ("Mn", "Me", "Cf"))
+        for form in ("NFC", "NFKC")
+    )
+    return min(counts)
+
+
+def is_admin_role(role: str | None) -> bool:
+    """True when the role value names the ADMIN role (the same lexical normal form as app.core.rbac)."""
+    from app.core.rbac import normalize_role_code  # app.core.rbac imports app.models (cycle at import time)
+
+    return normalize_role_code(role) == ADMIN_ROLE_CODE
+
+
 def role_password_issue(password: str, role: str | None) -> str | None:
-    """The one place for a rule that depends on the account's role (round 4). It refuses nothing today: a stricter
-    rule for administrator passwords (a minimum length, or generated passwords only) waits for an Owner decision
-    (docs/Known_Defects.md). Every call site passes the role of the account whose password is checked, so such a rule
-    is added here and nowhere else."""
+    """The one place for a rule that depends on the account's role (round 4 hook, rule added in round 5).
+
+    ADMIN (Owner decision 2026-12-18): fewer than MIN_ADMIN_ROLE_PASSWORD_LENGTH characters, counted by
+    password_character_count, is refused as "admin_min_length". Every call site passes the role of the account whose
+    password is checked (create, update, role change, register, the reset-password CLI, the production login and
+    DEFAULT_ADMIN_PASSWORD, which is checked for the seed admin's role), so the rule is here and nowhere else. Other
+    roles have no extra rule."""
+    if is_admin_role(role) and password_character_count(password) < MIN_ADMIN_ROLE_PASSWORD_LENGTH:
+        return ADMIN_MIN_LENGTH_ISSUE
     return None
 
 
@@ -1106,6 +1147,16 @@ _ADMIN_PASSWORD_MESSAGES = {
     "invalid_characters": (
         "DEFAULT_ADMIN_PASSWORD contains a control character (such as NUL) or an invalid character; choose a new "
         "password."
+    ),
+    "admin_min_length": (
+        f"DEFAULT_ADMIN_PASSWORD is an administrator password and must be at least {MIN_ADMIN_ROLE_PASSWORD_LENGTH} "
+        "characters (counted after Unicode normalisation; invisible characters and combining marks do not count, "
+        "and only the first 72 bytes are used); choose a longer password."
+    ),
+    "admin_rule_not_verified": (
+        "DEFAULT_ADMIN_PASSWORD is not known to meet the administrator rule (at least "
+        f"{MIN_ADMIN_ROLE_PASSWORD_LENGTH} characters): set a new password, or sign in once with a password that "
+        "meets it."
     ),
 }
 

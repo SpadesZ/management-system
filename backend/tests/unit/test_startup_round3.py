@@ -104,8 +104,11 @@ def test_the_user_model_has_the_provenance_columns_and_mapper_events():
 
 
 def test_the_provenance_migration_follows_the_credential_version_migration_and_is_head():
+    # Round 5: the head is now the administrator-rule migration b5e7d2c4a961, which directly follows the provenance
+    # migration; the provenance migration still follows the credential_version migration.
     script = _script_directory()
-    assert script.get_current_head() == "8c3f5a1e9d27"
+    assert script.get_current_head() == "b5e7d2c4a961"
+    assert script.get_revision("b5e7d2c4a961").down_revision == "8c3f5a1e9d27"
     assert script.get_revision("8c3f5a1e9d27").down_revision == "7a4c9e2d1b68"
 
 
@@ -190,6 +193,11 @@ BASE_TABLES = {"users": ["id", "email", "role"], "ai_account_history": ["id"], "
         ([], {"ck_users_role_registered"}, "6f1d3b8a2c57"),
         (["credential_version"], {"ck_users_role_registered"}, "7a4c9e2d1b68"),
         (["credential_version", "credential_env"], {"ck_users_role_registered"}, "8c3f5a1e9d27"),
+        (
+            ["credential_version", "credential_env", "admin_rule_attestation"],
+            {"ck_users_role_registered"},
+            "b5e7d2c4a961",
+        ),
     ],
 )
 def test_legacy_schema_is_placed_at_the_newest_revision_it_has(extra_columns, constraints, expected):

@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.core.credential_provenance import credential_provenance_problem
+from app.core.credential_provenance import admin_rule_problem, credential_provenance_problem
 from app.core.errors import AUTH_UNAUTHORIZED, PASSWORD_POLICY_VIOLATION, SCOPE_FORBIDDEN
 from app.core.password_policy import account_password_issue, account_password_message
 from app.core.rbac import (
@@ -52,11 +52,17 @@ def get_current_user(db: DBSessionDep, token: Annotated[str, Depends(oauth2_sche
     # every request, not only at login. A token issued before the upgrade that added provenance (or by any path that
     # skips the login check) for an account whose credentials were set in development, or are unknown (NULL, also when
     # cleared with SQL), is refused; the same rule as the production login (app.core.credential_provenance).
+    # Round 5 (Owner decision 2026-12-18): in a production-like environment an ADMIN must also have a stored password
+    # that is known to meet the administrator rule (at least 16 characters), on every request: a token issued before
+    # the rule, or for a password set by a path that did not check it, is refused (app.core.credential_provenance.
+    # admin_rule_problem). The next login checks the password and records it when it meets the rule.
+    production_like = get_settings().is_production_like
     if (
         user is None
         or user.status != "ACTIVE"
         or security_manager.token_binding_problem(payload, user.credential_version) is not None
-        or (get_settings().is_production_like and credential_provenance_problem(user) is not None)
+        or (production_like and credential_provenance_problem(user) is not None)
+        or (production_like and admin_rule_problem(user) is not None)
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -123,6 +129,38 @@ def require_roles(*allowed_roles: str):
     return _checker
 
 
+def _password_policy_exception(issue: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        detail={
+            "error_code": PASSWORD_POLICY_VIOLATION.code,
+            "message": account_password_message(issue),
+            "reason": issue,
+            "retryable": PASSWORD_POLICY_VIOLATION.retryable,
+        },
+    )
+
+
+def enforce_admin_role_change(user: User, new_role: str | None, new_password: str | None) -> None:
+    """Round 5 (Owner decision 2026-12-18): in a production-like environment an account becomes ADMIN only when its
+    password is known to meet the administrator rule (at least 16 characters). With a new password in the same
+    request, that password is checked for the ADMIN role (enforce_account_password_policy). Without one, the stored
+    password must carry the attestation written when it was last set or verified in plain text; otherwise the role
+    change is refused (HTTP 422, reason admin_rule_not_verified) and nothing is changed. Refusing is the safer choice
+    than changing the role and asking for a reset afterwards: the account never holds the ADMIN role with a password
+    that may be short, not even until its next request."""
+    from app.core.config import is_admin_role
+    from app.core.credential_provenance import ADMIN_RULE_NOT_VERIFIED, admin_rule_attested
+
+    if new_role is None or not get_settings().is_production_like or not is_admin_role(new_role):
+        return
+    if is_admin_role(user.role):  # not a change to ADMIN; the per-request check covers an existing ADMIN
+        return
+    if new_password is not None or admin_rule_attested(user):
+        return
+    raise _password_policy_exception(ADMIN_RULE_NOT_VERIFIED)
+
+
 def enforce_account_password_policy(
     password: str | None, *, email: str | None, name: str | None, role: str | None = None
 ) -> None:
@@ -134,15 +172,7 @@ def enforce_account_password_policy(
     issue = account_password_issue(password, email=email, name=name, role=role)
     if issue is None:
         return
-    raise HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        detail={
-            "error_code": PASSWORD_POLICY_VIOLATION.code,
-            "message": account_password_message(issue),
-            "reason": issue,
-            "retryable": PASSWORD_POLICY_VIOLATION.retryable,
-        },
-    )
+    raise _password_policy_exception(issue)
 
 
 def get_pagination_query(

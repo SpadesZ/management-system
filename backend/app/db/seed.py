@@ -11,8 +11,14 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.audit import write_audit_log
-from app.core.config import Settings, get_settings
-from app.core.credential_provenance import CREDENTIAL_NOT_SET_IN_PRODUCTION, mark_credentials_set, set_in_production
+from app.core.config import MIN_ADMIN_ROLE_PASSWORD_LENGTH, Settings, get_settings
+from app.core.credential_provenance import (
+    CREDENTIAL_NOT_SET_IN_PRODUCTION,
+    admin_rule_attested,
+    mark_credentials_set,
+    record_admin_rule,
+    set_in_production,
+)
 from app.core.password_policy import PUBLIC_EXAMPLE_PASSWORDS
 from app.core.rbac import (
     REGISTERED_ROLE_CODES,
@@ -467,6 +473,8 @@ def secure_active_accounts(db: Session, settings: Settings, probed: list[tuple[U
             raise PublicExamplePasswordError(settings.app_env, [(account.email, role_code_of(account))])
         seed_admin_replaced = True
         account.password_hash = security_manager.hash_password(settings.default_admin_password)
+        # Round 5: DEFAULT_ADMIN_PASSWORD passed the settings check for the ADMIN role (16 characters or more).
+        record_admin_rule(account, settings.default_admin_password, settings)
         write_audit_log(
             db,
             actor_user_id=None,
@@ -490,6 +498,7 @@ def secure_active_accounts(db: Session, settings: Settings, probed: list[tuple[U
         select(User).where(User.status == ResourceStatus.ACTIVE.value).order_by(User.id)
     ).all()
     _report_credentials_not_set_in_production(settings, accounts)
+    _report_admin_rule_not_verified(settings, accounts)
 
 
 def _settle_seed_admin_credentials(db: Session, settings: Settings, seed_admin: User) -> None:
@@ -508,6 +517,10 @@ def _settle_seed_admin_credentials(db: Session, settings: Settings, seed_admin: 
         configured = security_manager.verify_password(settings.default_admin_password, seed_admin.password_hash)
     except ValueError:  # a hash this application did not write
         configured = False
+    if configured and not admin_rule_attested(seed_admin, settings):
+        # Round 5: the stored password is DEFAULT_ADMIN_PASSWORD, which passed the settings check for the ADMIN role
+        # (16 characters or more); record that it meets the administrator rule.
+        record_admin_rule(seed_admin, settings.default_admin_password, settings)
     if set_in_production(seed_admin):
         if not configured:
             # Round 4 (Q9-6): the old message said the password "was changed in production"; it may also be the
@@ -575,6 +588,34 @@ def _report_credentials_not_set_in_production(settings: Settings, accounts: list
         "'python -m app.cli reset-password --email <email>' sets their password here:\n%s%s",
         settings.app_env,
         len(pending),
+        listed,
+        f"\n  ... and {more} more" if more > 0 else "",
+    )
+
+
+def _report_admin_rule_not_verified(settings: Settings, accounts: list[User]) -> None:
+    """Round 5 (Owner decision 2026-12-18): log the active ADMIN accounts whose stored password is not known to meet
+    the administrator rule (at least 16 characters): accounts from before the rule, a password set by a path that did
+    not check it, or a new JWT_SECRET_KEY. Every request with their tokens is refused (HTTP 401); a login with a
+    password of 16 characters or more records it, a shorter one gets HTTP 403 AUTH_PASSWORD_CHANGE_REQUIRED."""
+    pending = sorted(
+        account.email
+        for account in accounts
+        if role_code_of(account) == RoleCode.ADMIN.value and not admin_rule_attested(account, settings)
+    )
+    if not pending:
+        return
+    listed = "\n".join(f"  - {email} (ADMIN)" for email in pending[:MAX_LISTED_ACCOUNTS])
+    more = len(pending) - MAX_LISTED_ACCOUNTS
+    logger.warning(
+        "APP_ENV=%r: %d active ADMIN account(s) have a password that is not known to meet the administrator rule (at "
+        "least %d characters; Owner decision 2026-12-18). Their tokens are refused. Each signs in once (a password of "
+        "%d characters or more is accepted and recorded, a shorter one must be changed), or an administrator or "
+        "'python -m app.cli reset-password --email <email>' sets a new password:\n%s%s",
+        settings.app_env,
+        len(pending),
+        MIN_ADMIN_ROLE_PASSWORD_LENGTH,
+        MIN_ADMIN_ROLE_PASSWORD_LENGTH,
         listed,
         f"\n  ... and {more} more" if more > 0 else "",
     )
@@ -675,15 +716,17 @@ def _create_seed_admin_if_missing(db: Session, settings: Settings, admin_dept: D
         # account with that email is created and its password is not touched.
         logger.warning("The account with DEFAULT_ADMIN_EMAIL is not an ADMIN; no seed admin is created.")
     elif existing_admin is None:
-        db.add(
-            User(
-                employee_no=_free_admin_employee_no(db),
-                name=settings.default_admin_name,
-                email=seed_admin_email(settings),
-                password_hash=security_manager.hash_password(settings.default_admin_password),
-                department_id=admin_dept.id,
-                role=RoleCode.ADMIN.value,
-                status=ResourceStatus.ACTIVE.value,
-            )
+        seed_admin = User(
+            employee_no=_free_admin_employee_no(db),
+            name=settings.default_admin_name,
+            email=seed_admin_email(settings),
+            password_hash=security_manager.hash_password(settings.default_admin_password),
+            department_id=admin_dept.id,
+            role=RoleCode.ADMIN.value,
+            status=ResourceStatus.ACTIVE.value,
         )
+        # Round 5: in a production-like environment DEFAULT_ADMIN_PASSWORD passed the settings check for the ADMIN
+        # role; in development it is recorded only when it meets the rule (record_admin_rule checks the plain text).
+        record_admin_rule(seed_admin, settings.default_admin_password, settings)
+        db.add(seed_admin)
     db.commit()

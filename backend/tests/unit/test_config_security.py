@@ -267,15 +267,19 @@ def test_example_values_are_matched_without_case_or_whitespace(setting, value, n
         # The length and class rules are still shown by the two cases after them, which use other letters.
         ("Abcdefghij1!", False),  # 12 characters, 4 classes, but the letters are an alphabet run
         ("abcdefghij1!", False),  # 12 characters, 3 classes, but the letters are an alphabet run
-        ("Hbqmwtrzke1!", True),  # 12 characters, 4 classes
-        ("hbqmwtrzke1!", True),  # 12 characters, 3 classes (lower, digit, symbol)
+        # Round 5 (Owner decision 2026-12-18): DEFAULT_ADMIN_PASSWORD is an administrator password and needs 16
+        # characters, so these 12-character values are now refused for it; the 12-character boundary of the other
+        # rules is kept for the other roles in tests/unit/test_admin_password_rule_round5.py.
+        ("Hbqmwtrzke1!", False),  # 12 characters, 4 classes
+        ("hbqmwtrzke1!", False),  # 12 characters, 3 classes (lower, digit, symbol)
         ("ABCDEFGHIJ12", False),  # 2 classes
         ("abcdefghijkl", False),  # 1 class
         ("Abcdefgh1!x", False),  # 11 characters
         ("aaaaaaaaaaaa", False),  # one repeated character
         ("aaaaaaaaaA1!", False),  # 9 of 12 characters are the same
-        # exactly half is the same character: allowed (was "aaaaaaBc1!xy", 10^8.2 guesses, refused since 2026-12-16)
-        ("a7aQa!aZa%aK", True),
+        # exactly half is the same character: allowed by the repeat rule (was "aaaaaaBc1!xy", 10^8.2 guesses, refused
+        # since 2026-12-16); round 5: refused for DEFAULT_ADMIN_PASSWORD (12 characters), see above
+        ("a7aQa!aZa%aK", False),
         ("changethispassword!", False),  # example value, different case
         # Repair cycle 2: the example value inside a longer password, and common base words.
         ("ChangeThisPassword!1", False),
@@ -737,12 +741,15 @@ FULLWIDTH_ADMIN_EXAMPLE = "ＣｈａｎｇｅＴｈｉｓＰａｓｓｗｏｒ�
         ("hbqmwtrzkexv", "classes"),  # 1 class (finding G N5: was hidden by the letter run rule)
         ("HBQMWTRZKE12", "classes"),  # 2 classes
         ("aaaaaaaQb1!z", "repeated"),  # 7 of 12 characters are "a"
-        ("Hbqmwtrzke1!", None),
-        ("hbqmwtrzke1!", None),
-        ("a7aQa!aZa%aK", None),  # was "aaaaaaBc1!xy" (now refused as guessable)
-        ("Ab-9!2-7#5$8", None),  # two letters in order are not a run (a run is at least 3)
+        # Round 5 (Owner decision 2026-12-18): these pass every other rule (as before, for every role) but have fewer
+        # than 16 characters, so as an administrator password they are refused as admin_min_length. The other roles
+        # still accept them (tests/unit/test_admin_password_rule_round5.py).
+        ("Hbqmwtrzke1!", "admin_min_length"),
+        ("hbqmwtrzke1!", "admin_min_length"),
+        ("a7aQa!aZa%aK", "admin_min_length"),  # was "aaaaaaBc1!xy" (now refused as guessable)
+        ("Ab-9!2-7#5$8", "admin_min_length"),  # two letters in order are not a run (a run is at least 3)
         ("aBcD-4567-wXyZ", "keyboard_walk"),  # alphabet steps count as a walk, the letters alone are not a run
-        ("Kx9 Qm2 Lp7 Zr", None),  # spaces are not keys of the walk table
+        ("Kx9 Qm2 Lp7 Zr", "admin_min_length"),  # spaces are not keys of the walk table (14 characters)
         ("Vq9-Zk-Hunter-77", None),
         ("Tr4il-Mix-Orbit-91", None),
         (SECURE_ADMIN_PASSWORD, None),

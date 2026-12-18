@@ -30,6 +30,7 @@ from sqlalchemy import func, select  # noqa: E402
 
 from app.core.audit import write_audit_log  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
+from app.core.credential_provenance import record_admin_rule  # noqa: E402
 from app.core.password_policy import account_password_issue, account_password_message  # noqa: E402
 from app.core.rbac import role_code_of  # noqa: E402
 from app.core.security import security_manager  # noqa: E402
@@ -67,6 +68,8 @@ def reset_password(email: str, new_password: str, *, out=sys.stdout, err=sys.std
             print(f"Refused: {account_password_message(issue)} (rule: {issue})", file=err)
             return 1
         user.password_hash = security_manager.hash_password(new_password)
+        # Round 5: an ADMIN's password was checked for 16 characters or more above; record that it meets the rule.
+        record_admin_rule(user, new_password)
         write_audit_log(
             session,
             actor_user_id=None,

@@ -87,6 +87,11 @@ class User(Base):
     # accepts only credentials set in a production-like environment.
     credential_env: Mapped[str | None] = mapped_column(String(32), nullable=True)
     credential_policy_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Added by migration b5e7d2c4a961 (round 5, Owner decision 2026-12-18): an HMAC over password_hash, written only
+    # after the plain-text password passed the administrator rule (at least 16 characters). It matches only the hash
+    # it was written for; NULL or a mismatch means "not known to meet the rule", and a production-like environment
+    # refuses every request of such an ADMIN (app.core.credential_provenance.admin_rule_problem).
+    admin_rule_attestation: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
@@ -113,12 +118,18 @@ def _user_credentials_updated(_mapper, _connection, target: User) -> None:
     from app.core.credential_provenance import record_credential_write
 
     state = inspect(target)
+    password_changed = state.attrs.password_hash.history.has_changes()
     record_credential_write(
         target,
         inserted=False,
-        password_changed=state.attrs.password_hash.history.has_changes(),
+        password_changed=password_changed,
         role_changed=state.attrs.role.history.has_changes(),
     )
+    # Round 5: a new password without a new attestation (written in the same flush by the code that had the plain
+    # text) has no proof that it meets the administrator rule. The old value would not match the new hash anyway; it
+    # is cleared so the column never holds a value for another hash.
+    if password_changed and not state.attrs.admin_rule_attestation.history.has_changes():
+        target.admin_rule_attestation = None
 
 
 class Role(Base):

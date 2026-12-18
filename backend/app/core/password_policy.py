@@ -12,6 +12,9 @@
 #     gets no token, HTTP 403 AUTH_PASSWORD_CHANGE_REQUIRED, and an audit record;
 #   - the reset-password CLI (python -m app.cli reset-password), in every environment;
 #   - startup (production-like): every ACTIVE account of every role is probed for the public example passwords.
+# Round 5 (Owner decision 2026-12-18): for the ADMIN role the policy also requires at least 16 characters
+# (app.core.config.role_password_issue); app.core.credential_provenance records which stored passwords meet it, so
+# every request of an ADMIN in a production-like environment is checked as well.
 
 from app.core.config import get_settings, password_policy_issue, password_policy_message
 

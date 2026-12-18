@@ -47,7 +47,7 @@ from tests.test_round3_live import HEAD, _stop_with_output
 
 pytestmark = pytest.mark.live
 
-PROVENANCE_REVISION = "7a4c9e2d1b68"  # the revision before HEAD (HEAD adds credential_env / credential_policy_version)
+PROVENANCE_REVISION = "7a4c9e2d1b68"  # the revision before 8c3f5a1e9d27, which adds credential_env (HEAD is later)
 
 
 def _assert_clean_refusal(code: int, output: str) -> None:
