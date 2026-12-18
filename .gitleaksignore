@@ -20,3 +20,6 @@
 # ("from app.core.password_composition import PasswordDataError, composition_guesses_log10"): the keyword is the
 # module and class name and the "value" is a function name. There is no secret.
 834666879b1869a3c8b245673e2f8ed7e46640da:backend/app/core/config.py:generic-api-key:924
+# 0b6b887: the comment above quoted that import line, so the same rule matched the comment itself
+# (line 20 of this file). Same false positive; the quote stays in history, so it needs its own entry.
+0b6b887e711ac72edf0ddcff07546d99c07fa8ab:.gitleaksignore:generic-api-key:20
