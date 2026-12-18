@@ -217,10 +217,16 @@ def test_the_messages_name_the_rule_and_never_the_password():
     assert VALUE15 not in password_policy_message(password_policy_issue(VALUE15, role="ADMIN"))
 
 
-def test_default_admin_password_of_fifteen_characters_is_one_problem_with_the_rule_message():
+def test_default_admin_password_of_fifteen_characters_is_one_problem_with_the_rule_message(monkeypatch, tmp_path):
     from app.core.config import find_insecure_settings
-    from tests.unit.test_config_security import _secure_production
+    from tests.unit.test_config_security import ENV_NAMES, _secure_production
 
+    # Same isolation as test_config_security: Settings also reads the environment and .env, and CI exports database
+    # settings (for example POSTGRES_PASSWORD) that would add their own findings to the list compared below.
+    monkeypatch.chdir(tmp_path)
+    for name in ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    config.get_settings.cache_clear()
     assert find_insecure_settings(_secure_production(default_admin_password=VALUE20)) == []
     problems = find_insecure_settings(_secure_production(default_admin_password=VALUE15))
     assert problems == [config._ADMIN_PASSWORD_MESSAGES["admin_min_length"]]
