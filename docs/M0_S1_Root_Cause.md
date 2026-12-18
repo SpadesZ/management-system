@@ -128,3 +128,46 @@
 **改變的既有斷言（都變嚴格，理由寫在 commit 說明）：** 外洩清單規則先執行，現在去掉分隔符也查得到 `System-Admin-2026`、`Hello-World-2026!` 這類值，所以拒絕原因可能是 `breached`；原本檢查原因的測試（round2 兩處、round3 一處、兩個 live 測試）改為接受兩種原因，並直接斷言原本要證明的性質（已知字規則、組合估計低於 10^12）。DATABASE_URL 兩種寫法值不同時，原本依順序選一個，現在一律拒絕、兩個 URL 都不用。被拒的啟動不再替換種子管理員的範例密碼（Q9-6），測試改為斷言被拒的啟動沒有寫入、下一次未被拒的啟動才替換。種子管理員的 log 不再說「已在 production 變更」。
 
 **仍然保留的限制：** 組合估計是模型。產品名＋型號（MS-D100）、較少見的姓氏或名字加日期（MS-D101）、兩個非英文字加年份、手機號加字、其他鍵盤配置（MS-D102）都在 10^12 上下，加更多例子只會一直找到下一個；要結束這類爭議，需要 Owner 決定管理員密碼的客觀規則（最短長度或只收產生的密碼）。staging 寫入的憑證在 production 被信任（MS-D103，M1）。Unicode License v3 全文要在發佈前補進 repo（MS-D105）。
+
+## 9. 第五輪（Owner 規則：管理員密碼至少 16 字元，起點 `abc7533`）
+
+**Owner 決定（2026-12-18）：** 問「管理員密碼要改成至少 16 字元嗎？」，Owner 答「改好了，用 16 字元」。這是凍結驗收表 S1「預設或過弱的管理員密碼」的可量測規則（MS-D108）。驗收表本身沒有改。
+
+**RC-M　S1 沒有客觀標準。** 第一到第四輪都用估計判斷「過弱」，每一輪審核都能在 10^12 附近再找到一類值（MS-D100～D102）；第四輪留下掛勾 `config.role_password_issue` 等 Owner 決定。修正：掛勾加上規則：角色是 ADMIN（任何寫法，與 `app.core.rbac` 同一個正規化）且少於 16 個字元，拒絕，原因 `admin_min_length`。這條規則加在所有既有規則之後，不取代估計、清單或來源檢查。`PASSWORD_POLICY_VERSION` 改為 5。
+
+**字元怎麼算（`config.password_character_count`）：** 只算 bcrypt 用的前 72 個位元組；先做與其他規則相同的對應（`canonical_secret` 用的：去掉 Cf 格式字元與 SASLprep 對應為空的字元）；再分別做 NFC 與 NFKC，取較少的 Unicode 碼位數，不算組合記號（Mn、Me）與格式字元（Cf）。委託說「與政策相同的 NFC 正規化」，實際上政策用的是 NFKC（加 SASLprep 對應）；只用 NFKC 時，一個連字（例如 `ﬃ`）會變成 3 個字母而湊到 16，所以取兩種正規化中較少的。零寬字元、變體選擇符、不會合成的組合記號都不算。中文字、全形字、emoji 各算 1；`é` 先組合或分開寫都算 1。代價：泰文、印地文等以組合記號寫母音的文字要打得更長。
+
+**每個 ADMIN 憑證生效的地方：**
+
+| 地方 | 行為 | 測試 |
+|---|---|---|
+| 正式啟動的 `DEFAULT_ADMIN_PASSWORD` | 設定檢查以 ADMIN 角色執行；少於 16 字元拒絕啟動、結束碼 1、無 traceback、不印值 | unit `test_default_admin_password_of_fifteen_characters_*`；live 5 種（ASCII 15、多位元組 15、零寬字元補到 16、組合記號補到 16、NFKC 連字 16）結束碼 1；16 字元啟動並記錄 |
+| `POST /users` 建立 ADMIN | 422 `admin_min_length`，不建帳號；` admin `、`admin` 同樣 | live `test_creating_an_admin_needs_sixteen_characters_*` |
+| `PATCH /users/{id}` 改 ADMIN 密碼 | 422 `admin_min_length`，舊密碼仍有效 | live `test_an_admin_password_change_*` |
+| `PATCH /users/{id}` 改角色為 ADMIN | 正式類環境：同一請求要帶新密碼（以 ADMIN 檢查），或目前的密碼有有效的證明；否則 422 `admin_rule_not_verified`，角色與 credential_version 都不變。選「拒絕」而不是「先改再要求重設」：帳號一刻都不會以可能太短的密碼持有 ADMIN | unit `test_a_role_change_to_admin_*`；live `test_a_role_change_to_admin_needs_*` |
+| `python -m app.cli reset-password` | 以帳號角色檢查，所有環境（開發設定也拒絕），結束碼 1、不印值 | live（正式與開發設定） |
+| 正式登入既有 ADMIN | 不到 16 字元：403 `AUTH_PASSWORD_CHANGE_REQUIRED`，稽核原因 `admin_min_length`，無 token | live `test_an_existing_admin_with_a_shorter_password_*` |
+| 正式環境每個請求 | 沒有有效證明的 ADMIN 回 401，包括規則之前簽的 token | live `test_every_request_of_an_admin_without_a_verified_password_is_refused` |
+| 正式啟動 | 列出沒有有效證明的 ADMIN（最多 20 個），與來源清單同樣格式 | unit、live |
+
+**每個請求怎麼檢查（RC-N　hash 看不出長度）：** 伺服器只存 bcrypt hash，請求時沒有明文。第四輪的來源檢查能在每個請求執行，是因為來源寫在資料列上；長度也要同樣處理。新 migration `b5e7d2c4a961`（沒有改任何舊 migration）加 `users.admin_rule_attestation`：在有明文、且確認符合 16 字元規則時（建立、改密碼、註冊、CLI、種子管理員、正式登入），寫入以 `JWT_SECRET_KEY` 衍生的金鑰對目前 hash 做的 HMAC-SHA256。它只對那個 hash 有效：其他路徑改了 `password_hash`（包括 SQL），值就不符；mapper event 在 `password_hash` 改變而同一次 flush 沒有新值時清空它；沒有金鑰寫不出有效值，複製別的帳號的值也無效。`get_current_user` 在正式類環境對 ADMIN 每個請求比對，不符回 401。任何角色的密碼符合規則都會記錄，所以之後升為 ADMIN 不必重設。代價（MS-D109）：換 `JWT_SECRET_KEY` 後每個 ADMIN 要重新登入一次（token 本來也會全部失效）；升級後每個 ADMIN 都要重新登入一次，不到 16 字元的用 CLI 或由其他管理員重設。
+
+**量測（固定種子；第四輪的審核者題庫原樣重跑，帳號 email 與名稱同第四輪；`m0-rootcause-impl-raw/round5/weakset-admin-before.txt`、`-after.txt`）：**
+
+| 題庫 | 第五輪前（`abc7533`），任何角色 | 第五輪後，其他角色 | 第五輪後，ADMIN |
+|---|---|---|---|
+| 審核者 Q 題庫 4,322 | 185 | 185 | 167 |
+| 審核者 R battery1 121 | 9 | 9 | 5 |
+| 審核者 R battery2 36 | 2 | 2 | 0 |
+| 審核者在 E2E 用的 13 個值 | 1 | 1 | 0 |
+| 審核者 R 拼音 600、外洩值加分隔符 1,000 | 0 | 0 | 0 |
+| MS-D101 姓名題庫 900（600＋300） | 77 | 77 | 69 |
+| 對照：隨機 12、14 字元 2,000 | 1,949 | 1,949 | 0（預期：少於 16） |
+| 對照：隨機 16、20 字元 2,000 | 2,000 | 2,000 | 2,000 |
+| 對照：隨機英數 16 字元 500 | 468 | 468 | 468 |
+
+ADMIN 仍被接受的 241 個都是 16～27 字元（產品型號 16、姓名 69、兩個非英文字加年份 117、手機號加字 34、其他鍵盤配置 4、拼音 1）。16 字元規則擋下的是少於 16 字元的 33 個。**長度規則讓 S1 有了可量測、每條路徑都有測試的標準，但不讓這些題庫歸零**：MS-D100～D102 對 ADMIN 只標「少於 16 字元的部分已修」，16 字元以上的殘留照實保留（是否另加規則待 Owner 確認，建議 M1）；其他角色沒有新規則，數字不變，phase M1。隨機 16 字元以上的值沒有多一個被拒。
+
+**證據：** `tests/unit/test_admin_password_rule_round5.py`（15／16 邊界各 150 個產生的值、12～15 每種長度、16 字元以上的弱值仍被其他規則拒絕、200 個產生的常見字組合、多位元組、零寬與組合記號補長、NFKC 展開、bcrypt 截斷、證明綁定 hash 與金鑰、改角色、啟動清單）、`tests/test_round5_live.py`（真實 PostgreSQL、正式模式，上表每一列）。反向對照 23 個，除第 20、21 個外各自讓對應測試失敗；第 20、21 個（只拿掉種子建立或只拿掉種子設定的記錄）因另一處仍會記錄而單獨不失敗，兩處一起拿掉（第 23 個）時失敗。第二、三、四輪的反向對照也重跑。正式模式容器（同一個 `requirements.lock` 的映像疊上這次的程式碼）也驗證：四種少於 16 字元的 `DEFAULT_ADMIN_PASSWORD` 結束碼 1、無 traceback、不印值；16 字元可啟動；`POST /users` 15 字元 ADMIN 422；既有 15 字元 ADMIN 登入 403 並列在啟動清單；容器內 CLI 15 字元結束碼 1、20 字元重設後登入 200。紀錄見第五輪（`m0-rootcause-impl-raw/round5/`）。
+
+**改變的既有斷言（都變嚴格，或是新的 head revision 值）：** `test_config_security.py` 有 5 個 12 字元、1 個 14 字元的值原本被接受為 `DEFAULT_ADMIN_PASSWORD`，現在依規則拒絕（`admin_min_length`）；它們對其他角色的原本邊界移到新測試 `test_the_earlier_twelve_character_boundary_values_stay_accepted_for_other_roles` 保留。head revision 改為 `b5e7d2c4a961`（`test_startup_round3.py`、`test_round3_live.py`、`test_credential_lifecycle_live.py`），原本對 `8c3f5a1e9d27` 上一版的斷言保留。沒有測試資料用到少於 16 字元的 ADMIN 密碼（共用的強密碼 27 字元、範例 19 字元），所以沒有改測試資料的值。
