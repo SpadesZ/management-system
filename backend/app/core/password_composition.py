@@ -1,6 +1,6 @@
 # File Path: backend/app/core/password_composition.py
-# Timestamp: 2026-12-18T02:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-19T23:00:00+08:00
+# Version: v0.3
 #
 # Round 3 of the S1 root-cause fix (M0 audit round 8: O8-2, P8-1, P8-2, P8-3, P8-4).
 #
@@ -145,7 +145,40 @@ MAX_WORD_LENGTH = 24
 KNOWN_WORD_RANK = 1
 SHORT_WORD_GUESSES = 2000
 
-_PARTS = re.compile(r"[^\W\d_]+|\d+|[\W_]+")
+# Round 7 (M0 audit round 11, U11-1): the value is split into runs by one class per character, decided once here:
+# a decimal digit (str.isdecimal(), Unicode category Nd: exactly the characters int() reads), a letter
+# (str.isalpha()), or anything else (a symbol). Before, the split was the regular expression
+# [^\W\d_]+|\d+|[\W_]+ and the digit branch was chosen by str.isdigit(): 128 characters such as U+2783 (a circled
+# digit four) are isdigit() but not decimal, matched the letter class of the expression, and a run that started with
+# one went to the digit branch, where int() raised ValueError ("check_failed": strong passwords refused). Numeric
+# characters that are neither decimal nor letters (Unicode No and Nl without a letter property: circled digits,
+# superscripts, Roman numerals, Ethiopic numbers) are now symbols, so a run of letters next to one is read as the
+# letters it is.
+DIGIT_CLASS = "digit"
+LETTER_CLASS = "letter"
+SYMBOL_CLASS = "symbol"
+
+
+def character_class(ch: str) -> str:
+    if ch.isdecimal():
+        return DIGIT_CLASS
+    if ch.isalpha():
+        return LETTER_CLASS
+    return SYMBOL_CLASS
+
+
+def split_runs(value: str) -> list[tuple[str, str]]:
+    """value as (class, run) pairs, each run the longest stretch of characters of one class."""
+    runs: list[tuple[str, str]] = []
+    for ch in value:
+        kind = character_class(ch)
+        if runs and runs[-1][0] == kind:
+            runs[-1] = (kind, runs[-1][1] + ch)
+        else:
+            runs.append((kind, ch))
+    return runs
+
+
 _CASE_BOUNDARY = re.compile(r"(?<=[a-z])(?=[A-Z])")
 # Look-alike digits and symbols read as letters inside a word (the same table as app.core.config._LOOKALIKES).
 _L33T = {"@": "a", "4": "a", "0": "o", "1": "i", "!": "i", "3": "e", "$": "s", "5": "s", "7": "t"}
@@ -413,10 +446,10 @@ def _composition_guesses(value: str, known: frozenset[str], on_common_list, refe
     guesses = float(TEMPLATE_GUESSES)
     seen_symbols: set[str] = set()
     words: list[str] = []
-    for part in _PARTS.findall(value):
-        if part[0].isdigit():
+    for kind, part in split_runs(value):
+        if kind == DIGIT_CLASS:
             guesses *= _digit_guesses(part, reference_year)
-        elif part[0].isalpha():
+        elif kind == LETTER_CLASS:
             # A run of letters is read either whole ("nimdA" is "Admin" backwards) or split where a lowercase letter
             # is followed by a capital ("HelloWorld"), whichever is cheaper.
             split = [word for word in _CASE_BOUNDARY.sub(" ", part).split(" ") if word]

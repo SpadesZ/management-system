@@ -1,6 +1,6 @@
 # File Path: backend/tests/unit/test_password_policy_round3.py
-# Timestamp: 2026-12-17T22:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-19T23:00:00+08:00
+# Version: v0.2 (round 7, M0 audit round 11: U11-1 digit-like characters added to the MS-D86 fuzz)
 # Round 3 of the S1 root-cause fix (M0 audit round 8): other spellings of weak words (accents P8-1, look-alike
 # letters of other scripts P8-4, words written backwards P8-2), passwords built only from common parts (O8-2), and
 # characters that change length when case-folded (P8-3). Each class is tested with the auditors' exact inputs and
@@ -10,6 +10,7 @@ import logging
 import random
 import string
 import time
+import unicodedata
 
 import pytest
 from zxcvbn import matching
@@ -23,7 +24,12 @@ from app.core.config import (
     password_policy_issue,
 )
 from app.core.password_composition import (
+    DIGIT_CLASS,
+    LETTER_CLASS,
+    SYMBOL_CLASS,
+    character_class,
     composition_guesses_log10,
+    split_runs,
     fold_accents,
     fold_confusables,
     matching_forms,
@@ -334,6 +340,106 @@ def test_p8_3_unicode_fuzz_never_raises_in_any_rule():
         _password_policy_issue(value)
         config._database_password_issue(value)
         assert password_policy_issue(value) != "check_failed", value
+
+
+# Round 7 (M0 audit round 11, U11-1): the fuzz above drew from a pool with no digit other than 0-9. 128 characters are
+# str.isdigit() but not decimal (U+2783, a circled digit four; superscripts; Ethiopic digits): next to a letter or in
+# a run of three they reached int() in the digit estimate and the password was refused as "check_failed". Every
+# digit-like character of this Python's Unicode database (categories Nd, Nl, No, and any other character with a
+# numeric value, such as CJK numerals) is now tried in every position class, through every inner rule.
+def _digit_like_characters() -> list[str]:
+    out = []
+    for code in range(0x110000):
+        if 0xD800 <= code <= 0xDFFF:
+            continue
+        ch = chr(code)
+        if ch.isdigit() or ch.isnumeric() or ch.isdecimal() or unicodedata.category(ch) in ("Nd", "Nl", "No"):
+            out.append(ch)
+    return out
+
+
+DIGIT_LIKE = _digit_like_characters()
+NOT_DECIMAL_DIGITS = [ch for ch in DIGIT_LIKE if ch.isdigit() and not ch.isdecimal()]
+
+
+def test_u11_1_the_digit_like_characters_are_all_found():
+    # A floor, not the exact count: the Unicode database grows with the Python version (3.11: 14.0, 3.13: 15.1).
+    assert len(NOT_DECIMAL_DIGITS) >= 128
+    assert "\u2783" in NOT_DECIMAL_DIGITS and "\u00b2" in NOT_DECIMAL_DIGITS and "\u1369" in NOT_DECIMAL_DIGITS
+    assert {unicodedata.category(ch) for ch in DIGIT_LIKE} >= {"Nd", "Nl", "No", "Lo"}
+
+
+def test_u11_1_every_digit_like_character_in_every_position_never_raises_in_the_estimate():
+    for ch in DIGIT_LIKE:
+        for value in (ch, ch * 3, "7" + ch + "Tz", ch + "Tz9", "12" + ch + "34", "ab" + ch + "cd" + ch * 2,
+                      ch + "2026", "1" + ch + "0101", ch * 8, "Admin" + ch + ch + ch + "!"):
+            composition_guesses_log10(value)
+            composition_guesses_log10(value, ADMIN_INPUTS, None, 2026)
+
+
+def test_u11_1_every_digit_like_character_next_to_an_ascii_digit_never_fails_any_rule():
+    rng = random.Random(1101)
+    alphabet = string.ascii_letters + string.digits + "#-!$%"
+    for ch in DIGIT_LIKE:
+        base = [rng.choice(alphabet) for _ in range(19)]
+        position = rng.randrange(19)
+        base[position] = rng.choice(string.digits)
+        value = "".join(base[: position + 1]) + ch + "".join(base[position + 1 :])
+        # The inner rules are called directly: an error raises here (with its traceback) instead of being turned into
+        # "check_failed" by the fail-closed wrappers.
+        _password_policy_issue(value)
+        config.role_password_issue(value, "ADMIN")
+        config._database_password_issue(value)
+
+
+def test_u11_1_strong_values_with_a_digit_that_is_not_decimal_are_accepted():
+    """The auditor's reproduction (U: 179 of 384 refused as check_failed): random 20-character values with an ASCII
+    digit and, next to it, one character that is a digit but not decimal. The values are random, so every one must
+    be accepted for every role (seeded, so a failure names a reproducible value)."""
+    rng = random.Random(1102)
+    alphabet = string.ascii_letters + string.digits + "#-!$%"
+    for _ in range(384):
+        base = [rng.choice(alphabet) for _ in range(19)]
+        position = rng.randrange(19)
+        base[position] = rng.choice(string.digits)
+        base.insert(position + 1, rng.choice(NOT_DECIMAL_DIGITS))
+        value = "".join(base)
+        assert password_policy_issue(value, role="ADMIN") is None, [hex(ord(c)) for c in value]
+        assert password_policy_issue(value, role="EMPLOYEE") is None
+
+
+def test_u11_1_unicode_fuzz_with_digit_like_characters_never_raises_in_any_rule():
+    pool = (
+        "".join(DIGIT_LIKE)
+        + string.ascii_letters
+        + string.digits * 20
+        + string.punctuation
+        + LENGTH_CHANGING
+        + "中文密碼한국어"
+    )
+    rng = random.Random(1103)
+    for _ in range(1500):
+        value = "".join(rng.choice(pool) for _ in range(rng.randrange(1, 40)))
+        _password_policy_issue(value)  # direct: an error raises here
+        config._database_password_issue(value)
+
+
+def test_u11_1_runs_are_split_by_one_class_per_character():
+    """int() is only ever given decimal digits; a numeric character that is neither decimal nor a letter is a symbol,
+    so the letters next to it are read as the letters they are (stricter, never looser)."""
+    assert split_runs("ab12\u2783Tz#\u0663\u0664") == [
+        (LETTER_CLASS, "ab"), (DIGIT_CLASS, "12"), (SYMBOL_CLASS, "\u2783"), (LETTER_CLASS, "Tz"),
+        (SYMBOL_CLASS, "#"), (DIGIT_CLASS, "\u0663\u0664"),
+    ]
+    for ch in DIGIT_LIKE:
+        kind = character_class(ch)
+        if kind == DIGIT_CLASS:
+            int(ch)  # every character the digit estimate sees is one int() reads
+            assert ch.isdecimal()
+        else:
+            assert not ch.isdecimal()
+    # A common word next to such a character is still priced as the word.
+    assert composition_guesses_log10("\u2783password") < composition_guesses_log10("\u2783" + "qzjxkvwp")
 
 
 def test_an_error_inside_a_rule_refuses_the_password_without_logging_it(monkeypatch, caplog):

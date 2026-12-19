@@ -1,6 +1,6 @@
 # File Path: backend/app/core/security.py
-# Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-19T23:00:00+08:00
+# Version: v0.5
 
 import base64
 import hashlib
@@ -57,6 +57,34 @@ class SecurityManager:
 
     def verify_password(self, plain_password: str, hashed_password: str) -> bool:
         return pwd_context.verify(plain_password, hashed_password)
+
+    # Round 7 (M0 audit round 11, U11-3): a users.password_hash this application did not write (not bcrypt, or a
+    # bcrypt string that does not parse, e.g. written by SQL) made passlib raise UnknownHashError or ValueError inside
+    # the login: HTTP 500 and a traceback in the log. The login now asks first whether the stored hash can be
+    # verified at all, and refuses such an account like a wrong password (401, no token, audited).
+    STORED_HASH_MISSING = "missing"
+    STORED_HASH_UNKNOWN_SCHEME = "unknown_scheme"
+    STORED_HASH_MALFORMED = "malformed"
+
+    def stored_password_hash_problem(self, hashed_password: Any) -> str | None:
+        """Why a stored password hash cannot be verified by this application, or None for a well-formed hash of a
+        scheme it uses (bcrypt). Never raises; the hash is not logged."""
+        if not isinstance(hashed_password, str) or not hashed_password:
+            return self.STORED_HASH_MISSING
+        try:
+            scheme = pwd_context.identify(hashed_password, required=False)
+        except (TypeError, ValueError):
+            return self.STORED_HASH_UNKNOWN_SCHEME
+        if scheme is None:
+            return self.STORED_HASH_UNKNOWN_SCHEME
+        try:
+            parsed = pwd_context.handler(scheme).from_string(hashed_password)
+        except (TypeError, ValueError):
+            return self.STORED_HASH_MALFORMED
+        if getattr(parsed, "checksum", None) is None:
+            # A salt with no checksum (a bcrypt "config string") parses, but passlib refuses to verify against it.
+            return self.STORED_HASH_MALFORMED
+        return None
 
     def create_access_token(self, subject: str, additional_claims: dict[str, Any] | None = None) -> str:
         expires_delta = timedelta(minutes=self.settings.jwt_expire_minutes)

@@ -1,7 +1,8 @@
 # File Path: backend/app/api/routers/auth.py
-# Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-19T23:00:00+08:00
+# Version: v0.4
 
+import logging
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -33,6 +34,7 @@ from app.schemas.auth import (
 )
 
 router = APIRouter(tags=["auth"])
+logger = logging.getLogger(__name__)
 
 
 def _generate_employee_no(seed: str) -> str:
@@ -44,7 +46,20 @@ def _generate_employee_no(seed: str) -> str:
 @router.post("/auth/login", response_model=TokenResponse)
 def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
     user = db.scalar(select(User).where(User.email == payload.email, User.status == "ACTIVE"))
-    if user is None or not security_manager.verify_password(payload.password, user.password_hash):
+    if user is None:
+        raise _invalid_credentials()
+    # Round 7 (M0 audit round 11, U11-3): a stored hash this application cannot verify (not bcrypt, or malformed,
+    # e.g. written by SQL) is refused like a wrong password: 401, no token, audited, no traceback (before: HTTP 500).
+    hash_problem = security_manager.stored_password_hash_problem(user.password_hash)
+    verified = False
+    if hash_problem is None:
+        try:
+            verified = security_manager.verify_password(payload.password, user.password_hash)
+        except (TypeError, ValueError):
+            hash_problem = STORED_HASH_VERIFY_FAILED
+    if hash_problem is not None:
+        _refuse_unusable_stored_hash(db, user, hash_problem)
+    if not verified:
         raise _invalid_credentials()
     # Round 6 (M0 audit round 10, S10-1): the token and the attestation belong to the credentials that were verified,
     # read together in the one SELECT above. A password reset that commits while this login runs must not lend its
@@ -125,6 +140,35 @@ def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
         },
     )
     return TokenResponse(access_token=access_token)
+
+
+STORED_HASH_VERIFY_FAILED = "verify_failed"
+STORED_HASH_UNUSABLE_ACTION = "AUTH_LOGIN_STORED_HASH_UNUSABLE"
+
+
+def _refuse_unusable_stored_hash(db, user: User, problem: str) -> None:
+    """Audit a login refused because the stored password hash cannot be verified, log one line (no hash, no
+    password, no traceback) and refuse with the same 401 as a wrong password."""
+    write_audit_log(
+        db,
+        actor_user_id=user.id,
+        action=STORED_HASH_UNUSABLE_ACTION,
+        resource_type="users",
+        resource_id=str(user.id),
+        source="API",
+        ip_address=None,
+        before_json=None,
+        after_json=None,
+        metadata_json={"reason": problem, "role": role_code_of(user), "error_code": AUTH_INVALID_CREDENTIALS.code},
+    )
+    db.commit()
+    logger.warning(
+        "Login refused for user id %s: the stored password hash cannot be verified (%s); set the password again "
+        "with the reset-password CLI.",
+        user.id,
+        problem,
+    )
+    raise _invalid_credentials()
 
 
 def _invalid_credentials() -> HTTPException:

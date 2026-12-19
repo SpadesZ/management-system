@@ -1,6 +1,6 @@
 # File Path: backend/app/core/password_multilingual.py
-# Timestamp: 2026-12-18T02:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-19T23:00:00+08:00
+# Version: v0.2
 #
 # Round 4 of the S1 root-cause fix (M0 audit round 9: Q9-2, R9-1, R9-3). The data and the readings that let the password
 # policy see Chinese (and some other non-English) words.
@@ -156,7 +156,8 @@ def zhuyin_keystrokes(pinyin_with_tones: str) -> str:
     """Pinyin with tone numbers ("wo3 de5 mi4 ma3") as typed on the Zhuyin keyboard ("ji32k7au4a83")."""
     out = []
     for token in pinyin_with_tones.split():
-        tone = int(token[-1]) if token[-1].isdigit() else 1
+        # Round 7 (U11-1, the same class): int() only on the tone digits themselves, never on str.isdigit() alone.
+        tone = int(token[-1]) if token[-1] in "12345" else 1
         syllable = token.rstrip("012345")
         out.append("".join(ZHUYIN_KEYS[symbol] for symbol in pinyin_to_zhuyin(syllable)) + TONE_KEYS[tone])
     return "".join(out)
