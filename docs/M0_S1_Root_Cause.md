@@ -224,4 +224,4 @@ ADMIN 新拒絕的 105,153 個邊界值：`admin_min_length` 90,631（填充字�
 
 **反向對照（沒有 commit，每次在複本還原）：** ① 舊的切段 → U11-1 的 5 個新測試失敗；② 簽 token 前再讀版本 → 6 個失敗（另做一次拿掉版本斷言、只看 `/me`：仍 6 個失敗）；③ 原本的登入 → U11-3 的 2 個 live 測試失敗（500）。紀錄在第七輪的工作筆記。
 
-**改變的既有測試：** `tests/unit/test_password_policy_round3.py` 只新增測試與 import，沒有改既有斷言。
+**改變的既有測試：** `tests/unit/test_password_policy_round3.py` 只新增測試與 import，沒有改既有斷言。`tests/test_round5_live.py::test_default_admin_password_below_sixteen_characters_stops_the_production_start`：隨機值截成 11 或 13 個字後偶爾少一種字元類別，前提斷言（其他規則都接受）失敗（CI 第一次跑 py3.13／pg17 遇到；本機量測每種約 0.3%）；改為重抽到其他規則都接受為止，與第六輪對自己的 live 值的做法相同，斷言不變。

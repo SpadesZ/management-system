@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_round5_live.py
-# Timestamp: 2026-12-18T20:30:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-19T23:30:00+08:00
+# Version: v0.2 (round 7: values drawn again until the other rules accept them; assertions unchanged)
 # Round 5 of the S1 root-cause fix: the Owner decision of 2026-12-18, "administrator passwords have at least 16
 # characters", on a real PostgreSQL in production mode. Each test makes its own database and login role and runs the
 # real API with uvicorn. Every path where an ADMIN credential takes effect:
@@ -128,14 +128,19 @@ def _token_issued_before_the_rule(env: dict, user_id: int) -> str:
     ["ascii_15", "multibyte_15", "zero_width_padded_to_16", "combining_marks_padded_to_16", "ligature_nfkc_16"],
 )
 def test_default_admin_password_below_sixteen_characters_stops_the_production_start(kind):
-    base = _short()
-    value = {
-        "ascii_15": base,
-        "multibyte_15": base[:11] + "丐丑丒专",
-        "zero_width_padded_to_16": base + "\u200b",
-        "combining_marks_padded_to_16": base + "\u0332",
-        "ligature_nfkc_16": base[:13] + "\ufb03",
-    }[kind]
+    # Round 7: base[:11] or base[:13] of a random value can lose a character class, so the value is drawn again until
+    # every other rule accepts it (as round 6 did for its own live values); the assertions below are unchanged.
+    for _ in range(500):
+        base = _short()
+        value = {
+            "ascii_15": base,
+            "multibyte_15": base[:11] + "丐丑丒专",
+            "zero_width_padded_to_16": base + "\u200b",
+            "combining_marks_padded_to_16": base + "\u0332",
+            "ligature_nfkc_16": base[:13] + "\ufb03",
+        }[kind]
+        if password_policy_issue(value, role="EMPLOYEE") is None:
+            break
     # Every rule except the administrator length accepts the value, so the refusal shows the Owner rule.
     assert password_policy_issue(value, role="EMPLOYEE") is None, kind
     assert password_policy_issue(value, role="ADMIN") == "admin_min_length", kind
