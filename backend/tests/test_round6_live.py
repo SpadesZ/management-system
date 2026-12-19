@@ -12,6 +12,7 @@
 #   4. T10-5 (mutant T-M24): after an upgrade cleared the seed admin's attestation, the production start writes it again
 #      (no login needed, the account is not listed).
 
+import secrets
 import threading
 import time
 import uuid
@@ -39,12 +40,45 @@ from tests.test_account_password_policy_live import (
     _strong_password,
 )
 from tests.test_round3_live import _stop_with_output
-from tests.test_round5_live import RULE_WARNING, _attestation, _create, _length, _role_and_version, _user_id
+from tests.test_round5_live import (
+    _ALPHABET,
+    RULE_WARNING,
+    _attestation,
+    _create,
+    _length,
+    _role_and_version,
+    _user_id,
+)
 
 pytestmark = pytest.mark.live
 
 MUSICAL_SYMBOL = chr(0x1D164)  # NFC: a base and two spacing marks; round 5 counted 3
 HANGUL_FILLER = "\u3164"
+
+
+def _random_text(n: int) -> str:
+    return "".join(secrets.choice(_ALPHABET) for _ in range(n))
+
+
+def _passing_other_rules(build, role: str = "EMPLOYEE") -> str:
+    """A value from build() that every rule but the administrator length accepts (random, never a real password).
+    The administrator length is checked after every other rule, so a value another rule refuses would be refused for
+    that rule's reason; such values are drawn again."""
+    for _ in range(500):
+        value = build()
+        if password_policy_issue(value, role=role) is None:
+            return value
+    raise AssertionError("no generated value passed the other rules")
+
+
+SHORT_VALUES = {
+    "musical_symbol_15": lambda: _random_text(14) + MUSICAL_SYMBOL,  # 15 typed characters, round 5 counted 17
+    "musical_symbols_12": lambda: _random_text(10) + MUSICAL_SYMBOL * 2,  # 12 typed characters, round 5 counted 16
+    "hangul_filler_15": lambda: _random_text(15) + HANGUL_FILLER,  # 15 shown characters and an invisible filler
+    "hangul_fillers_15": lambda: _random_text(15) + HANGUL_FILLER * 4,
+    "blanks_15": lambda: _random_text(15) + "\u2800\u2028\u2029",  # Braille blank, line and paragraph separator
+    "spaces_15": lambda: (lambda b: b[:7] + "  " + b[7:])(_random_text(15)),  # 15 characters and two spaces
+}
 
 
 def _locking_connection(dbname: str):
@@ -100,20 +134,14 @@ def _insert_production_account(dbname: str, email: str, password: str, role: str
 # --- 1. what counts ---------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("kind", ["musical_symbol_15", "musical_symbols_12", "hangul_filler_15", "spaces_15"])
 def test_default_admin_password_short_in_shown_characters_stops_the_production_start(kind):
-    base = _length(14)
-    value = {
-        "musical_symbol_15": base + MUSICAL_SYMBOL,  # 15 typed characters, round 5 counted 17
-        "musical_symbols_12": base[:10] + MUSICAL_SYMBOL * 2,  # 12 typed characters, round 5 counted 16
-        "hangul_filler_15": base + "!" + HANGUL_FILLER,  # 15 shown characters and an invisible filler
-        "spaces_15": base[:7] + "  " + base[7:] + "!",  # 15 characters and two spaces
-    }[kind]
+    value = _passing_other_rules(SHORT_VALUES[kind])
     assert password_policy_issue(value, role="ADMIN") == "admin_min_length", kind
     with _scratch_database() as (dbname, db_password, url):
         code, output = _refused_start(_production_env(url, db_password, value))
         assert code == 1, output[-3000:]
         assert "Traceback" not in output
         assert "DEFAULT_ADMIN_PASSWORD is an administrator password and must be at least 16 characters" in output
-        assert value not in output and base not in output
+        assert value not in output and value[:7] not in output
 
 
 def test_the_api_and_the_cli_count_shown_characters_and_refuse_private_use_characters():
@@ -123,14 +151,13 @@ def test_the_api_and_the_cli_count_shown_characters_and_refuse_private_use_chara
         api, port = _start_production(env)
         try:
             token = _admin_token(port, SEED_ADMIN_EMAIL, admin_password)
-            base = _length(14)
-            for value in (base + MUSICAL_SYMBOL, base[:10] + MUSICAL_SYMBOL * 2, base + "!" + HANGUL_FILLER * 4,
-                          base + "!" + "\u2800\u2028\u2029"):
+            for kind in ("musical_symbol_15", "musical_symbols_12", "hangul_fillers_15", "blanks_15"):
+                value = _passing_other_rules(SHORT_VALUES[kind])
                 code, body = _create(port, token, email=f"a{uuid.uuid4().hex[:8]}@example.com", password=value,
                                      role="ADMIN")
-                assert code == 422 and body["detail"]["reason"] == "admin_min_length", body
+                assert code == 422 and body["detail"]["reason"] == "admin_min_length", (kind, body)
             # 16 typed characters, one of them the musical symbol: accepted, recorded, signs in.
-            good = _length(15) + MUSICAL_SYMBOL
+            good = _passing_other_rules(lambda: _random_text(15) + MUSICAL_SYMBOL, role="ADMIN")
             code, body = _create(port, token, email="music.admin@example.com", password=good, role="ADMIN")
             assert code == 200, body
             assert _attestation(dbname, "music.admin@example.com") is not None
@@ -147,7 +174,7 @@ def test_the_api_and_the_cli_count_shown_characters_and_refuse_private_use_chara
             assert code == 422 and admin_password not in str(body), body
             # The CLI, production settings.
             done = _run(["-m", "app.cli", "reset-password", "--email", "music.admin@example.com"], env,
-                        stdin=base + MUSICAL_SYMBOL + "\n")
+                        stdin=_passing_other_rules(SHORT_VALUES["musical_symbol_15"]) + "\n")
             assert done.returncode == 1 and "admin_min_length" in done.stderr, done.stderr
             assert _admin_token(port, "music.admin@example.com", good)
         finally:
