@@ -171,3 +171,41 @@ ADMIN 仍被接受的 241 個都是 16～27 字元（產品型號 16、姓名 69
 **證據：** `tests/unit/test_admin_password_rule_round5.py`（15／16 邊界各 150 個產生的值、12～15 每種長度、16 字元以上的弱值仍被其他規則拒絕、200 個產生的常見字組合、多位元組、零寬與組合記號補長、NFKC 展開、bcrypt 截斷、證明綁定 hash 與金鑰、改角色、啟動清單）、`tests/test_round5_live.py`（真實 PostgreSQL、正式模式，上表每一列）。反向對照 23 個，除第 20、21 個外各自讓對應測試失敗；第 20、21 個（只拿掉種子建立或只拿掉種子設定的記錄）因另一處仍會記錄而單獨不失敗，兩處一起拿掉（第 23 個）時失敗。第二、三、四輪的反向對照也重跑。正式模式容器（同一個 `requirements.lock` 的映像疊上這次的程式碼）也驗證：四種少於 16 字元的 `DEFAULT_ADMIN_PASSWORD` 結束碼 1、無 traceback、不印值；16 字元可啟動；`POST /users` 15 字元 ADMIN 422；既有 15 字元 ADMIN 登入 403 並列在啟動清單；容器內 CLI 15 字元結束碼 1、20 字元重設後登入 200。紀錄見第五輪（`m0-rootcause-impl-raw/round5/`）。
 
 **改變的既有斷言（都變嚴格，或是新的 head revision 值）：** `test_config_security.py` 有 5 個 12 字元、1 個 14 字元的值原本被接受為 `DEFAULT_ADMIN_PASSWORD`，現在依規則拒絕（`admin_min_length`）；它們對其他角色的原本邊界移到新測試 `test_the_earlier_twelve_character_boundary_values_stay_accepted_for_other_roles` 保留。head revision 改為 `b5e7d2c4a961`（`test_startup_round3.py`、`test_round3_live.py`、`test_credential_lifecycle_live.py`），原本對 `8c3f5a1e9d27` 上一版的斷言保留。沒有測試資料用到少於 16 字元的 ADMIN 密碼（共用的強密碼 27 字元、範例 19 字元），所以沒有改測試資料的值。
+
+## 10. 第六輪（第 10 輪審核 S、T 之後，起點 `fcb84c4`）
+
+第 10 輪（審核者 S、T）的發現：一個碼位被算成 2～3 個字元，12～15 個字元的 ADMIN 密碼在每條路徑都被接受（T10-1，Medium，S1 依嚴格讀法 FAIL）；看不見的填充字元與行／段落分隔符被算進長度，公開範例值中間插入 3 個 U+3164 可以當 `DEFAULT_ADMIN_PASSWORD`（T10-2、S10-2）；計數依 Python 的 Unicode 版本而不同，未指派與私用區字元可以用在密碼（T10-3）；「字元」的定義沒寫明（T10-4）；第五輪引入的回歸：與重設密碼重疊的舊密碼登入拿到重設之後仍有效的 token（S10-1）；並行的改角色與改密碼可以在資料庫留下 12 字元密碼的 ADMIN（S10-3，每請求檢查擋住，未生效）；三個沒有測試擋住的變異（S10-4 的 M8、T10-5 的 T-M07、T-M24）。登記為 MS-D110～D117。
+
+**RC-O　算的是轉換後的字串，不是使用者打的字。** 第五輪對 NFC 與 NFKC 兩種轉換後的字串數碼位，扣掉 Mn、Me、Cf。轉換可以產生比原文更多的單位：U+1D15E～U+1D164、U+1D1BB～U+1D1C0（音樂符號，composition exclusion）在 NFC 就分解成基本字＋一兩個 Mc 間距記號，兩種轉換都一樣，取較少也沒用；一個打出來的字被算成 2 或 3。而「不算的字」是用一般類別的黑名單（Mn、Me、Cf 加 SASLprep 清單）列的，類別是 Lo、So、Zs、Zl、Zp 但看不見的字（Hangul filler、Braille 空白、各種空白、分隔符）都算（T10-2、S10-2）。修正：新模組 `app/core/password_characters.py` 定義「字元」，`config.password_character_count` 只呼叫它：
+
+1. 不算：Default_Ignorable_Code_Point 全部（從 Unicode 15.1 DerivedCoreProperties 釘成範圍表，不依執行中的 Python）、所有 Cf、SASLprep「對應為空」清單（包括類別 Pd 的 U+1806）、White_Space 全部（包括一般空格）、Zs／Zl／Zp、Braille 空白 U+2800 與音樂的空符頭 U+1D159。
+2. 其餘以 UAX #29 的 extended grapheme cluster 計算，但凡是較簡單的規則只會算得更少的地方都取較少：Mn、Mc、Me 與其他 Grapheme_Extend／SpacingMark 字元不自成一個字；可組成一個音節的韓文字母算 1；兩個區域指示字元（國旗）算 1；零寬連接符之後的字與前一個字算 1 個（emoji ZWJ 序列，例如一家人，算 1；字母之間的連接符也讓兩個字母算 1，比 UAX #29 嚴；前面沒有字的連接符不連接任何字）；virama 之後的字母與前一個字算 1 個（印度文字的連字，所有有 virama 的文字，不只 UAX #29 GB9c 的 6 種）；Prepend 字元與後一個字算 1 個。
+3. 原文、NFC、NFKC 三種寫法各算一次取最少，而且不超過原文本身算得到的碼位數。所以任何正規化都不會多出一個字，NFKC 會展開的相容字元（連字、`ﷺ`）算 1。
+4. 只算 bcrypt 用的前 72 個位元組（與第五輪相同）。
+
+例：`a`、`é`（一個或兩個碼位）、`管`、全形字、一個 emoji、一面國旗、帶膚色的 emoji、一家人的 ZWJ 序列、keycap `1`＋U+FE0F＋U+20E3、天城文 `कि` 與連字 `क्ष` 各算 1；空格、U+3164、U+200B 算 0；`U+1D164` 算 1（第五輪 3）。T10-4 的回答：Owner 說的「16 字元」照這個定義，是畫面上看到的字數，用最保守的數法。代價：泰文、印地文等以記號寫母音的文字，同樣的字要打得更長；連接符夾在字母之間的密碼也算得更少。
+
+**RC-P　字元的性質來自執行中的 Python。** 一般類別、正規化、組合類別都讀 `unicodedata`，支援矩陣的三個 Python 分別是 Unicode 14.0、15.0、15.1；一個在 3.11 未指派、在 3.13 是 Mn 的碼位，在 3.11 算 1、在 3.13 算 0（T10-3）。修正：所有角色的密碼都不能含未指派的碼位（Cn，含 noncharacter）、私用區字元（Co）或 Unicode 14.0 之後才指派的碼位（15.0 與 15.1 新增的 5,116 個，以範圍表釘住），請求回 422（請求 schema，與控制字元同一處，回應不含值）、設定檢查與 CLI 拒絕（`invalid_characters`）。剩下的字在三個版本中，這裡用到的每個性質都相同；Unicode 的穩定政策保證已指派字元的正規化不變。測試 `test_every_code_point_is_classified_and_normalised_the_same_on_every_supported_python` 對全部 1,112,064 個碼位計算這些性質與計數的 SHA-256，CI 的 3.11、3.12、3.13 各跑一次，三者必須等於同一個釘住的值（本機三個版本都算出 `f1e01db7…`）；換成其他 Unicode 版本的 Python（例如 3.14 的 16.0）時 `test_the_running_python_has_a_supported_unicode_database` 會失敗，要重新檢查再更新。選擇對所有角色拒絕而不只 ADMIN：沒有鍵盤會打出這些字，私用區字元在不同系統顯示不同，拒絕的代價幾乎為零；既有帳號的密碼若含這類字元，登入回 422，要用 CLI 或由管理員重設。
+
+**RC-Q　「讀到的憑證」與「寫入的結果」不在同一個交易邊界。** 第五輪登入在驗證舊密碼之後用 ORM 寫證明並 commit，再讀 `credential_version` 簽 token；commit 之後讀到的是資料庫最新值，所以並行的重設密碼先 commit 時，舊密碼的 token 帶著重設之後的版本（S10-1，只影響沒有有效證明的帳號，ADMIN 因證明綁 hash 而 401）。`PATCH /users/{id}` 與 CLI 讀帳號時沒有鎖，兩個請求各自以舊狀態檢查（S10-3）。修正：
+
+- 登入：token 用與驗證過的 hash 在同一個 SELECT 讀到的 `credential_version` 與角色；證明以 `UPDATE … WHERE id = … AND password_hash = <驗證過的 hash>` 寫入，與重設重疊時這個 UPDATE 等重設 commit 後不符合任何列，登入回 401（`AUTH_INVALID_CREDENTIALS`），不發 token。
+- `PATCH /users/{id}`：`SELECT … FOR UPDATE`（並取代 session 中已有的同一列），同一帳號的兩個更新一前一後執行，後者看到前者的結果；另外在寫入前檢查結果本身（改了角色或密碼的帳號不會留下沒有有效證明的 ADMIN，否則整個請求回滾、422 `admin_rule_not_verified`）。CLI `reset-password` 也 `FOR UPDATE`。不用資料庫 CHECK：證明是 HMAC，資料庫算不出來；鎖住列就讓檢查與寫入在同一個交易裡。沒有新 migration。
+- 證明版本改為 2（`ADMIN_RULE_ATTESTATION_VERSION`）：第五輪寫的證明可能屬於被多算的 12～15 字元密碼，所以不再有效，升級後每個 ADMIN 要重新登入一次（種子管理員在正式啟動時重新記錄）；`PASSWORD_POLICY_VERSION` 改為 6。
+
+**測試缺口（S10-4、T10-5）：** M8（證明改用 `len(password) >= 16`）、T-M07（不先去掉 SASLprep 清單，U+1806 被算）、T-M24（種子設定時不記錄）現在各有測試會失敗。
+
+**量測（審核者 T 的題庫原樣重跑，`m0-rootcause-impl-raw/round6/`）：**
+
+| 題庫 | 第六輪前（`fcb84c4`，T 的結果） | 第六輪後 |
+|---|---|---|
+| T 的邊界值 210,557 個：ADMIN 接受且少於 16 碼位 | 7,511 | 0 |
+| 同上：ADMIN 接受且字形群（`regex` 的 `\X`）或可見字少於 16 | 89,436 | 0 |
+| 同上：新計數大於字形群、可見字或碼位數的值 | — | 0 |
+| T 的「只被 16 字元規則擋下的弱值（12～15 字元）加一個字」7,176 組：ADMIN 接受且少於 16 字元（第六輪的計數） | 2,032（另有 44 個是 15 個字加一個音樂符號＝16 字元） | 0（仍被接受的 42 個都是 15 個字加一個音樂符號＝16 字元，另 2 個現在以 `breached` 拒絕） |
+
+ADMIN 新拒絕的 105,153 個邊界值：`admin_min_length` 90,631（填充字元、空白、間距記號、膚色修飾符、國旗、ZWJ 序列、音樂符號不再補長度）、`invalid_characters` 14,463（私用區、noncharacter、未指派字元）、59 個去掉填充字元後被其他規則認出（`guessable` 49、`common_word` 8、`common_words` 2）；新接受 0 個。在 Python 3.11 跑（計數所用的每個字元性質在 3.11、3.12、3.13 相同，見 RC-P 的摘要測試）。
+
+**證據：** `tests/unit/test_password_characters_round6.py`（每個碼位最多算 1、計數不超過原文碼位、全部碼位的版本摘要、每種空白與看不見的字、文件寫的每個例子、Cn／Co／14.0 之後的碼位對每個角色拒絕、M8、U+1806、第五輪證明失效）、`tests/test_round6_live.py`（真實 PostgreSQL、正式模式：正式啟動四種、API 與 CLI、登入與重設重疊三種角色、`PATCH` 改角色與改密碼並行、CLI 改密碼與 `PATCH` 改角色並行、升級後種子管理員重新記錄）。並行測試是確定性的：先用一個開著的交易鎖住列，等請求在鎖上等待後才放開。反向對照（沒有 commit，每次還原）：第六輪 21 個，17 個各自讓對應測試失敗；4 個單獨不失敗，都是刻意的重疊：兩個計數上限（原文的碼位數、原文的字形群；正規化後的字形群已經不會多算，與「間距記號自成一字」一起改壞時 17 個測試失敗）、`PATCH` 寫入前的結果檢查（列鎖已讓第二個請求看到第一個的結果；與第五輪「改角色時忽略證明」一起改壞時失敗）、token 用驗證時讀到的版本（列鎖與條件 UPDATE 已讓重疊的登入拿不到 token；commit 之後到讀版本之間的時間窗沒有確定性的測試，照實記錄）。第五輪 22 個重跑：結果與第五輪相同，除了第 9 個（改角色時忽略證明）現在單獨不失敗，因為新的結果檢查也會拒絕；第 20、21 個與第五輪相同單獨不失敗，兩處一起拿掉時失敗（紀錄：第六輪 `m0-rootcause-impl-raw/round6/`）。
+
+**改變的既有斷言（變嚴格）：** `tests/unit/test_admin_password_rule_round5.py` 的參數 `("\u3000", 1)` 改為 `("\u3000", 0)`：全形空格以前算 1，所以 15 個字加 4 個全形空格被接受；現在空白不算，同一個值被拒（`admin_min_length`）。斷言本身不變，只是預期從「接受」變成「拒絕」。
