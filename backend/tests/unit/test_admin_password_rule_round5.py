@@ -184,7 +184,7 @@ def test_mixed_multibyte_values_at_the_boundary():
         ("\ufe0f", 0),  # variation selector (Mn)
         ("\u0332", 0),  # combining low line (Mn), does not compose with the letter before it
         ("\u20dd", 0),  # combining enclosing circle (Me)
-        ("\u3000", 1),  # ideographic space: a visible space, counted
+        ("\u3000", 0),  # ideographic space: whitespace counts as none since round 6 (was 1; stricter, T10-2)
     ],
 )
 def test_invisible_characters_and_combining_marks_do_not_reach_the_minimum(padding, counted):

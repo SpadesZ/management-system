@@ -161,6 +161,23 @@ def enforce_admin_role_change(user: User, new_role: str | None, new_password: st
     raise _password_policy_exception(ADMIN_RULE_NOT_VERIFIED)
 
 
+def enforce_admin_credential_invariant(db: Session, user: User, *, changed: bool) -> None:
+    """Round 6 (M0 audit round 10, S10-3): in a production-like environment, an update that changed an account's role
+    or password does not leave it an ADMIN whose stored password is not known to meet the administrator rule
+    (enforce_admin_role_change checks the request, this checks the result; app.api.routers.users.patch_user locks the
+    row, so the result is what is committed). The update is rolled back and refused (HTTP 422, reason
+    admin_rule_not_verified). An update that changed neither (for example deactivating such an ADMIN) is not refused."""
+    from app.core.config import is_admin_role
+    from app.core.credential_provenance import ADMIN_RULE_NOT_VERIFIED, admin_rule_attested
+
+    if not changed or not get_settings().is_production_like or not is_admin_role(user.role):
+        return
+    if admin_rule_attested(user):
+        return
+    db.rollback()
+    raise _password_policy_exception(ADMIN_RULE_NOT_VERIFIED)
+
+
 def enforce_account_password_policy(
     password: str | None, *, email: str | None, name: str | None, role: str | None = None
 ) -> None:

@@ -52,7 +52,11 @@ def _read_new_password(stdin) -> str:
 def reset_password(email: str, new_password: str, *, out=sys.stdout, err=sys.stderr) -> int:
     session = SessionLocal()
     try:
-        matches = session.scalars(select(User).where(func.lower(User.email) == email.strip().lower())).all()
+        # Round 6 (M0 audit round 10, S10-3): locked until the commit, like PATCH /users/{id}, so the role checked
+        # below is the role the account has when the new password is written.
+        matches = session.scalars(
+            select(User).where(func.lower(User.email) == email.strip().lower()).with_for_update()
+        ).all()
         if not matches:
             print(f"No account with email {email!r}.", file=err)
             return 1

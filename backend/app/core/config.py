@@ -21,6 +21,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.core.password_characters import (
+    DEFAULT_IGNORABLE,
+    OTHER_BLANK,
+    SASLPREP_MAPPED_TO_NOTHING,
+    character_count,
+    refused_character,
+)
+from app.core.password_characters import _build_set as _build_char_set
+
 logger = logging.getLogger(__name__)
 
 # Environments where insecure defaults are tolerated (with warnings).
@@ -181,21 +190,22 @@ def is_valid_fernet_key(raw_key: str) -> bool:
 # removed and fullwidth letters become ASCII (NFKC), so "ｌｌｍ＿ｆｉｎｏｐｓ" with two soft hyphens logs in as
 # "llm_finops". Every check below therefore looks at this canonical form, not only at the raw value.
 # ---------------------------------------------------------------------------------------------------------------
-# RFC 3454 table B.1 ("commonly mapped to nothing") as used by SASLprep.
-_SASLPREP_MAPPED_TO_NOTHING = frozenset(
-    {0x00AD, 0x034F, 0x1806, 0x180B, 0x180C, 0x180D, 0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF}
-    | set(range(0xFE00, 0xFE10))
-)
+# RFC 3454 table B.1 ("commonly mapped to nothing") as used by SASLprep: app.core.password_characters.
+# Round 6 (M0 audit round 10, T10-2): characters that show nothing but are neither Cf nor in table B.1 (the Hangul
+# fillers U+115F, U+1160, U+3164, U+FFA0 and the other Default_Ignorable code points, the Braille pattern blank
+# U+2800) are removed as well, so "ChangeThis" + three U+3164 + "Password!" is read as the example value.
+_INVISIBLE_FOR_COMPARISON = _build_char_set(DEFAULT_IGNORABLE, OTHER_BLANK) | SASLPREP_MAPPED_TO_NOTHING
 
 
 def canonical_secret(value: str) -> str:
-    """The value as SASLprep would see it: B.1 and other invisible format characters removed, non-ASCII spaces
-    read as a space, then NFKC. Used only to compare with example values and common words, never stored."""
+    """The value as SASLprep would see it: B.1, every Default_Ignorable code point, other invisible format characters
+    and blank characters removed, non-ASCII spaces and line or paragraph separators read as a space, then NFKC. Used
+    only to compare with example values and common words, never stored."""
     kept = []
     for ch in value:
-        if ord(ch) in _SASLPREP_MAPPED_TO_NOTHING or unicodedata.category(ch) == "Cf":
+        if ord(ch) in _INVISIBLE_FOR_COMPARISON or unicodedata.category(ch) == "Cf":
             continue
-        kept.append(" " if ch != " " and unicodedata.category(ch) == "Zs" else ch)
+        kept.append(" " if ch != " " and unicodedata.category(ch) in ("Zs", "Zl", "Zp") else ch)
     return unicodedata.normalize("NFKC", "".join(kept))
 
 
@@ -882,7 +892,9 @@ def _round2_issue(password: str, user_inputs=(), estimates: bool = True) -> str 
 # PASSWORD_POLICY_VERSION is recorded with every account password a production-like process sets
 # (users.credential_policy_version, round 3, O8-1); raise it whenever the policy refuses more than before.
 # ---------------------------------------------------------------------------------------------------------------
-PASSWORD_POLICY_VERSION = 5  # round 5 (Owner decision 2026-12-18): administrator passwords have 16 characters or more
+# round 5 (Owner decision 2026-12-18): administrator passwords have 16 characters or more; round 6: the characters are
+# counted without blanks and without double counting, and unassigned, private-use and post-14.0 code points are refused.
+PASSWORD_POLICY_VERSION = 6
 
 
 def _composition_known_words(user_inputs=()) -> tuple[str, ...]:  # noqa: D401
@@ -970,10 +982,16 @@ def _admin_password_rule(password: str) -> str | None:
 def invalid_password_characters(password: str) -> bool:
     """Round 4 (R9-5): a password must be text that can be stored and compared: no NUL, no other control character
     (C0, DEL, C1) and no lone surrogate (which cannot be encoded as UTF-8). Such a password is refused with a rule name
-    instead of failing the request (HTTP 500) or reaching the hash function."""
+    instead of failing the request (HTTP 500) or reaching the hash function.
+
+    Round 6 (M0 audit round 10, T10-3): also no unassigned code point (Cn, noncharacters included), no private-use
+    code point (Co) and no code point assigned after Unicode 14.0 (app.core.password_characters.refused_character), for
+    every role, so that the rules see the same characters with the same properties on every supported Python."""
     for char in password:
         code = ord(char)
         if code < 0x20 or 0x7F <= code <= 0x9F or 0xD800 <= code <= 0xDFFF:
+            return True
+        if refused_character(char):
             return True
     return False
 
@@ -987,24 +1005,17 @@ ADMIN_MIN_LENGTH_ISSUE = "admin_min_length"
 
 
 def password_character_count(password: str) -> int:
-    """How many characters the administrator length rule counts (round 5).
+    """How many characters the administrator length rule counts (round 5; definition replaced in round 6, M0 audit
+    round 10, T10-1, T10-2, T10-4, S10-2).
 
-    Counted on the part bcrypt uses (the first 72 UTF-8 bytes, bcrypt_effective_part), after the same mapping the
-    policy applies before every comparison (canonical_secret: invisible format characters and the SASLprep
-    "mapped to nothing" characters removed). The text is then normalised twice, NFC and NFKC, and the smaller count of
-    Unicode code points is taken, without combining marks (general categories Mn and Me) and format characters (Cf):
-    zero-width characters, combining marks stacked on a letter, and compatibility characters that NFKC expands (one
-    ligature becomes three letters) cannot make a short password reach the minimum. A precomposed letter with an
-    accent counts once in either spelling; a CJK character, a fullwidth letter and an emoji count as one each."""
-    effective = bcrypt_effective_part(password)
-    visible = "".join(
-        ch for ch in effective if ord(ch) not in _SASLPREP_MAPPED_TO_NOTHING and unicodedata.category(ch) != "Cf"
-    )
-    counts = (
-        sum(1 for ch in unicodedata.normalize(form, visible) if unicodedata.category(ch) not in ("Mn", "Me", "Cf"))
-        for form in ("NFC", "NFKC")
-    )
-    return min(counts)
+    Counted on the part bcrypt uses (the first 72 UTF-8 bytes, bcrypt_effective_part), by
+    app.core.password_characters.character_count: whitespace, blank and Default_Ignorable characters count as none;
+    the rest is counted as extended grapheme clusters, conservatively (a mark never starts a character, a flag, an
+    emoji ZWJ sequence, a Hangul syllable written in jamo and an Indic conjunct count once), on the password as typed,
+    its NFC and its NFKC form, taking the smallest count and never more than the password's own counted code points.
+    Round 5 counted code points of the NFC and NFKC forms, and a character that NFC decomposes into a base and spacing
+    marks counted two or three times (U+1D164 counted 3)."""
+    return character_count(bcrypt_effective_part(password))
 
 
 def is_admin_role(role: str | None) -> bool:
@@ -1145,13 +1156,13 @@ _ADMIN_PASSWORD_MESSAGES = {
         "reinstall the application."
     ),
     "invalid_characters": (
-        "DEFAULT_ADMIN_PASSWORD contains a control character (such as NUL) or an invalid character; choose a new "
-        "password."
+        "DEFAULT_ADMIN_PASSWORD contains a control character (such as NUL), an unassigned or private-use Unicode "
+        "character, or another invalid character; choose a new password."
     ),
     "admin_min_length": (
         f"DEFAULT_ADMIN_PASSWORD is an administrator password and must be at least {MIN_ADMIN_ROLE_PASSWORD_LENGTH} "
-        "characters (counted after Unicode normalisation; invisible characters and combining marks do not count, "
-        "and only the first 72 bytes are used); choose a longer password."
+        "characters (a character is what is shown as one: spaces, invisible characters and combining marks do not "
+        "count, and only the first 72 bytes are used); choose a longer password."
     ),
     "admin_rule_not_verified": (
         "DEFAULT_ADMIN_PASSWORD is not known to meet the administrator rule (at least "

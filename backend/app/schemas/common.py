@@ -13,9 +13,13 @@ from app.core.config import invalid_password_characters
 def _valid_password_text(value: str) -> str:
     # Round 4 (R9-5): a password with NUL, another control character or a lone surrogate is a 422 here, before it
     # reaches the hash function (passlib refuses NUL with an exception) or UTF-8 encoding (a lone surrogate cannot be
-    # encoded); both were HTTP 500. The message never contains the value.
+    # encoded); both were HTTP 500. The message never contains the value. Round 6 (M0 audit round 10, T10-3): an
+    # unassigned, private-use or post-Unicode-14.0 code point is refused here as well, for every request and role.
     if invalid_password_characters(value):
-        raise ValueError("The password contains a control character or an invalid character.")
+        raise ValueError(
+            "The password contains a control character, an unassigned or private-use Unicode character, or another "
+            "invalid character."
+        )
     return value
 
 

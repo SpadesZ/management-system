@@ -43,7 +43,10 @@ from app.core.config import (
 CREDENTIAL_NOT_SET_IN_PRODUCTION = "credential_not_set_in_production"
 # Round 5 (Owner decision 2026-12-18): an ADMIN whose stored password is not known to meet the administrator rule.
 ADMIN_RULE_NOT_VERIFIED = "admin_rule_not_verified"
-ADMIN_RULE_ATTESTATION_VERSION = 1
+# Version 2 (round 6, M0 audit round 10, T10-1): the characters are counted by the round-6 definition
+# (app.core.password_characters). An attestation written by round 5 may belong to a password of 12 to 15 characters
+# that round 5 overcounted, so version 1 values no longer match: every ADMIN signs in once more after the upgrade.
+ADMIN_RULE_ATTESTATION_VERSION = 2
 
 
 def _environment(settings: Settings) -> str:
@@ -104,14 +107,18 @@ def admin_rule_attestation(password_hash: str, settings: Settings | None = None)
     return hmac.new(_attestation_key(settings), message, hashlib.sha256).hexdigest()
 
 
+def admin_rule_attestation_for(password: str, password_hash: str | None, settings: Settings | None = None) -> str | None:
+    """The attestation for password_hash when password (its plain text) meets the administrator rule, else None."""
+    if password_hash and role_password_issue(password, ADMIN_ROLE_CODE) is None:
+        return admin_rule_attestation(password_hash, settings)
+    return None
+
+
 def record_admin_rule(user, password: str, settings: Settings | None = None) -> None:
     """Called right after user.password_hash was set from password, or after password verified against it. Writes the
     attestation when the password meets the administrator rule (for any role, so that a later promotion to ADMIN does
     not need a new password), and clears it otherwise."""
-    if user.password_hash and role_password_issue(password, ADMIN_ROLE_CODE) is None:
-        user.admin_rule_attestation = admin_rule_attestation(user.password_hash, settings)
-    else:
-        user.admin_rule_attestation = None
+    user.admin_rule_attestation = admin_rule_attestation_for(password, user.password_hash, settings)
 
 
 def admin_rule_attested(user, settings: Settings | None = None) -> bool:

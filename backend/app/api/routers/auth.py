@@ -5,12 +5,17 @@
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.api.deps import CurrentUserDep, DBSessionDep, enforce_account_password_policy
 from app.core.audit import write_audit_log
 from app.core.config import get_settings
-from app.core.credential_provenance import admin_rule_attested, credential_provenance_problem, record_admin_rule
+from app.core.credential_provenance import (
+    admin_rule_attestation_for,
+    admin_rule_attested,
+    credential_provenance_problem,
+    record_admin_rule,
+)
 from app.core.errors import AUTH_INVALID_CREDENTIALS, AUTH_PASSWORD_CHANGE_REQUIRED
 from app.core.password_policy import account_password_issue
 from app.core.rbac import role_code_of
@@ -40,14 +45,13 @@ def _generate_employee_no(seed: str) -> str:
 def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
     user = db.scalar(select(User).where(User.email == payload.email, User.status == "ACTIVE"))
     if user is None or not security_manager.verify_password(payload.password, user.password_hash):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={
-                "error_code": AUTH_INVALID_CREDENTIALS.code,
-                "message": AUTH_INVALID_CREDENTIALS.message,
-                "retryable": AUTH_INVALID_CREDENTIALS.retryable,
-            },
-        )
+        raise _invalid_credentials()
+    # Round 6 (M0 audit round 10, S10-1): the token and the attestation belong to the credentials that were verified,
+    # read together in the one SELECT above. A password reset that commits while this login runs must not lend its
+    # credential_version to a token issued for the old password (round 5 read the version again after its commit).
+    verified_hash = user.password_hash
+    verified_version = user.credential_version
+    verified_claims = {"role": role_code_of(user), "department_id": user.department_id}
 
     if get_settings().is_production_like:
         # The credential actually in effect is checked, not only configuration (root-cause fix RC-B): in a
@@ -96,21 +100,42 @@ def login(payload: LoginRequest, db: DBSessionDep) -> TokenResponse:
         # ADMIN's has 16 characters or more, else 403 above with reason admin_min_length). Record that it meets the
         # administrator rule, so every later request of an ADMIN can be checked without the plain text
         # (app.api.deps.get_current_user). Written only when missing or for another hash.
+        # Round 6 (S10-1): written only while the row still has the verified hash (the UPDATE waits for a concurrent
+        # reset and then matches no row); if the password changed meanwhile, this login gets no token.
         if not admin_rule_attested(user):
-            record_admin_rule(user, payload.password)
-            if user.admin_rule_attestation is not None:
+            attestation = admin_rule_attestation_for(payload.password, verified_hash)
+            if attestation is not None:
+                written = db.execute(
+                    update(User)
+                    .where(User.id == user.id, User.password_hash == verified_hash)
+                    .values(admin_rule_attestation=attestation)
+                    .execution_options(synchronize_session=False)
+                ).rowcount
                 db.commit()
+                if written != 1:
+                    raise _invalid_credentials()
 
     access_token = security_manager.create_access_token(
         subject=str(user.id),
         additional_claims={
-            "role": role_code_of(user),
-            "department_id": user.department_id,
-            # Bound to this APP_ENV and to the account's credential_version (round 2; see app.core.security).
-            **security_manager.bound_token_claims(user.credential_version),
+            **verified_claims,
+            # Bound to this APP_ENV and to the credential_version read with the verified hash (round 2; see
+            # app.core.security). A change of password, role or status since then makes the token invalid.
+            **security_manager.bound_token_claims(verified_version),
         },
     )
     return TokenResponse(access_token=access_token)
+
+
+def _invalid_credentials() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail={
+            "error_code": AUTH_INVALID_CREDENTIALS.code,
+            "message": AUTH_INVALID_CREDENTIALS.message,
+            "retryable": AUTH_INVALID_CREDENTIALS.retryable,
+        },
+    )
 
 
 @router.get("/auth/register/options", response_model=RegisterOptionsResponse)

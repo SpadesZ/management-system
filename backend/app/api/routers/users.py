@@ -9,6 +9,7 @@ from app.api.deps import (
     CurrentUserDep,
     DBSessionDep,
     enforce_account_password_policy,
+    enforce_admin_credential_invariant,
     enforce_admin_role_change,
     get_pagination_query,
     require_roles,
@@ -115,7 +116,10 @@ def patch_user(
     db: DBSessionDep,
     actor: User = Depends(require_roles(RoleCode.ADMIN.value)),
 ) -> UserRead:
-    entity = db.get(User, user_id)
+    # Round 6 (M0 audit round 10, S10-3): the row is locked until this request commits, so two updates of one account
+    # (for example a role change to ADMIN and a new short password) run one after the other, and the second checks
+    # the state the first left. The read also replaces any copy of the row this session already holds.
+    entity = db.get(User, user_id, with_for_update=True, populate_existing=True)
     if entity is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
@@ -154,6 +158,11 @@ def patch_user(
         entity.password_hash = security_manager.hash_password(payload.password)
         record_admin_rule(entity, payload.password)
 
+    # Round 6 (S10-3): the invariant itself, on the state this request would commit: an account whose role or
+    # password this request changed is not left an ADMIN without a password known to meet the administrator rule.
+    enforce_admin_credential_invariant(
+        db, entity, changed=payload.password is not None or before["role"] != entity.role
+    )
     db.flush()
 
     write_audit_log(
