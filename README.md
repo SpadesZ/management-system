@@ -188,6 +188,13 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 - 部署時一定要明確設 `APP_ENV=production`（或 `staging`）。後端容器映像已預設 `APP_ENV=production`，所以容器沒給 `APP_ENV` 時會做檢查。
 - `test` 只有在明確設定時才會出現（預設永遠是 `development`），與 `development`、`dev`、`local` 一樣不做檢查，只能用在開發機或 CI，不能用在任何部署。
 
+### 租戶與資料庫角色（M1 S3／S4）
+- 每張資料表（`tenants`、平台稽核、遷移紀錄除外）都有 `tenant_id`，PostgreSQL 以 `FORCE ROW LEVEL SECURITY` 強制：一個交易只看得到、只能寫 `app.tenant_id` 那個租戶的列，沒有設租戶的交易查任何資料表都會報錯。規格：SAI-MS v1.2.0-rc.3 附錄 P P6.10（MS-BE-010）；計畫與測試：`docs/M1_Plan.md` 第 4b 節；邊界：`docs/Threat_Model_and_Boundaries.md` 第 6 節。
+- 現有的單一公司資料在升級時全部歸到預設租戶（固定 UUID，`DEFAULT_TENANT_NAME` 是名稱），升級前後會比對列數與帳本總額，不一致就拒絕升級。步驟見 `docs/Runbook_Backup_Restore.md` 第 6 節。
+- 在 MS-BE-031（以網址找租戶）完成前只能有一個租戶：API 與 CLI 一律用 `DEPLOYMENT_TENANT_ID`（預設就是預設租戶）；正式類環境發現第二個租戶會拒絕啟動。
+- 資料庫連線：`DATABASE_URL` 是表的擁有者，只給 migration、分區維護與 seed；API 用 `APP_DATABASE_URL`（`ms_app` 的成員），worker 用 `WORKER_DATABASE_URL`（`ms_worker` 的成員）。正式類環境兩個都要設，而且不能是 superuser、BYPASSRLS、表的擁有者或擁有者的成員，否則拒絕啟動。開發環境沒設時沿用 `DATABASE_URL` 再 `SET ROLE ms_app`／`ms_worker`（RLS 照樣生效），啟動記 warning。
+- Redis 鍵一律 `t:{tenant_id}:` 開頭；匯出檔寫在 `EXPORT_DIR/tenants/{tenant_id}/`。
+
 ### 測試與 CI
 支援環境矩陣：Python 3.11／3.12／3.13 × PostgreSQL 15／16／17（原生安裝），Docker Compose 全套，前端 Node 20／22。CI 設定在 `.github/workflows/ci.yml`。
 

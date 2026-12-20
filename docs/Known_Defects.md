@@ -15,6 +15,7 @@
 > MS-D110～D117 來自 M0 審核第 10 輪（審核者 S、T，審 `fcb84c4`）的發現（T10-1～T10-6、S10-1～S10-4），在第六輪根因修正（說明見 `docs/M0_S1_Root_Cause.md` 第 10 節）登記：D110～D116 已修並做過反向對照，D117 列 M1。D110 是第五輪 MS-D108 的計數本身的缺陷，MS-D108 原文保留。
 > MS-D118～D126 來自 M0 審核第 11 輪（審核者 U、V，審 `9f7f143`）的發現（U11-1～U11-5、V11-1～V11-5），在第七輪（分支 `m0-followup-round11`，說明見 `docs/M0_S1_Root_Cause.md` 第 11 節）登記：D118～D120 已修並做過反向對照；D121 是 MS-D100、D102 類別的量測補充，未修，交 Owner 決定；D122 只登記（M1）；D123～D126 是 Info，不需要修。16 字元規則與 MS-D100～D102 的處置沒有改。
 > M1 第一批（2026-12-20，分支 `m1-foundation`，計畫 `docs/M1_Plan.md` 第 4 節）：MS-D40 已修，known-defect 測試移出改成回歸測試（原測試保留在 `ed77c1e` 的 `backend/tests/known_defects/test_kd_live.py`）；新登記 MS-D127（查詢端已修）。原文保留不改，只在 phase、擋上線與證據欄加註。
+> M1 S3／S4（2026-12-20，分支 `m1-foundation`，計畫 `docs/M1_Plan.md` 第 4b 節）：MS-D14 已實作（租戶、資料庫 RLS、資料庫角色），未審；原文保留不改，只在 phase、擋上線與證據欄加註。
 > 每一項都有固定 ID、重現證據、嚴重度、受影響的信任邊界、修正 phase、是否擋上線。
 > 「擋上線」= 修好之前不得把系統用於正式環境或付費客戶。
 > 未修的缺陷只以「phase 範圍例外」保留，不代表允許正式使用。
@@ -39,7 +40,7 @@
 | MS-D11 | LAVA 的 `fetch-models`、`connection/test`、`binding/test` 只要求登入，任何員工都能觸發對外呼叫 | High | 授權／財務 | M1（授權）、M2（計費路徑） | 是 | known-defect 測試 `test_kd_live.py::test_kd_ms_d11_lava_provider_endpoints_need_only_login`（3 個端點） |
 | MS-D12 | CORS 允許 `*` 並允許 credentials | Medium | 網路 | M0 | 是 | 回歸測試 `tests/unit/test_config_security.py`：正式環境拒絕 `CORS_ALLOWED_ORIGINS=*`，修正循環 1 起每個來源都必須是 `https://host[:port]`（拒絕 `null`、萬用字元、路徑、http）；來源改由設定決定；前端只用 Bearer token，`allow_credentials` 改為 false。**刻意偏離凍結計畫，待 Owner 確認**：凍結時寫「開發預設維持 `*`」，實作把開發預設改成 `http://localhost:5173,http://127.0.0.1:5173`。影響：在開發環境用區網 IP 或其他埠開前端會被 CORS 擋，需在 `.env` 的 `CORS_ALLOWED_ORIGINS` 加上該來源（開發環境仍接受 `*`） |
 | MS-D13 | 前端容器跑 vite dev server；compose 把原始碼掛進容器 | Medium | 部署 | M5 | 是 | 檢查指令：`frontend/Dockerfile` 的 `CMD`、`docker-compose.yml` 的 `volumes` |
-| MS-D14 | 沒有租戶（tenant）實體，只有部門與專案 | High | 租戶隔離 | M1 | 是 | 檢查指令：`backend/app/models/entities.py` 無 tenant／organization 模型 |
+| MS-D14 | 沒有租戶（tenant）實體，只有部門與專案 | High | 租戶隔離 | M1（S3／S4 已實作，未審） | 是（未審前；另外 SI-3：MS-BE-031 與跨租戶 API 驗收 PASS 前不得有第二個租戶） | 檢查指令：`backend/app/models/entities.py` 無 tenant／organization 模型。M1 S3／S4：`tenants`＋預設租戶，每張租戶表 `tenant_id` NOT NULL、複合外鍵、`FORCE ROW LEVEL SECURITY`，四個資料庫角色（migration `e1a4c7d2b901`～`e5e8a1b6f345`）。回歸測試 `tests/test_m1_tenant_isolation_live.py`、`tests/test_m1_tenant_migration_live.py`、`tests/test_m1_runtime_roles_live.py`、`tests/unit/test_m1_tenancy.py`；反向對照 16 項（計畫第 4b 節） |
 | MS-D15 | 沒有虛擬 gateway key，gateway 以登入 JWT 呼叫 | High | 身分／密鑰 | M1 | 是 | 檢查指令：`backend/app/api/routers/gateway.py` 依賴 `CurrentUserDep` |
 | MS-D16 | gateway 為自訂格式、不相容 OpenAI；無串流、取消、熔斷 | Medium | 供應商 | M3 | 否（MVP 前要修） | 檢查指令：`backend/app/api/routers/gateway.py` 只有 `POST /gateway/chat` |
 | MS-D17 | `cached_input_tokens`、`reasoning_tokens` 永遠寫 0，計價沒用到 | Medium | 財務 | M2 | 是 | known-defect 測試 `test_kd_unit.py::test_kd_ms_d17_cached_and_reasoning_tokens_are_dropped` |

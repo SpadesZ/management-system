@@ -73,7 +73,49 @@
 
 - 財務控制（預算評估、預留、結算、帳本）集中在 `backend/app/services/budget.py` 與 gateway 路由。M2 起，所有會花錢的路徑（gateway、助理、LAVA 連線測試）都必須經過同一個財務控制路徑，否則停用。
 - 重試權責：目前在 `gateway_provider.py` 的 tenacity 裝飾器。M3 要集中成唯一一層，並停用或協調 SDK 內建重試。
-- 租戶隔離（M1）會加在資料模型與查詢範圍（`scope_filter.py`）上，不另起新服務。
+- 租戶隔離（M1）：原本寫「加在資料模型與查詢範圍（`scope_filter.py`）上」；M1 S3／S4 改為在資料庫強制（第 6 節），`scope_filter.py` 只管租戶內的部門範圍。
 - 用量歸屬（M1）：供應商只給彙總用量時，個人歸屬必須保持「未知」，不得用記錄者或帳號擁有人代替（MS-D30）。
 - 成本幣別（M2）：加總前必須依幣別分組或用有日期的匯率換算（MS-D32）。
 - M0 沒有引入新框架或新基礎設施；只加測試、鎖定檔、CI 與設定檢查。
+
+## 6. 租戶邊界（M1 S3／S4，MS-PRD-001、MS-BE-010）
+
+依 SAI-MS v1.2.0-rc.3 附錄 P P6.10、`docs/SAI.md` 第 20.2 節 SI-1、SI-3。實作與測試見 `docs/M1_Plan.md` 第 4b 節。
+
+**邊界**：每個租戶的資料只在它自己的交易裡可見。PostgreSQL 在每張租戶表上強制（`FORCE ROW LEVEL SECURITY`，政策 `tenant_id = current_setting('app.tenant_id')::uuid`，讀寫同一條件），表的擁有者也受限；只有 superuser 與 BYPASSRLS 角色例外，執行期連線不得是這兩種（正式啟動檢查）。租戶表之間的外鍵都是 `(tenant_id, id)`，一列不能參照別的租戶的列，也不能用外鍵錯誤探測別人的 id。
+
+**誰在邊界內**：
+
+| 連線 | 角色 | 看得到什麼 |
+| --- | --- | --- |
+| API、CLI（`APP_DATABASE_URL`） | `ms_app` 的成員 | 交易租戶的列；`audit_logs` 只能寫；平台表、分區、維運函式都沒有權限 |
+| worker（`WORKER_DATABASE_URL`） | `ms_worker` 的成員 | 每個工作在它自己的租戶交易裡跑；`worker_active_tenants()` 只回租戶 id |
+| 維運 | `ms_maintenance` | 沒有任何表的權限；只能呼叫白名單 `SECURITY DEFINER` 函式，每次呼叫寫平台稽核 |
+| 平台 | `ms_platform` | `tenants`、`platform_audit_logs`；租戶表沒有權限 |
+| 遷移（`DATABASE_URL`） | 表的擁有者 | DDL；也受 FORCE RLS 限制，但擁有者可以改表，所以這個帳號等於整個資料庫（O16） |
+
+**資料庫以外**：Redis 鍵一律 `t:{tenant_id}:` 開頭（靜態掃描＋CI 記錄每個被碰到的鍵）；匯出檔在 `{EXPORT_DIR}/tenants/{tenant_id}/`。
+
+**失敗時的方向**：交易沒有租戶（沒設、空字串、不是 UUID）時任何租戶表的查詢都報錯，不會回傳全部；沒有租戶的工作寫不進去；正式類環境在執行期帳號可繞過 RLS、或存在第二個租戶時拒絕啟動。
+
+**情境與控制**：
+
+| 情境 | 控制 | 測試 |
+| --- | --- | --- |
+| 程式少寫一個過濾條件 | RLS 由資料庫加在每個查詢上，不靠程式 | 直接 SQL、JOIN、API 逐端點 |
+| 以 id 讀寫、刪除別的租戶的列 | RLS 讓那一列不存在；WITH CHECK 擋寫入別的租戶 | 跨租戶寫入測試，B 的每列 md5 不變 |
+| 參照別的租戶的列（外鍵） | 複合外鍵 | 23503 |
+| 背景工作跑錯租戶 | 交易租戶＝工作租戶，否則死信 | worker 取樣 100% 有租戶 |
+| 執行期帳號被設成 superuser、BYPASSRLS 或擁有者 | 正式啟動拒絕 | `test_m1_runtime_roles_live.py` |
+| 經分區直接讀 | 分區沒有角色權限、也開 RLS | 權限測試 |
+| 第二個租戶在認證前解析完成前出現 | SI-3 啟動檢查 | 同上 |
+
+**殘留風險**（未處理，列給 Owner）：
+
+- `app.tenant_id` 是交易內的設定：能在執行期連線上執行任意 SQL 的人（例如 SQL injection）可以自己 `set_config` 成別的租戶。RLS 擋的是程式漏寫過濾，不是任意 SQL；SQL injection 仍要靠參數化查詢。MS-BE-031 的 `auth_index` 函式也不會改變這點。
+- 序列是全部租戶共用：id 的跳號可以讓一個租戶推估別的租戶的寫入量。
+- 全域唯一鍵（`users.email`、`users.employee_no`、部門名稱、專案代碼等）在步驟 8 前仍是整個部署唯一：第二個租戶不能用同一個 email；建立時的唯一鍵錯誤也會透露「這個值在別的租戶存在」。SI-3 讓目前只有一個租戶。
+- 遷移帳號在 API、worker 程序裡（O16）。
+- 日誌還沒有每行帶 `tenant_id`（MS-BE-023，M1b）。
+- 沒有檔案下載端點；之後的 EP-N3 必須用 `path_belongs_to_tenant`。
+
