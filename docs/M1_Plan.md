@@ -102,7 +102,7 @@
 | MS-D35 登入無次數限制；註冊 409 洩漏 | Medium／是 | MS-BE-016、MS-BE-028 | blocked-by-Owner-decision（OC-1；註冊部分 K18）；PX-1、PX-2 已決定 A |
 | MS-D36 Redis 無密碼、正式檢查不看 `REDIS_URL` | Medium／是 | M0 S1 設定檢查的延伸 | **done（S2，未審）** |
 | MS-D37 未設 `APP_ENV` 預設 development（fail open） | Medium／是 | 同上 | **done（S2，未審）**（會改啟動行為，改成必須明確設定，屬加嚴） |
-| MS-D40 MANAGER／FINANCE 看得到所有部門的審批 | Medium／是 | MS-BE-011 F M-1 | **done（S1，未審）** |
+| MS-D40 MANAGER／FINANCE 看得到所有部門的審批 | Medium／是 | MS-BE-011 F M-1 | **done（S1，未審）**；審核者 W 找到兩條同類繞過，S1 補修後再 done（第 4c 節，MS-D128、D129） |
 | MS-D47 剩下的「外洩密碼清單」部分 | Medium／否 | MS-BE-012 | blocked-by-Owner-decision（O9，與 16 字元以上殘留同一個規則） |
 | MS-D78、D79 | Info／否 | MS-BE-012；D79 隨 MS-D08、D35 | D78 文件已更新；D79 隨 D08、D35 |
 | MS-D100～D102、D121、D125 16 字元以上可猜殘留 | Low／Info，否 | MS-BE-012 | blocked-by-Owner-decision（O9：Owner 已把它放 M1，但用什麼可量測規則擋，沒有定） |
@@ -110,7 +110,10 @@
 | MS-D106 正式模式不驗 `JWT_ALGORITHM` | Info／否 | M0 S1 設定檢查延伸 | **done（S2，未審）**（PX-2 後 JWT 可能整個移除） |
 | MS-D117 證明與環境無關 | Info／否 | MS-BE-012 | ready（S5） |
 | MS-D122 正式模式開著 `/docs`、`/redoc` | Low／否 | — | **done（S2，未審）**（正式類環境關閉，屬加嚴） |
-| MS-D127 部門 `parent_id` 可成環，範圍查詢 `UNION ALL` 不會結束（本批新登記） | Low／否 | MS-BE-011 資料範圍 | 查詢端 **done（S1，未審）**；寫入端拒絕成環 ready（建議隨 S-023B 組織結構，M1b） |
+| MS-D127 部門 `parent_id` 可成環，範圍查詢 `UNION ALL` 不會結束（本批新登記） | Low／否 | MS-BE-011 資料範圍 | 查詢端 **done（S1，未審）**；寫入端拒絕成環 **done（S1 補修，未審，第 4c 節）** |
+| MS-D128 Ask FinOps 審批上下文不看範圍、id oracle（審核者 W H-2） | High／是 | MS-BE-011 F M-1 | **done（S1 補修，未審）** |
+| MS-D129 MANAGER 能改任何部門的上層、主管、預算（審核者 W H-1） | High／是 | MS-BE-011 資料範圍、S-023B `department.write` | **done（S1 補修，未審）** |
+| MS-D130 body 裡未知／別的租戶的 id 回 500（審核者 W M-1） | Medium／否 | MS-BE-031 前 | 部門與助理 **done（S1 補修，未審）**；其他端點 ready |
 
 ## 3. 批次順序（slices）
 
@@ -193,6 +196,19 @@
 | NC15 | 唯一鍵的租戶對應 | 1 個失敗 |
 | NC16 | API 的交易不設租戶 | API 測試失敗（fail closed） |
 
+## 4c. S1 補修（審核者 W 的 H-1、H-2、M-1；MS-D128～D130）
+
+審核者 W 審 `3989ecf`（`m1-foundation`）找到 MS-BE-011 F M-1 修正的兩條繞過與一個 500。依類別修，不只修被探測的那一點：
+
+- 一條審批範圍規則：`app/services/scope_filter.py` 的 `approval_scope_condition`、`load_approval_in_scope`（規則與第 4 節相同）。`/approval-requests` 的列表與核准、拒絕、退回，以及 Ask FinOps 的審批上下文、助理對話連結都只走這條規則。`grep` 過 `app/`：依 id 讀審批申請的只有 `approvals.py`、`services/assistant.py`（`my.py` 只讀本人的）；匯出、報表沒有讀審批申請。
+- H-2／MS-D128：`POST /assistant/chat` 在寫任何對話、訊息、稽核之前先檢查（`context_type` 為 `approval_request` 或 `auto`）；不存在、別的租戶與範圍外的 id 同一個 403 `Request not found or outside your approval scope`（ADMIN 不存在是 404），不回內容、不開對話。
+- H-1／MS-D129：`PATCH /departments` 只給 ADMIN。依據：SAI-MS v1.2.0-rc.3 S-023B「給誰」（`department.write` 是 ADMIN、TENANT_OWNER；MANAGER 唯讀）與 EP-C3。本系統沒有 TENANT_OWNER 角色（O22）。
+- MS-D127 寫入端：搬到自己或子部門底下回 422 `DEPARTMENT_CYCLE`（S-023B 文案）；檢查前取交易層 advisory lock，避免兩個同時的搬移一起成環。
+- M-1／MS-D130：`POST`／`PATCH /departments` 的 `parent_id`、`manager_user_id` 在租戶 RLS 下先查，不存在或別的租戶回 400；助理同上。其他接受 body id 的端點未逐一檢查（MS-BE-031 前）。
+- 同類但沒改：`POST`／`PATCH /projects` 仍給 MANAGER（S-023B 的 `project.write` 也只給 ADMIN、TENANT_OWNER）。專案不決定部門範圍，不會擴大可見範圍，但與規格不符（O23）。助理對話列表 FINANCE、SECURITY 看得到所有人的對話（含對話裡的回答），屬既有行為，未改（O23 一起看）。
+- 測試：`backend/tests/test_m1_scope_followup_live.py`（7 個，真實 PostgreSQL），重現審核者 W 的 `department-reparent-probe.txt`、`assistant-approval-probe.txt`、`body-id-probe.txt`。`test_m1_approval_scope_live.py` 的成環測試改成直接寫資料庫造環（API 已拒絕成環），斷言不變。
+- 反向對照（negative control）：把新測試放到修正前的 `54e7bed` 原樣跑（本機 PostgreSQL 16.15，原生安裝流程）：**5 failed、9 passed**。失敗的 5 個就是這次的缺陷：MANAGER 改別的部門 `parent_id` 200（應 403）；ADMIN 成環 200（應 422）；`POST /departments` 未知 `parent_id` 500（應 400）；Ask FinOps 範圍外 200、不存在 500（兩種 context_type）。通過的 9 個：第 4 節原有 7 個（含改寫後的成環測試）與 2 個對照（FINANCE 等角色本來就不能改部門；範圍內 MANAGER 照常取得上下文）。原始輸出在任務筆記 `m1-raw/h1h2/`。
+
 ## 5. M1 結束的證據（exit evidence）
 
 對照 SAI 的驗收項與凍結的閘門規則：
@@ -234,5 +250,7 @@
 | O19 | 索引不用 CONCURRENTLY（第 4b 節） | 大表升級時的鎖 | 第一個有大量資料的正式升級前 |
 | O20 | 規格要求每一步單獨 release、步驟 3 的「交易未設 `app.tenant_id`」指標連續 7 天為 0 才進步驟 6、先在預備環境跑完 e2e 才開 RLS；現在 5 個 migration 一次套用，指標沒有做（沒有指標系統，MS-BE-023 在 M1b） | 現有部署的升級流程 | 任何有正式資料的部署升級前 |
 | O21 | API 與 CLI 在 MS-BE-031 之前一律用部署租戶（`DEPLOYMENT_TENANT_ID`）；SI-3 讓這等於唯一的租戶 | MS-BE-031 前的行為 | 審 S4 時 |
+| O22 | `department.write` 依規格是 ADMIN、TENANT_OWNER；本系統還沒有 TENANT_OWNER，所以部門寫入只給 ADMIN（第 4c 節）。有 TENANT_OWNER 角色時是否補上 | 無（較嚴） | 新增 TENANT_OWNER 角色時 |
+| O23 | `POST`／`PATCH /projects` 仍給 MANAGER（規格 `project.write` 只給 ADMIN、TENANT_OWNER）；助理對話列表 FINANCE、SECURITY 看得到所有人的對話。是否在 M1 收緊 | 與規格不符，但不擴大部門範圍 | M1 閘門前 |
 
 不擋 M1、下一個 SAI 修正案處理：K1、K7（第 20.3 節）；K19 不擋閘門。

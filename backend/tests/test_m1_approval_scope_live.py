@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_m1_approval_scope_live.py
 # Timestamp: 2026-12-20T12:00:00+08:00
-# Version: v0.1
+# Version: v0.2
 # M1 slice 1: approval requests are limited to the caller's scope (SAI-MS v1.2.0-rc.3 MS-BE-011, the F M-1
 # regression that plan section 25.9 M1 lists as "fix first"; MS-D40). Replaces the known-defect test
 # test_kd_ms_d40_manager_and_finance_read_approval_requests_of_every_department (see docs/Known_Defects.md).
@@ -304,13 +304,37 @@ def test_other_roles_see_only_their_own_requests(admin_headers):
             assert "reason" not in body
 
 
+def _write_parent_directly(department_id: int, parent_id: int) -> None:
+    """Write departments.parent_id with the configured database superuser (bypasses the API and RLS)."""
+    import psycopg2
+
+    host = os.getenv("POSTGRES_HOST", "localhost")
+    if host in {"postgres", "db", "postgresql"}:
+        host = "localhost"
+    conn = psycopg2.connect(
+        host=host,
+        port=int(os.getenv("POSTGRES_PORT", "5432")),
+        dbname=os.getenv("POSTGRES_DB", "llm_finops"),
+        user=os.getenv("POSTGRES_USER", "llm_finops"),
+        password=os.getenv("POSTGRES_PASSWORD", "llm_finops"),
+    )
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute("UPDATE departments SET parent_id = %s WHERE id = %s", (parent_id, department_id))
+            assert cur.rowcount == 1
+    finally:
+        conn.close()
+
+
 def test_a_department_cycle_does_not_hang_the_manager_scope(admin_headers):
-    """PATCH /departments accepts a parent_id cycle (MS-D127). The scope query must still finish."""
+    """A parent_id cycle (MS-D127) must not hang the scope query. PATCH /departments now refuses cycles
+    (422 DEPARTMENT_CYCLE, tests/test_m1_scope_followup_live.py), but a cycle written before that fix or outside
+    the API can still exist, so the cycle is written here directly in the database."""
     first = _department(admin_headers, "m1-cycle-x")
     second = _department(admin_headers, "m1-cycle-y", parent_id=first)
-    status, body = _request("PATCH", f"/departments/{first}", {"parent_id": second}, headers=admin_headers)
+    _write_parent_directly(first, second)
+    status, body = _request("GET", "/departments?page=1&page_size=200", headers=admin_headers)
     assert status == 200, body
-    assert int(body["parent_id"]) == second
     _, manager_headers = _user(admin_headers, "m1_cycle_mgr", "MANAGER", department_id=first)
     _, requester_headers = _user(admin_headers, "m1_cycle_req", "EMPLOYEE", department_id=second)
     created = _submit(requester_headers, f"m1 cycle {uuid.uuid4().hex[:8]}")

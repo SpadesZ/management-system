@@ -18,11 +18,13 @@ from app.schemas.assistant import (
 )
 from app.schemas.common import PaginationMeta, PaginationQuery
 from app.core.security import security_manager
+from app.services.scope_filter import APPROVAL_OUT_OF_SCOPE_DETAIL, ApprovalOutOfScope
 from app.services.assistant import (
     AssistantConfigError,
     AssistantInputError,
     AssistantProviderError,
     append_assistant_message,
+    assert_approval_context_in_scope,
     build_blocked_answer,
     build_context_bundle,
     build_suggested_actions,
@@ -42,6 +44,15 @@ router = APIRouter(prefix="/assistant", tags=["assistant"])
 async def assistant_chat(payload: AssistantChatRequest, db: DBSessionDep, current_user: CurrentUserDep) -> AssistantChatResponse:
     trace_id = security_manager.generate_trace_id()
     session_id = normalize_session_id(payload.session_id, trace_id)
+
+    # Approval scope first (MS-BE-011; MS-D128): missing, another tenant's and out-of-scope request ids all get
+    # the same answer as /approval-requests, before a conversation, message or audit row is written.
+    try:
+        assert_approval_context_in_scope(db, current_user, payload.context_type, payload.context_id)
+    except ApprovalOutOfScope as exc:
+        if exc.admin:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Request not found") from None
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=APPROVAL_OUT_OF_SCOPE_DETAIL) from None
 
     conversation = get_or_create_assistant_conversation(
         db,

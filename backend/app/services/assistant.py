@@ -32,9 +32,13 @@ from app.models.entities import (
     UsageEvent,
     User,
 )
-from app.models.enums import RoleCode
 from app.schemas.assistant import AssistantAction, AssistantSource
-from app.services.scope_filter import allowed_department_ids, apply_department_scope, get_scope_context
+from app.services.scope_filter import (
+    allowed_department_ids,
+    apply_department_scope,
+    get_scope_context,
+    load_approval_in_scope,
+)
 
 TASK_BINDING_ALLOWED: set[str] = {
     "gateway_chat",
@@ -179,6 +183,29 @@ def _parse_linked_approval_request_id(context_type: str, context_id: str | None)
         return int(str(context_id).strip())
     except Exception:
         return None
+
+
+def approval_context_id(context_type: str, context_id: str | None) -> int | None:
+    """The approval request id that this chat would read or link, if any (context auto or approval_request)."""
+    if _normalize_text(context_type) not in {"auto", "approval_request"}:
+        return None
+    if context_id is None or str(context_id).strip() == "":
+        return None
+    try:
+        return int(str(context_id).strip())
+    except Exception:
+        return None
+
+
+def assert_approval_context_in_scope(db: Session, current_user: User, context_type: str, context_id: str | None) -> None:
+    """Check the approval scope before anything is written (conversation link, messages, audit).
+
+    Raises ApprovalOutOfScope for a missing id, another tenant's id (hidden by RLS) and an out-of-scope id alike,
+    so the chat neither leaks the request nor answers 500 on the conversation's foreign key (MS-D128, MS-D130).
+    """
+    approval_id = approval_context_id(context_type, context_id)
+    if approval_id is not None:
+        load_approval_in_scope(db, approval_id, current_user)
 
 
 def get_or_create_assistant_conversation(
@@ -496,13 +523,10 @@ def _build_approval_context(db: Session, current_user: User, context_id: str | N
     except Exception as exc:
         raise AssistantInputError("context_id 必須是可解析的審批單號") from exc
 
-    approval = db.get(ApprovalRequest, approval_id)
-    if approval is None:
-        raise AssistantInputError("找不到指定的審批申請")
-
-    privileged_roles = {RoleCode.ADMIN.value, RoleCode.MANAGER.value, RoleCode.FINANCE.value}
-    if role_code_of(current_user) not in privileged_roles and int(approval.requester_id) != int(current_user.id):
-        raise AssistantInputError("目前無權限查看此審批申請")
+    # The same single approval scope rule as /approval-requests (MS-BE-011; MS-D128): a request that does not
+    # exist and one outside the caller's scope both raise ApprovalOutOfScope, which the router turns into one
+    # 403 (404 for ADMIN) with no content. Nothing of the request reaches the assistant context.
+    approval: ApprovalRequest = load_approval_in_scope(db, approval_id, current_user)
 
     return {
         "id": int(approval.id),

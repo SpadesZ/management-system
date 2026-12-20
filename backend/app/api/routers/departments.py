@@ -1,6 +1,11 @@
 # File Path: backend/app/api/routers/departments.py
 # Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Version: v0.2
+#
+# M1 S1 follow-up (audit W H-1, M-1; MS-D127 write side; MS-D129, MS-D130): the department tree and budgets are
+# the root of every department scope, so only department.write may change them. SAI-MS v1.2.0-rc.3 S-023B gives
+# department.write to ADMIN and TENANT_OWNER; MANAGER is read-only. This code base has no TENANT_OWNER role yet,
+# so ADMIN only.
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import asc, desc, func, select
@@ -11,7 +16,28 @@ from app.models.entities import Department, User
 from app.models.enums import RoleCode
 from app.schemas.common import PaginationMeta, PaginationQuery
 from app.schemas.department import DepartmentCreate, DepartmentRead, DepartmentUpdate
-from app.services.scope_filter import allowed_department_ids, get_scope_context
+from app.services.scope_filter import (
+    allowed_department_ids,
+    department_exists,
+    department_would_form_cycle,
+    get_scope_context,
+    user_exists,
+)
+
+DEPARTMENT_CYCLE_DETAIL = {
+    "error_code": "DEPARTMENT_CYCLE",
+    "message": "不能把部門搬到自己的子部門底下。",
+    "retryable": False,
+}
+
+
+def _check_references(db, parent_id: int | None, manager_user_id: int | None) -> None:
+    # Checked under the tenant's RLS before the write: a missing id and another tenant's id are both 400,
+    # never a 500 from the composite foreign key (audit W M-1).
+    if parent_id is not None and not department_exists(db, parent_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid parent_id")
+    if manager_user_id is not None and not user_exists(db, manager_user_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid manager_user_id")
 
 router = APIRouter(prefix="/departments", tags=["departments"])
 
@@ -51,6 +77,7 @@ def create_department(
     db: DBSessionDep,
     actor: User = Depends(require_roles(RoleCode.ADMIN.value)),
 ) -> DepartmentRead:
+    _check_references(db, payload.parent_id, payload.manager_user_id)
     entity = Department(
         parent_id=payload.parent_id,
         name=payload.name,
@@ -84,11 +111,14 @@ def patch_department(
     department_id: int,
     payload: DepartmentUpdate,
     db: DBSessionDep,
-    actor: User = Depends(require_roles(RoleCode.ADMIN.value, RoleCode.MANAGER.value)),
+    actor: User = Depends(require_roles(RoleCode.ADMIN.value)),
 ) -> DepartmentRead:
     entity = db.get(Department, department_id)
     if entity is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Department not found")
+    _check_references(db, payload.parent_id, payload.manager_user_id)
+    if payload.parent_id is not None and department_would_form_cycle(db, entity.id, payload.parent_id):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=DEPARTMENT_CYCLE_DETAIL)
 
     if payload.parent_id is not None:
         entity.parent_id = payload.parent_id
