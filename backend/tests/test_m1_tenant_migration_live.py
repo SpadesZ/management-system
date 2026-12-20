@@ -25,18 +25,18 @@ pytestmark = pytest.mark.live
 TOTAL_ROWS = 100_000
 NEW_REVISIONS = ["e1a4c7d2b901", "e2b5d8e3c012", "e3c6e9f4d123", "e4d7f0a5e234", "e5e8a1b6f345"]
 HEAD = NEW_REVISIONS[-1]
-# sha256 of every migration file of the M0 SHA 9f7f143 (git show 9f7f143:<file> | sha256sum). Historical
-# migrations are never edited (MS-BE-020); this pins the starting schema to the accepted one.
+# sha256 of every migration file of the M0 SHA 9f7f143 (git show 9f7f143:<file> | sha256sum), by revision id.
+# Historical migrations are never edited (MS-BE-020); this pins the starting schema to the accepted one.
 M0_MIGRATIONS = {
-    "284216425e18_baseline_schema.py": "f419af0e33d3a1834f5ea316f1d98d5b0d68aedc0b8d20814236d14fe5e19a24",
-    "5b7e2c9d4a13_users_role_registered.py": "4bd4257852f3e9069fc3efce3442ae9433749045cdce54a6a6b496d0fef2cc62",
-    "6f1d3b8a2c57_users_role_check_everywhere.py": "2cdf5c0c64e5fc9dff45bcd323e51aa0d7d56e2ba3ce08bfbb8e3b1a786f9c00",
-    "7a4c9e2d1b68_users_credential_version.py": "ed1c784a22e1f5d86226887a36236f9c6e07345b2181a48b93b0ac9c83b29540",
-    "81d9497289c9_ai_account_lifecycle_tables.py": "5f2f768a137cc2f45de83637f985856eccad836d7dabfd608df3cd8ef51b6aba",
-    "8c3f5a1e9d27_users_credential_provenance.py": "06ce68da0772269d430d2099882be4b56df721a6841e0f68db48f3b5215d083e",
-    "9c2b4d1a7f88_usage_events_id_sequence_default.py": "3e8a68c96f6a6af260674dbe1795e6d28d4a88c0d609fa8f353690715b1f0646",
-    "b5e7d2c4a961_users_admin_rule_attestation.py": "181e4af37bf4941474b9c478097ea1b1447bbae67b403fa0cc11b94731769dd7",
-    "d8f1a37c4b2e_gateway_idempotency_hardening.py": "56f9791927331492b2fc72caab2a061809f1f974020e088162459a7c922cfb5e",
+    "284216425e18": "f419af0e33d3a1834f5ea316f1d98d5b0d68aedc0b8d20814236d14fe5e19a24",
+    "5b7e2c9d4a13": "4bd4257852f3e9069fc3efce3442ae9433749045cdce54a6a6b496d0fef2cc62",
+    "6f1d3b8a2c57": "2cdf5c0c64e5fc9dff45bcd323e51aa0d7d56e2ba3ce08bfbb8e3b1a786f9c00",
+    "7a4c9e2d1b68": "ed1c784a22e1f5d86226887a36236f9c6e07345b2181a48b93b0ac9c83b29540",
+    "81d9497289c9": "5f2f768a137cc2f45de83637f985856eccad836d7dabfd608df3cd8ef51b6aba",
+    "8c3f5a1e9d27": "06ce68da0772269d430d2099882be4b56df721a6841e0f68db48f3b5215d083e",
+    "9c2b4d1a7f88": "3e8a68c96f6a6af260674dbe1795e6d28d4a88c0d609fa8f353690715b1f0646",
+    "b5e7d2c4a961": "181e4af37bf4941474b9c478097ea1b1447bbae67b403fa0cc11b94731769dd7",
+    "d8f1a37c4b2e": "56f9791927331492b2fc72caab2a061809f1f974020e088162459a7c922cfb5e",
 }
 
 
@@ -106,13 +106,12 @@ def m0_template():
     """A database at the M0 head (b5e7d2c4a961) with >= 100,000 rows: every tenant table, usage_events in the
     current and 2 earlier months, cost_ledger in USD and TWD. Used as a template for each scenario."""
     versions = fx.BACKEND_DIR / "alembic" / "versions"
-    for name, digest in M0_MIGRATIONS.items():
-        assert hashlib.sha256((versions / name).read_bytes()).hexdigest() == digest, name
-    on_disk = {p.name for p in versions.glob("*.py")}
-    assert {name for name in on_disk if name.split("_", 1)[0] not in NEW_REVISIONS} == set(M0_MIGRATIONS), (
+    on_disk = {p.name.split("_", 1)[0]: p for p in versions.glob("*.py")}
+    assert len(on_disk) == len(list(versions.glob("*.py")))
+    assert set(on_disk) == set(M0_MIGRATIONS) | set(NEW_REVISIONS), (
         "a migration other than the M1 ones was added, or the M0 set changed")
-    assert sorted(name.split("_", 1)[0] for name in on_disk if name.split("_", 1)[0] in NEW_REVISIONS) == sorted(
-        NEW_REVISIONS)
+    for revision, digest in M0_MIGRATIONS.items():
+        assert hashlib.sha256(on_disk[revision].read_bytes()).hexdigest() == digest, revision
     with fx.scratch_database("m1tmpl") as dbname:
         fx.alembic(dbname, "upgrade", "b5e7d2c4a961")
         conn = fx.connect(dbname)
@@ -232,6 +231,30 @@ def test_upgrade_from_the_m0_schema_keeps_every_row_in_the_default_tenant(m0_tem
             assert cur.fetchall() == [(fx.DEFAULT_TENANT_ID, "ACTIVE")]
             cur.execute("SELECT count(*) FROM tenant_backfill_progress WHERE NOT finished")
             assert cur.fetchone()[0] == 0
+        conn.close()
+        # the partitions that existed before the upgrade got row-level security and no privilege for any of the
+        # four roles; every tenant table has forced row-level security and the tenant policy
+        conn = fx.connect(dbname)
+        with conn.cursor() as cur:
+            partitions = fx.usage_event_partitions(cur)
+            assert len(partitions) >= 6
+            cur.execute(
+                "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, "
+                "bool_or(has_table_privilege(r.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE')) "
+                "FROM pg_class c CROSS JOIN pg_roles r WHERE c.relname = ANY(%s) "
+                "AND r.rolname IN ('ms_app', 'ms_worker', 'ms_maintenance', 'ms_platform') GROUP BY 1, 2, 3",
+                (partitions,),
+            )
+            states = cur.fetchall()
+            assert len(states) == len(partitions)
+            assert all(rls and forced and not privileged for _name, rls, forced, privileged in states), states
+            cur.execute(
+                "SELECT count(*) FROM pg_class c WHERE c.relname = ANY(%s) AND c.relrowsecurity "
+                "AND c.relforcerowsecurity AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid "
+                "AND p.polname = 'tenant_isolation')",
+                (fx.tenant_tables(cur),),
+            )
+            assert cur.fetchone()[0] == len(fx.tenant_tables(cur))
         conn.close()
         # the application role sees all of it as the default tenant
         with fx.runtime_login("ms_app") as (login, password):
