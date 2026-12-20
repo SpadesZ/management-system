@@ -1,0 +1,20 @@
+# File Path: docs/evidence/pip-audit-2026-12-20.txt
+# Timestamp: 2026-12-20T16:00:00+08:00
+# Version: v0.1
+#
+# pip-audit 2.9.0 results referenced by docs/Known_Defects.md (MS-D27, MS-D33) after M1 slice S2 (branch m1-s2-hardening).
+# Run from backend/ on the S2 lockfiles. Before S2: docs/evidence/pip-audit-2026-12-11.txt (18 + 1 advisories).
+# Remaining: python-jose 3.5.0 and its ecdsa 0.19.2, no fixed version; replacing or removing JWT waits for PX-2.
+
+## pip-audit --no-deps --disable-pip -r requirements.lock --format columns
+Name        Version ID              Fix Versions
+----------- ------- --------------- ------------
+ecdsa       0.19.2  PYSEC-2026-1325
+python-jose 3.5.0   PYSEC-2026-4298
+
+## pip-audit --no-deps --disable-pip -r requirements-dev.lock --format columns
+Name        Version ID              Fix Versions
+----------- ------- --------------- ------------
+ecdsa       0.19.2  PYSEC-2026-1325
+python-jose 3.5.0   PYSEC-2026-4298
+

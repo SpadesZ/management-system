@@ -1,6 +1,6 @@
 # File Path: docker-compose.yml
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.4
 
 services:
   postgres:
@@ -25,7 +25,11 @@ services:
   redis:
     image: redis:7-alpine
     container_name: llm-finops-redis
-    # Loopback only: this Redis has no password (known defect MS-D36).
+    # M1 slice S2 (MS-D36): Redis requires a password (REDIS_PASSWORD in .env; REDIS_URL must carry the same one).
+    # redis-cli reads REDISCLI_AUTH, so the health check authenticates. Still published on loopback only.
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-llm_finops_redis}
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDISCLI_AUTH\""]
     ports:
       - "127.0.0.1:6380:6379"
     healthcheck:

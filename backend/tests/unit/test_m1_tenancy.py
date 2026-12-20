@@ -30,6 +30,8 @@ def _isolated_env(monkeypatch, tmp_path):
     for name in ("APP_ENV", "DATABASE_URL", "APP_DATABASE_URL", "WORKER_DATABASE_URL", "DEPLOYMENT_TENANT_ID",
                  "POSTGRES_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
+    # M1 S2 (MS-D37): a process without APP_ENV refuses to start, so the development default is set explicitly.
+    monkeypatch.setenv("APP_ENV", "development")
     config.get_settings.cache_clear()
     yield
     config.get_settings.cache_clear()
@@ -200,6 +202,8 @@ def _production(**overrides) -> Settings:
         "default_admin_password": "A-long-admin-passphrase-2026",
         "database_url": _url("llm_finops", _strong()),
         "cors_allowed_origins": "https://finops.example.com",
+        # M1 S2 (MS-D36): production requires a Redis password in REDIS_URL; generated per run.
+        "redis_url": "redis://:" + _strong() + "@redis:6379/0",
     }
     values.update(overrides)
     return Settings(**values)

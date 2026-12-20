@@ -1,6 +1,6 @@
 # File Path: backend/app/main.py
-# Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.8
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.9
 
 # Validate settings before anything else is imported: several modules read settings at import time, and a
 # refused production start must print only the explanation (exit code 1), not a traceback.
@@ -43,6 +43,7 @@ from app.api.routers.usage_purposes import router as usage_purposes_router  # no
 from app.api.routers.usage import router as usage_router  # noqa: E402
 from app.api.routers.users import router as users_router  # noqa: E402
 from app.api.routers.work_outputs import router as work_outputs_router  # noqa: E402
+from app.core.audit import RequestClientAddressMiddleware  # noqa: E402
 from app.db.init_db import init_db  # noqa: E402
 from app.db.seed import AccountSafetyError  # noqa: E402
 
@@ -60,14 +61,35 @@ async def lifespan(_: FastAPI):
     await provider_client.close()
 
 
+# M1 slice S2 (MS-D122): outside development the interactive documentation and the OpenAPI document are not
+# served, so nobody can list every path and schema without signing in. Development keeps them.
+API_DOCS_ENABLED = not settings.is_production_like
+
 app = FastAPI(
     title="LLM FinOps V1.1",
     version="1.1.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if API_DOCS_ENABLED else None,
+    redoc_url="/redoc" if API_DOCS_ENABLED else None,
+    openapi_url="/openapi.json" if API_DOCS_ENABLED else None,
     lifespan=lifespan,
 )
 
+
+def _openapi_without_submitted_values() -> dict:
+    """The generated document, except that validation errors do not list "input": request_validation_error below
+    never returns the submitted value (round 4, R9-5), so the document must not promise it (FastAPI 0.168)."""
+    if app.openapi_schema is None:
+        schema = FastAPI.openapi(app)
+        validation_error = schema.get("components", {}).get("schemas", {}).get("ValidationError", {})
+        validation_error.get("properties", {}).pop("input", None)
+        app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = _openapi_without_submitted_values
+
+# M1 slice S2 (MS-D19): audit records written during a request get the client address.
+app.add_middleware(RequestClientAddressMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -96,12 +118,10 @@ def healthz() -> dict:
 
 @app.get("/", tags=["health"])
 def root() -> dict:
-    return {
-        "message": "LLM FinOps API is running",
-        "docs": "/docs",
-        "healthz": "/healthz",
-        "frontend": "http://localhost:5173",
-    }
+    body = {"message": "LLM FinOps API is running", "healthz": "/healthz", "frontend": "http://localhost:5173"}
+    if API_DOCS_ENABLED:
+        body["docs"] = "/docs"
+    return body
 
 
 app.include_router(auth_router)

@@ -9,6 +9,7 @@
 import base64
 import os
 import secrets
+import urllib.parse
 import uuid
 
 import pytest
@@ -86,6 +87,11 @@ def deployment():
         base.close()
 
 
+def _production_redis_url() -> str:
+    current = urllib.parse.urlsplit(os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"))
+    return f"redis://:Rk7-{secrets.token_urlsafe(18)}@{current.hostname or '127.0.0.1'}:{current.port or 6379}/0"
+
+
 def _production(deployment, **runtime) -> dict:
     owner, owner_pw = deployment["owner"]
     env = fx.dev_env(_url(owner, owner_pw, deployment["db"]))
@@ -94,6 +100,9 @@ def _production(deployment, **runtime) -> dict:
         "MASTER_ENCRYPTION_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode(),
         "DEFAULT_ADMIN_PASSWORD": f"Zt4-{secrets.token_hex(10)}-Pm", "POSTGRES_PASSWORD": owner_pw,
         "CORS_ALLOWED_ORIGINS": "https://finops.example.com",
+        # M1 S2 (MS-D36): production requires a Redis password in REDIS_URL. Same host as the test Redis; these
+        # start checks never reach Redis, so the generated password is not checked by the server.
+        "REDIS_URL": _production_redis_url(),
     })
     for key in ("APP_DATABASE_URL", "WORKER_DATABASE_URL"):
         env.pop(key, None)

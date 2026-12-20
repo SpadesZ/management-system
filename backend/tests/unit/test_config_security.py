@@ -1,10 +1,11 @@
 # File Path: backend/tests/unit/test_config_security.py
-# Timestamp: 2026-12-12T18:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.5
 # Regression tests for MS-D05, MS-D06 and MS-D12 (production configuration validation),
 # plus the stricter value rules added in M0 repair cycle 1 (audit findings M-2, L-1, L-2)
 # and repair cycle 2 (common base words, example value inside a password, repeating JWT secrets,
 # CORS host labels, warning when APP_ENV is not set).
+# M1 slice S2: an unset APP_ENV refuses the start (MS-D37); production also checks REDIS_URL (MS-D36).
 
 import base64
 import logging
@@ -36,6 +37,8 @@ SECURE_ADMIN_PASSWORD = "A-long-admin-passphrase-2026"
 # Root-cause fix 2026-12-16: was "S3cure-db-pass" (zxcvbn estimate 10^10.4, now refused as easy to guess).
 SECURE_DB_URL = "postgresql+psycopg2://llm_finops:S3cure-db-pass-Qv7Lr4x@db:5432/llm_finops"
 SECURE_CORS = "https://finops.example.com"
+# M1 slice S2 (MS-D36): production requires a Redis password; generated per run.
+SECURE_REDIS_URL = f"redis://:{secrets.token_urlsafe(24)}@redis:6379/0"
 
 ENV_NAMES = [
     "APP_ENV",
@@ -46,6 +49,8 @@ ENV_NAMES = [
     "DATABASE_URL",
     "CORS_ALLOWED_ORIGINS",
     "POSTGRES_PASSWORD",
+    "REDIS_URL",
+    "JWT_ALGORITHM",
 ]
 
 
@@ -69,6 +74,7 @@ def _secure_production(**overrides) -> Settings:
         "default_admin_password": SECURE_ADMIN_PASSWORD,
         "database_url": SECURE_DB_URL,
         "cors_allowed_origins": SECURE_CORS,
+        "redis_url": SECURE_REDIS_URL,
     }
     values.update(overrides)
     return Settings(**values)
@@ -123,7 +129,8 @@ def test_each_insecure_setting_is_rejected_in_production(overrides, setting_name
 
 def test_all_problems_are_reported_together():
     settings = Settings(app_env="production")
-    names = ["DEBUG", "JWT_SECRET_KEY", "MASTER_ENCRYPTION_KEY", "DEFAULT_ADMIN_PASSWORD", "DATABASE_URL"]
+    # M1 slice S2: the default REDIS_URL has no password, so it is reported too (stricter than before).
+    names = ["DEBUG", "JWT_SECRET_KEY", "MASTER_ENCRYPTION_KEY", "DEFAULT_ADMIN_PASSWORD", "DATABASE_URL", "REDIS_URL"]
     text = _problem_text(settings)
     for name in names:
         assert name in text
@@ -158,6 +165,7 @@ def test_get_settings_accepts_secure_production_environment(monkeypatch):
     monkeypatch.setenv("DEFAULT_ADMIN_PASSWORD", SECURE_ADMIN_PASSWORD)
     monkeypatch.setenv("DATABASE_URL", SECURE_DB_URL)
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", SECURE_CORS)
+    monkeypatch.setenv("REDIS_URL", SECURE_REDIS_URL)
     settings = config.get_settings()
     assert settings.is_production_like
     assert settings.cors_origins == [SECURE_CORS]
@@ -544,6 +552,7 @@ def test_postgres_password_is_read_from_the_environment(monkeypatch):
     monkeypatch.setenv("DEFAULT_ADMIN_PASSWORD", SECURE_ADMIN_PASSWORD)
     monkeypatch.setenv("DATABASE_URL", SECURE_DB_URL)
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", SECURE_CORS)
+    monkeypatch.setenv("REDIS_URL", SECURE_REDIS_URL)
     monkeypatch.setenv("POSTGRES_PASSWORD", "llm_finops")
     with pytest.raises(InsecureConfigurationError) as excinfo:
         config.get_settings()
@@ -662,19 +671,33 @@ def test_master_cipher_error_defaults_to_the_configured_environment(monkeypatch)
 
 
 # ---------------------------------------------------------------------------
-# APP_ENV not set explicitly (audit D M-2): development by default, with a warning.
+# APP_ENV not set explicitly (audit D M-2). Until M1 slice S2: development by default, with a warning (known defect
+# MS-D37, fail open). Since S2 the start is refused; the old warning test became the refusal test below (stricter).
 # ---------------------------------------------------------------------------
 
 UNSET_APP_ENV_WARNING = "APP_ENV is not set"
 
 
-def test_unset_app_env_defaults_to_development_with_a_warning(caplog):
-    with caplog.at_level(logging.WARNING):
-        settings = validate_runtime_settings(Settings())
-    assert settings.app_env == "development"
-    assert not settings.is_production_like
-    assert UNSET_APP_ENV_WARNING in caplog.text
-    assert "production checks" in caplog.text
+def test_unset_app_env_is_refused(caplog):
+    with caplog.at_level(logging.WARNING), pytest.raises(InsecureConfigurationError) as excinfo:
+        validate_runtime_settings(Settings())
+    assert excinfo.value.problems == [config.APP_ENV_NOT_SET]
+    assert UNSET_APP_ENV_WARNING in str(excinfo.value)
+
+
+def test_unset_app_env_is_refused_even_with_every_secret_strong():
+    secure = _secure_production()
+    values = {name: getattr(secure, name) for name in secure.model_fields_set if name != "app_env"}
+    settings = Settings(**values)
+    assert "app_env" not in settings.model_fields_set
+    with pytest.raises(InsecureConfigurationError):
+        validate_runtime_settings(settings)
+
+
+def test_get_settings_refuses_an_unset_app_env():
+    with pytest.raises(InsecureConfigurationError) as excinfo:
+        config.get_settings()
+    assert excinfo.value.problems == [config.APP_ENV_NOT_SET]
 
 
 @pytest.mark.parametrize("env", ["development", "test", "local"])
@@ -687,7 +710,8 @@ def test_explicit_development_env_does_not_warn_about_app_env(env, monkeypatch, 
 
 
 def test_test_env_is_only_used_when_set_explicitly():
-    # The default is "development", never "test": "test" skips the checks only when someone sets it.
+    # The model's default is "development", never "test": "test" skips the checks only when someone sets it. Since M1
+    # slice S2 the default is never used to start: validate_runtime_settings refuses it (tests above).
     assert Settings().app_env == "development"
     assert Settings.model_fields["app_env"].default == "development"
     assert Settings(app_env="test").is_production_like is False
@@ -1008,6 +1032,8 @@ def test_accepted_database_url_sends_the_checked_password_to_libpq(database_url,
 
 def test_init_db_alembic_config_keeps_a_percent_encoded_password(monkeypatch):
     """Finding G N7 / H N-2: "%" in DATABASE_URL made Alembic's ConfigParser fail and print the whole URL."""
+    # Importing app.db reads the settings; since M1 slice S2 APP_ENV must be set (the fixture removed it).
+    monkeypatch.setenv("APP_ENV", "development")
     from app.db import init_db as init_db_module
 
     database_url = "postgresql+psycopg2://llm_finops:" + urllib.parse.quote("Kx9%Qm@2/Lp", safe="") + "@db:5432/x"

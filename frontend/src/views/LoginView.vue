@@ -1,6 +1,6 @@
 <!-- File Path: frontend/src/views/LoginView.vue -->
-<!-- Timestamp: 2026-05-25T12:00:00+08:00 -->
-<!-- Version: v0.1 -->
+<!-- Timestamp: 2026-12-20T12:00:00+08:00 -->
+<!-- Version: v0.2 -->
 
 <template>
   <div class="login-page">
@@ -39,9 +39,10 @@ import { api } from "../api/endpoints";
 const router = useRouter();
 const loading = ref(false);
 
+// M1 slice S2 (MS-D25): the form starts empty; it used to be filled with the seed administrator's login.
 const form = reactive({
-  email: "admin@example.com",
-  password: "ChangeThisPassword!",
+  email: "",
+  password: "",
 });
 
 const goRegister = (): void => {

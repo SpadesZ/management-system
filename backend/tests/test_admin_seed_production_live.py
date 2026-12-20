@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_admin_seed_production_live.py
-# Timestamp: 2026-12-12T21:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.2
 # MS-D52 regression test on a real PostgreSQL (repair cycle 5, audit J N1). A database first used in
 # development holds the seed admin with the public example password. Starting the API in production mode
 # with strong settings must not leave that password working:
@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -133,9 +134,19 @@ def _production_env(database_url: str, db_password: str, admin_password: str) ->
             "POSTGRES_PASSWORD": db_password,
             "CORS_ALLOWED_ORIGINS": "https://finops.example.com",
             **_runtime_urls(database_url),
+            # M1 slice S2 (MS-D36): production requires a Redis password in REDIS_URL. Same host as the test Redis;
+            # these tests never reach Redis (no gateway call), so the password is not checked by the server.
+            "REDIS_URL": _production_redis_url(),
         }
     )
     return env
+
+
+def _production_redis_url() -> str:
+    current = urllib.parse.urlsplit(os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"))
+    host = current.hostname or "127.0.0.1"
+    port = current.port or 6379
+    return f"redis://:Rk7-{secrets.token_urlsafe(18)}@{host}:{port}/0"
 
 
 def _start_api(env: dict, port: int) -> subprocess.Popen:
