@@ -61,8 +61,62 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
+# M1 S4: production-like starts need runtime logins in ms_app and ms_worker (APP_DATABASE_URL, WORKER_DATABASE_URL;
+# SAI P6.10, app/db/runtime_roles.py). One pair per test process, created on first use and dropped at exit.
+_RUNTIME_LOGINS: dict[str, tuple[str, str]] = {}
+RUNTIME_URL_VARS = {"APP_DATABASE_URL", "WORKER_DATABASE_URL"}
+
+
+def _runtime_logins() -> dict[str, tuple[str, str]]:
+    if not _RUNTIME_LOGINS:
+        import atexit
+
+        suffix = f"{os.getpid()}_{uuid.uuid4().hex[:6]}"
+        admin = _connect(os.getenv("POSTGRES_DB", "llm_finops"))
+        with admin.cursor() as cur:
+            for group in ("ms_app", "ms_worker"):
+                login, password = f"{group}_t{suffix}", f"Rq8-{secrets.token_hex(12)}-Wm"
+                cur.execute(
+                    sql.SQL("CREATE ROLE {} LOGIN PASSWORD %s IN ROLE {}").format(
+                        sql.Identifier(login), sql.Identifier(group)
+                    ),
+                    (password,),
+                )
+                _RUNTIME_LOGINS[group] = (login, password)
+        admin.close()
+
+        def _drop() -> None:
+            try:
+                conn = _connect(os.getenv("POSTGRES_DB", "llm_finops"))
+                with conn.cursor() as cur:
+                    for login, _password in _RUNTIME_LOGINS.values():
+                        cur.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(login)))
+                conn.close()
+            except Exception:  # noqa: BLE001 - best effort at interpreter exit
+                pass
+
+        atexit.register(_drop)
+    return _RUNTIME_LOGINS
+
+
+def _runtime_urls(database_url: str) -> dict:
+    """APP_DATABASE_URL and WORKER_DATABASE_URL for the database of database_url."""
+    from sqlalchemy.engine import make_url
+
+    url = make_url(database_url)
+    logins = _runtime_logins()
+    return {
+        name: url.set(username=logins[group][0], password=logins[group][1]).render_as_string(hide_password=False)
+        for name, group in (("APP_DATABASE_URL", "ms_app"), ("WORKER_DATABASE_URL", "ms_worker"))
+    }
+
+
 def _base_env(database_url: str) -> dict:
-    env = {key: value for key, value in os.environ.items() if key.upper() not in {"DATABASE_URL", "APP_ENV"}}
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key.upper() not in {"DATABASE_URL", "APP_ENV"} | RUNTIME_URL_VARS
+    }
     env.update({"DATABASE_URL": database_url, "PYTHONPATH": str(BACKEND_DIR), "DEFAULT_ADMIN_EMAIL": SEED_ADMIN_EMAIL})
     return env
 
@@ -78,6 +132,7 @@ def _production_env(database_url: str, db_password: str, admin_password: str) ->
             "DEFAULT_ADMIN_PASSWORD": admin_password,
             "POSTGRES_PASSWORD": db_password,
             "CORS_ALLOWED_ORIGINS": "https://finops.example.com",
+            **_runtime_urls(database_url),
         }
     )
     return env

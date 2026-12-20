@@ -46,7 +46,7 @@ from tests.test_account_password_policy_live import (
 
 pytestmark = pytest.mark.live
 
-HEAD = "b5e7d2c4a961"  # the head (round 5 added b5e7d2c4a961 after the provenance revision 8c3f5a1e9d27)
+HEAD = "e5e8a1b6f345"  # the head (round 5 added b5e7d2c4a961 after 8c3f5a1e9d27; M1 S3/S4 added e1a4c7d2b901..e5e8a1b6f345)
 
 
 def _department_id(port: int) -> int:

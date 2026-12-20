@@ -106,8 +106,14 @@ def test_the_user_model_has_the_provenance_columns_and_mapper_events():
 def test_the_provenance_migration_follows_the_credential_version_migration_and_is_head():
     # Round 5: the head is now the administrator-rule migration b5e7d2c4a961, which directly follows the provenance
     # migration; the provenance migration still follows the credential_version migration.
+    # M1 S3/S4: the tenant migrations e1a4c7d2b901..e5e8a1b6f345 follow b5e7d2c4a961 and the last of them is head.
     script = _script_directory()
-    assert script.get_current_head() == "b5e7d2c4a961"
+    assert script.get_current_head() == "e5e8a1b6f345"
+    assert script.get_revision("e5e8a1b6f345").down_revision == "e4d7f0a5e234"
+    assert script.get_revision("e4d7f0a5e234").down_revision == "e3c6e9f4d123"
+    assert script.get_revision("e3c6e9f4d123").down_revision == "e2b5d8e3c012"
+    assert script.get_revision("e2b5d8e3c012").down_revision == "e1a4c7d2b901"
+    assert script.get_revision("e1a4c7d2b901").down_revision == "b5e7d2c4a961"
     assert script.get_revision("b5e7d2c4a961").down_revision == "8c3f5a1e9d27"
     assert script.get_revision("8c3f5a1e9d27").down_revision == "7a4c9e2d1b68"
 

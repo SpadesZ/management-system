@@ -53,13 +53,19 @@ def events(monkeypatch) -> list[str]:
         init_db_module, "drop_expired_usage_partitions", lambda **_kwargs: recorded.append("drop_partitions")
     )
     monkeypatch.setattr(init_db_module, "_seed", lambda: recorded.append("seed"))
+    # M1 S4: the single-tenant check right after the migrations, the runtime-role check last, both under the lock.
+    monkeypatch.setattr(init_db_module, "_check_tenants", lambda: recorded.append("check_tenants"))
+    monkeypatch.setattr(init_db_module, "_check_runtime", lambda runtime: recorded.append(f"check_runtime:{runtime}"))
     return recorded
 
 
 def test_whole_initialisation_runs_under_the_advisory_lock(events):
     init_db_module.init_db()
     key = init_db_module._MIGRATION_LOCK_KEY
-    assert events == [f"lock:{key}", "migrate", "partitions", "drop_partitions", "seed", f"unlock:{key}"]
+    assert events == [
+        f"lock:{key}", "migrate", "check_tenants", "partitions", "drop_partitions", "seed", "check_runtime:api",
+        f"unlock:{key}",
+    ]
 
 
 def test_lock_is_released_when_seeding_fails(events, monkeypatch):

@@ -437,6 +437,9 @@ def test_offline_sql_upgrade_gives_the_online_result():
                 cur.execute(script.stdout)
             conn.commit()
             with conn.cursor() as cur:
+                # M1 S4: users has FORCE ROW LEVEL SECURITY, which applies to the owner (this login) too; its rows
+                # belong to the default tenant.
+                cur.execute("SELECT set_config('app.tenant_id', '6d5f1c0e-3a1b-4c8e-9f00-000000000001', false)")
                 cur.execute("SELECT id, role FROM users WHERE id IN (%s, %s) ORDER BY id", (spaced, dotless))
                 assert cur.fetchall() == [(spaced, "ADMIN"), (dotless, "ADMIN")]
                 cur.execute("SELECT count(*) FROM pg_constraint WHERE conname = 'ck_users_role_registered'")
@@ -444,7 +447,8 @@ def test_offline_sql_upgrade_gives_the_online_result():
                 cur.execute("SELECT credential_version FROM users WHERE id = %s", (spaced,))
                 assert cur.fetchone()[0] >= 1
                 cur.execute("SELECT version_num FROM alembic_version")
-                # the head (round 3 added 8c3f5a1e9d27 after 7a4c9e2d1b68, round 5 added b5e7d2c4a961 after it)
-                assert cur.fetchone()[0] == "b5e7d2c4a961"
+                # the head (round 3 added 8c3f5a1e9d27 after 7a4c9e2d1b68, round 5 added b5e7d2c4a961 after it, M1
+                # S3/S4 added e1a4c7d2b901..e5e8a1b6f345)
+                assert cur.fetchone()[0] == "e5e8a1b6f345"
         finally:
             conn.close()

@@ -1,0 +1,355 @@
+# File Path: backend/tests/test_m1_tenant_migration_live.py
+# Timestamp: 2026-12-20T22:00:00+08:00
+# Version: v0.1
+# M1 S3: bringing existing single-company data into the default tenant, on a real PostgreSQL.
+# SAI-MS v1.2.0-rc.3 appendix P: P6.10 acceptance (merged into MS-BE-010): steps 0-7 on a database with 100,000
+# seed rows covering every tenant table, 3 months of usage_events partitions and USD and TWD ledger rows -> row
+# counts, exact ledger totals per currency and usage_events rows per month unchanged, 0 rows without tenant_id;
+# step 4 interrupted and resumed -> the same result; steps 2, 4 and 6 each downgraded and upgraded again -> the step 5
+# comparison still holds. MS-BE-020: every new migration upgrade -> downgrade -> upgrade on an empty database and on
+# the 100,000-row database, row counts unchanged. The starting point is the schema of the M0 SHA accepted by the
+# Owner on 2026-12-20 (9f7f143, head b5e7d2c4a961): the historical migrations are checked byte for byte against it.
+
+import hashlib
+import os
+
+import psycopg2
+import psycopg2.errors
+import pytest
+from psycopg2 import sql
+
+from tests import m1_tenant_fixtures as fx
+
+pytestmark = pytest.mark.live
+
+TOTAL_ROWS = 100_000
+NEW_REVISIONS = ["e1a4c7d2b901", "e2b5d8e3c012", "e3c6e9f4d123", "e4d7f0a5e234", "e5e8a1b6f345"]
+HEAD = NEW_REVISIONS[-1]
+# sha256 of every migration file of the M0 SHA 9f7f143 (git show 9f7f143:<file> | sha256sum). Historical
+# migrations are never edited (MS-BE-020); this pins the starting schema to the accepted one.
+M0_MIGRATIONS = {
+    "284216425e18_baseline_schema.py": "f419af0e33d3a1834f5ea316f1d98d5b0d68aedc0b8d20814236d14fe5e19a24",
+    "5b7e2c9d4a13_users_role_registered.py": "4bd4257852f3e9069fc3efce3442ae9433749045cdce54a6a6b496d0fef2cc62",
+    "6f1d3b8a2c57_users_role_check_everywhere.py": "2cdf5c0c64e5fc9dff45bcd323e51aa0d7d56e2ba3ce08bfbb8e3b1a786f9c00",
+    "7a4c9e2d1b68_users_credential_version.py": "ed1c784a22e1f5d86226887a36236f9c6e07345b2181a48b93b0ac9c83b29540",
+    "81d9497289c9_ai_account_lifecycle_tables.py": "5f2f768a137cc2f45de83637f985856eccad836d7dabfd608df3cd8ef51b6aba",
+    "8c3f5a1e9d27_users_credential_provenance.py": "06ce68da0772269d430d2099882be4b56df721a6841e0f68db48f3b5215d083e",
+    "9c2b4d1a7f88_usage_events_id_sequence_default.py": "3e8a68c96f6a6af260674dbe1795e6d28d4a88c0d609fa8f353690715b1f0646",
+    "b5e7d2c4a961_users_admin_rule_attestation.py": "181e4af37bf4941474b9c478097ea1b1447bbae67b403fa0cc11b94731769dd7",
+    "d8f1a37c4b2e_gateway_idempotency_hardening.py": "56f9791927331492b2fc72caab2a061809f1f974020e088162459a7c922cfb5e",
+}
+
+
+def _version(dbname: str) -> str:
+    conn = fx.connect(dbname)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT version_num FROM alembic_version")
+            return cur.fetchone()[0]
+    finally:
+        conn.close()
+
+
+def _figures(dbname: str) -> dict:
+    """Step 0's three figures, computed by the test itself (not by the migration's function), as a superuser:
+    rows per tenant table, cost_ledger rows and exact totals per currency, usage_events rows per month."""
+    conn = fx.connect(dbname)
+    try:
+        with conn.cursor() as cur:
+            rows = {}
+            for table in fx.tenant_tables(cur):
+                cur.execute(sql.SQL("SELECT count(*) FROM public.{}").format(sql.Identifier(table)))
+                rows[table] = cur.fetchone()[0]
+            cur.execute("SELECT coalesce(currency, ''), count(*), coalesce(sum(estimated_cost), 0)::text, "
+                        "coalesce(sum(settled_cost), 0)::text FROM cost_ledger GROUP BY 1 ORDER BY 1")
+            ledger = cur.fetchall()
+            cur.execute("SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM'), count(*) FROM usage_events "
+                        "GROUP BY 1 ORDER BY 1")
+            months = cur.fetchall()
+        return {"rows": rows, "ledger": ledger, "months": months}
+    finally:
+        conn.close()
+
+
+def _digest(dbname: str) -> dict[str, str]:
+    """md5 over every row of every tenant table (tenant_id included), ordered: two databases with equal digests
+    hold the same data."""
+    conn = fx.connect(dbname)
+    try:
+        with conn.cursor() as cur:
+            out = {}
+            for table in fx.tenant_tables(cur):
+                cur.execute(sql.SQL("SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) "
+                                    "FROM public.{} t").format(sql.Identifier(table)))
+                out[table] = cur.fetchone()[0]
+            return out
+    finally:
+        conn.close()
+
+
+def _tenant_ids(dbname: str) -> dict[str, list]:
+    conn = fx.connect(dbname)
+    try:
+        with conn.cursor() as cur:
+            out = {}
+            for table in fx.tenant_tables(cur):
+                cur.execute(sql.SQL("SELECT tenant_id::text, count(*) FROM public.{} GROUP BY 1 ORDER BY 1")
+                            .format(sql.Identifier(table)))
+                out[table] = cur.fetchall()
+            return out
+    finally:
+        conn.close()
+
+
+@pytest.fixture(scope="module")
+def m0_template():
+    """A database at the M0 head (b5e7d2c4a961) with >= 100,000 rows: every tenant table, usage_events in the
+    current and 2 earlier months, cost_ledger in USD and TWD. Used as a template for each scenario."""
+    versions = fx.BACKEND_DIR / "alembic" / "versions"
+    for name, digest in M0_MIGRATIONS.items():
+        assert hashlib.sha256((versions / name).read_bytes()).hexdigest() == digest, name
+    on_disk = {p.name for p in versions.glob("*.py")}
+    assert {name for name in on_disk if name.split("_", 1)[0] not in NEW_REVISIONS} == set(M0_MIGRATIONS), (
+        "a migration other than the M1 ones was added, or the M0 set changed")
+    assert sorted(name.split("_", 1)[0] for name in on_disk if name.split("_", 1)[0] in NEW_REVISIONS) == sorted(
+        NEW_REVISIONS)
+    with fx.scratch_database("m1tmpl") as dbname:
+        fx.alembic(dbname, "upgrade", "b5e7d2c4a961")
+        conn = fx.connect(dbname)
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' "
+                        "AND column_name = 'tenant_id'")
+            assert cur.fetchone()[0] == 0
+            fx.create_past_partitions(cur, 2)
+            for offset in (0, 1, 2, 3):  # the current month and 3 ahead, as M0's start creates them
+                cur.execute(
+                    """
+                    DO $$
+                    DECLARE m date := (date_trunc('month', now()) + make_interval(months => %s))::date;
+                            part text := 'usage_events_' || to_char(m, 'YYYY_MM');
+                    BEGIN
+                        IF to_regclass('public.' || part) IS NULL THEN
+                            EXECUTE format('CREATE TABLE public.%%I PARTITION OF public.usage_events '
+                                           'FOR VALUES FROM (%%L) TO (%%L)', part, m::timestamp AT TIME ZONE 'UTC',
+                                           (m + interval '1 month')::timestamp AT TIME ZONE 'UTC');
+                        END IF;
+                    END $$
+                    """ % offset
+                )
+            tables = fx.tenant_tables(cur)
+            per_table = -(-TOTAL_ROWS // len(tables))
+            inserted = fx.populate(cur, per_table, tag="m0", months_back=2)
+        conn.close()
+        assert sum(inserted.values()) >= TOTAL_ROWS
+        assert set(inserted) == set(tables)
+        figures = _figures(dbname)
+        assert {row[0] for row in figures["ledger"]} == {"TWD", "USD"}
+        assert len(figures["months"]) >= 3
+        base = fx.connect(os.getenv("POSTGRES_DB", "llm_finops"))
+        with base.cursor() as cur:
+            cur.execute(sql.SQL("ALTER DATABASE {} WITH IS_TEMPLATE true ALLOW_CONNECTIONS false")
+                        .format(sql.Identifier(dbname)))
+        try:
+            yield {"name": dbname, "figures": figures, "tables": tables}
+        finally:
+            with base.cursor() as cur:
+                cur.execute(sql.SQL("ALTER DATABASE {} WITH IS_TEMPLATE false ALLOW_CONNECTIONS true")
+                            .format(sql.Identifier(dbname)))
+            base.close()
+
+
+class _Copy:
+    """A copy of the M0 template database, dropped afterwards."""
+
+    def __init__(self, template: str, label: str):
+        self.template = template
+        self.name = f"m1mig_{label}_{os.urandom(4).hex()}"
+
+    def __enter__(self) -> str:
+        base = fx.connect(os.getenv("POSTGRES_DB", "llm_finops"))
+        with base.cursor() as cur:
+            cur.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(sql.Identifier(self.name),
+                                                                       sql.Identifier(self.template)))
+        base.close()
+        return self.name
+
+    def __exit__(self, *exc) -> None:
+        base = fx.connect(os.getenv("POSTGRES_DB", "llm_finops"))
+        with base.cursor() as cur:
+            cur.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(self.name)))
+        base.close()
+
+
+def _verify(dbname: str):
+    conn = fx.connect(dbname)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT public.tenant_migration_verify()")
+            return cur.fetchone()[0]
+    finally:
+        conn.close()
+
+
+def test_upgrade_from_the_m0_schema_keeps_every_row_in_the_default_tenant(m0_template):
+    """Steps 0-7 through the real start path (init_db: migrations, partitions, seed), then the checks of step 5."""
+    with _Copy(m0_template["name"], "full") as dbname:
+        init = fx.run_python(["-c", "from app.db.init_db import init_db; init_db()"],
+                             fx.dev_env(fx.superuser_url(dbname), DEFAULT_ADMIN_PASSWORD="ChangeThisPassword!"))
+        assert init.returncode == 0, init.stdout[-3000:] + init.stderr[-3000:]
+        assert _version(dbname) == HEAD
+        after = _figures(dbname)
+        before = m0_template["figures"]
+        # the seed adds its own rows (roles, permissions, models, ...) to an M0 database that never ran it; every
+        # table's count may only grow by the seed, and the tables the seed does not touch are exactly equal
+        conn = fx.connect(dbname)
+        with conn.cursor() as cur:
+            cur.execute("SELECT snapshot, sha256, encode(sha256(convert_to(snapshot::text, 'UTF8')), 'hex') "
+                        "FROM tenant_migration_snapshots ORDER BY id")
+            snapshots = cur.fetchall()
+        conn.close()
+        assert len(snapshots) == 2  # step 0 (e1a4c7d2b901) and step 5 (e3c6e9f4d123)
+        (step0, sha0, real0), (step5, sha5, real5) = snapshots
+        assert sha0 == real0 and sha5 == real5
+        assert step0 == step5
+        # the migration's snapshot agrees with the test's own count of the M0 data
+        assert step0["tables"] == before["rows"]
+        assert sorted(step0["cost_ledger_by_currency"]) == ["TWD", "USD"]
+        for currency, rows, estimated, settled in before["ledger"]:
+            assert step0["cost_ledger_by_currency"][currency] == {
+                "rows": rows, "estimated_cost": estimated, "settled_cost": settled}
+        assert sorted(step0["usage_events_by_month"].items()) == before["months"]
+        # ledger and usage events are not seeded: exactly equal after the start
+        assert after["ledger"] == before["ledger"] and after["months"] == before["months"]
+        for table, count in before["rows"].items():
+            assert after["rows"][table] >= count, table
+        # every row, old and seeded, belongs to the default tenant; none without tenant_id
+        for table, groups in _tenant_ids(dbname).items():
+            assert groups == [(fx.DEFAULT_TENANT_ID, after["rows"][table])], (table, groups)
+        # the default tenant: one row, fixed id
+        conn = fx.connect(dbname)
+        with conn.cursor() as cur:
+            cur.execute("SELECT id::text, status FROM tenants")
+            assert cur.fetchall() == [(fx.DEFAULT_TENANT_ID, "ACTIVE")]
+            cur.execute("SELECT count(*) FROM tenant_backfill_progress WHERE NOT finished")
+            assert cur.fetchone()[0] == 0
+        conn.close()
+        # the application role sees all of it as the default tenant
+        with fx.runtime_login("ms_app") as (login, password):
+            app = fx.connect(dbname, autocommit=False, user=login, password=password)
+            with app.cursor() as cur:
+                cur.execute("SELECT set_config('app.tenant_id', %s, true)", (fx.DEFAULT_TENANT_ID,))
+                for table, count in after["rows"].items():
+                    if table == "audit_logs":
+                        continue
+                    cur.execute(sql.SQL("SELECT count(*) FROM public.{}").format(sql.Identifier(table)))
+                    assert cur.fetchone()[0] == count, table
+            app.close()
+
+
+def test_backfill_interrupted_and_resumed_gives_the_same_result(m0_template):
+    with _Copy(m0_template["name"], "once") as once, _Copy(m0_template["name"], "resumed") as resumed:
+        fx.alembic(once, "upgrade", HEAD)
+        fx.alembic(resumed, "upgrade", "e2b5d8e3c012")
+        env = fx.dev_env(fx.superuser_url(resumed))
+        stopped = fx.run_python(["-m", "app.db.tenant_backfill", "--batch-size", "700", "--max-batches", "9"], env)
+        assert stopped.returncode == 3, stopped.stdout[-2000:] + stopped.stderr[-2000:]
+        assert "stopped after 9 batches" in stopped.stdout
+        conn = fx.connect(resumed)
+        with conn.cursor() as cur:
+            cur.execute("SELECT count(*) FILTER (WHERE finished), count(*), sum(updated_rows) "
+                        "FROM tenant_backfill_progress")
+            finished, started, updated = cur.fetchone()
+            nulls = 0
+            for table in fx.tenant_tables(cur):
+                cur.execute(sql.SQL("SELECT count(*) FROM public.{} WHERE tenant_id IS NULL")
+                            .format(sql.Identifier(table)))
+                nulls += cur.fetchone()[0]
+        conn.close()
+        assert 0 < updated < TOTAL_ROWS and nulls > 0 and finished < started
+        # a second interruption, then the rest
+        again = fx.run_python(["-m", "app.db.tenant_backfill", "--batch-size", "700", "--max-batches", "5"], env)
+        assert again.returncode == 3, again.stderr[-2000:]
+        done = fx.run_python(["-m", "app.db.tenant_backfill", "--batch-size", "700"], env)
+        assert done.returncode == 0 and "backfill complete" in done.stdout, done.stderr[-2000:]
+        fx.alembic(resumed, "upgrade", HEAD)
+        assert _version(resumed) == HEAD
+        assert _digest(resumed) == _digest(once)
+        assert _verify(resumed) == _verify(once)
+
+
+def test_steps_2_4_and_6_downgrade_and_upgrade_again_and_step_5_still_holds(m0_template):
+    with _Copy(m0_template["name"], "cycle") as dbname:
+        fx.alembic(dbname, "upgrade", HEAD)
+        first = _verify(dbname)
+        digest = _digest(dbname)
+        # step 6 (e4d7f0a5e234, after step 7 is undone), step 4 (e3c6e9f4d123), step 2 (e2b5d8e3c012)
+        for target in ("e3c6e9f4d123", "e2b5d8e3c012", "e1a4c7d2b901"):
+            fx.alembic(dbname, "downgrade", target)
+            assert _version(dbname) == target
+            if target == "e1a4c7d2b901":
+                conn = fx.connect(dbname)
+                with conn.cursor() as cur:
+                    cur.execute("SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' "
+                                "AND column_name = 'tenant_id'")
+                    assert cur.fetchone()[0] == 0
+                conn.close()
+                assert _figures(dbname) == m0_template["figures"]
+            fx.alembic(dbname, "upgrade", HEAD)
+            assert _verify(dbname) == first
+            assert _digest(dbname) == digest
+
+
+@pytest.mark.parametrize("kind", ["empty", "seeded"])
+def test_every_new_migration_upgrades_downgrades_and_upgrades_again(m0_template, kind):
+    """MS-BE-020 on an empty database and on the 100,000-row database: row counts unchanged by each cycle."""
+    if kind == "empty":
+        manager = fx.scratch_database("m1mige")
+    else:
+        manager = _Copy(m0_template["name"], "each")
+    with manager as dbname:
+        if kind == "empty":
+            fx.alembic(dbname, "upgrade", "b5e7d2c4a961")
+        start = _figures(dbname)
+        previous = "b5e7d2c4a961"
+        for revision in NEW_REVISIONS:
+            fx.alembic(dbname, "upgrade", revision)
+            counts = _figures(dbname)
+            fx.alembic(dbname, "downgrade", previous)
+            assert _version(dbname) == previous
+            assert _figures(dbname) == counts
+            fx.alembic(dbname, "upgrade", revision)
+            assert _version(dbname) == revision
+            assert _figures(dbname) == counts == start, revision
+            previous = revision
+
+
+def test_a_data_change_between_snapshot_and_verification_stops_the_migration(m0_template):
+    """Step 5 negative paths: a lost ledger row, a changed amount, a tampered snapshot -> refused, nothing of
+    steps 4 to 7 committed (the database stays at e2b5d8e3c012)."""
+    tamperings = {
+        "lost row": "DELETE FROM audit_logs WHERE id = (SELECT min(id) FROM audit_logs)",
+        "changed amount": "UPDATE cost_ledger SET estimated_cost = estimated_cost + 0.000001 "
+                          "WHERE id = (SELECT max(id) FROM cost_ledger)",
+        "moved usage event": "UPDATE usage_events SET created_at = created_at - interval '32 days' "
+                             "WHERE id = (SELECT min(id) FROM usage_events WHERE created_at >= "
+                             "date_trunc('month', now()))",
+        "tampered snapshot": "UPDATE tenant_migration_snapshots SET snapshot = jsonb_set(snapshot, '{tables,users}', "
+                             "to_jsonb((snapshot->'tables'->>'users')::int + 1))",
+    }
+    for label, statement in tamperings.items():
+        with _Copy(m0_template["name"], "tamper") as dbname:
+            fx.alembic(dbname, "upgrade", "e2b5d8e3c012")
+            conn = fx.connect(dbname)
+            with conn.cursor() as cur:
+                cur.execute(statement)
+                assert cur.rowcount == 1, label
+            conn.close()
+            result = fx.run_python(["-m", "alembic", "upgrade", HEAD], fx.dev_env(fx.superuser_url(dbname)))
+            assert result.returncode != 0, label
+            assert "Refusing to migrate" in result.stderr, (label, result.stderr[-1500:])
+            assert _version(dbname) == "e2b5d8e3c012", label
+            conn = fx.connect(dbname)
+            with conn.cursor() as cur:
+                cur.execute("SELECT count(*) FROM users WHERE tenant_id IS NOT NULL")
+                assert cur.fetchone()[0] == 0, label  # the backfill of the failed run was rolled back
+            conn.close()

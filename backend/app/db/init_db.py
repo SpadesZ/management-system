@@ -1,6 +1,6 @@
 # File Path: backend/app/db/init_db.py
-# Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.5
+# Timestamp: 2026-12-20T18:00:00+08:00
+# Version: v0.6
 
 from pathlib import Path
 
@@ -12,7 +12,10 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from app.core.config import get_settings
 from app.db.partitions import drop_expired_usage_partitions, ensure_usage_event_partitions
 from app.db.seed import AccountSafetyError, seed_base_data
-from app.db.session import SessionLocal, engine
+# M1 S4: migrations, partition maintenance and the seed run as the migrator (DATABASE_URL, the table owner); the
+# runtime connections of the API and the worker are checked afterwards (app/db/runtime_roles.py).
+from app.db.session import MigratorSessionLocal as SessionLocal, migrator_engine as engine
+from app.db.runtime_roles import verify_runtime_connection, verify_single_tenant
 
 
 _MIGRATION_LOCK_KEY = 91526001
@@ -67,9 +70,16 @@ def _build_alembic_config() -> Config:
 # change data or add an object that the start also repairs (5b7e2c9d4a13, 6f1d3b8a2c57: the role CHECK constraint;
 # 9c2b4d1a7f88: an idempotent sequence default) have no required marker. A schema whose markers contradict each other
 # (a later revision's table without an earlier one's) is refused with a message, never guessed.
-# (revision, kind, table, name): kind "table" (table exists), "column" (table.name exists), "constraint" (optional
+# (revision, kind, table, name): kind "table" (table exists), "column" (table.name exists), "function" (M1: a function
+# named name in schema public, looked up once table exists), "constraint" (optional
 # marker: used to place the schema but not required when a later marker is present).
 LEGACY_SCHEMA_MARKERS = (
+    # M1 S3/S4 (SAI P6.10): "function" = a function of that name in schema public (checked once table exists)
+    ("e5e8a1b6f345", "function", "tenants", "maint_create_partition"),
+    ("e4d7f0a5e234", "constraint", "users", "uq_users_tenant_id_id"),
+    ("e3c6e9f4d123", "function", "tenants", "tenant_migration_verify"),
+    ("e2b5d8e3c012", "column", "users", "tenant_id"),
+    ("e1a4c7d2b901", "table", "tenants", None),
     ("b5e7d2c4a961", "column", "users", "admin_rule_attestation"),
     ("8c3f5a1e9d27", "column", "users", "credential_env"),
     ("7a4c9e2d1b68", "column", "users", "credential_version"),
@@ -80,6 +90,12 @@ LEGACY_SCHEMA_MARKERS = (
 )
 
 
+def _marker_label(kind: str, table: str, name: str | None, revision: str) -> str:
+    if kind == "function":
+        return f"function {name} (revision {revision})"
+    return f"{kind} {table}{'.' + name if kind == 'column' else ''} (revision {revision})"
+
+
 def _marker_present(connection, inspector, kind: str, table: str, name: str | None) -> bool:
     if not inspector.has_table(table):
         return False
@@ -87,6 +103,14 @@ def _marker_present(connection, inspector, kind: str, table: str, name: str | No
         return True
     if kind == "column":
         return any(column["name"] == name for column in inspector.get_columns(table))
+    if kind == "function":
+        return connection.execute(
+            text(
+                "SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+                "WHERE n.nspname = 'public' AND p.proname = :name"
+            ),
+            {"name": name},
+        ).first() is not None
     return connection.execute(
         text("SELECT 1 FROM pg_constraint WHERE conname = :name AND conrelid = to_regclass(:table)"),
         {"name": name, "table": table},
@@ -137,7 +161,7 @@ def check_version_table(connection, inspector, cfg: Config) -> str | None:
         if kind == "constraint" or revision not in order:
             continue
         present = _marker_present(connection, inspector, kind, table, name)
-        label = f"{kind} {table}{'.' + name if kind == 'column' else ''} (revision {revision})"
+        label = _marker_label(kind, table, name, revision)
         if revision in newer and present:
             ahead.append(label)
         elif revision not in newer and not present:
@@ -170,7 +194,7 @@ def legacy_schema_revision(connection, inspector) -> str:
     revision = present[0][0]
     position = [marker[0] for marker in LEGACY_SCHEMA_MARKERS].index(revision)
     missing = [
-        f"{kind} {table}{'.' + name if kind == 'column' else ''} (revision {marker_revision})"
+        _marker_label(kind, table, name, marker_revision)
         for marker_revision, kind, table, name in LEGACY_SCHEMA_MARKERS[position + 1 :]
         if kind != "constraint" and not _marker_present(connection, inspector, kind, table, name)
     ]
@@ -245,8 +269,23 @@ def _seed() -> None:
         session.close()
 
 
-def init_db() -> None:
-    """Migrate, maintain partitions and seed, one process at a time (MS-D34).
+def _check_tenants() -> None:
+    """M1 S4, SAI 20.2 SI-3: one tenant, the deployment tenant, until MS-BE-031 passes. Runs right after the
+    migrations, before partition maintenance and the seed write anything as that tenant."""
+    with engine.connect() as connection:
+        verify_single_tenant(connection)
+
+
+def _check_runtime(runtime: str) -> None:
+    """M1 S4 (P6.10): the runtime database connection of this process runs as its role and cannot leave
+    row-level security."""
+    verify_runtime_connection(runtime)
+
+
+def init_db(runtime: str = "api") -> None:
+    """Migrate, maintain partitions, seed and check the runtime connection, one process at a time (MS-D34).
+
+    runtime: "api" (the API and the CLI) or "worker": whose runtime database connection is checked (M1 S4).
 
     The API and the worker both call this at startup. The advisory lock is held on its own autocommit
     connection for the whole sequence, so a second process waits until the first has committed the schema
@@ -263,8 +302,10 @@ def init_db() -> None:
                 if message is None:
                     raise
                 raise MigrationRefusedError(message) from None
+            _check_tenants()
             ensure_usage_event_partitions(engine=engine, future_months=3)
             drop_expired_usage_partitions(engine=engine, retention_months=12)
             _seed()
+            _check_runtime(runtime)
         finally:
             lock_connection.execute(text("SELECT pg_advisory_unlock(:lock_key)"), {"lock_key": _MIGRATION_LOCK_KEY})

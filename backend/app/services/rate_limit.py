@@ -1,10 +1,13 @@
 # File Path: backend/app/services/rate_limit.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-20T18:00:00+08:00
+# Version: v0.2
+# M1 S4 (MS-BE-010): the key starts with t:{tenant_id}: (app.db.tenancy.redis_key); old ratelimit:* keys are no
+# longer read and expire by themselves within 120 seconds (P6.10 step 3 and step 8).
 
 from datetime import UTC, datetime
 
 from app.core.redis_client import get_redis_client
+from app.db.tenancy import redis_key
 
 
 class RateLimitResult:
@@ -16,12 +19,12 @@ class RateLimitResult:
 def check_rpm_limit(scope_key: str, rpm_limit: int) -> RateLimitResult:
     now = datetime.now(UTC)
     minute_bucket = now.strftime("%Y%m%d%H%M")
-    redis_key = f"ratelimit:{scope_key}:{minute_bucket}"
+    key = redis_key("ratelimit", scope_key, minute_bucket)
 
     client = get_redis_client()
     pipeline = client.pipeline()
-    pipeline.incr(redis_key)
-    pipeline.expire(redis_key, 120)
+    pipeline.incr(key)
+    pipeline.expire(key, 120)
     result = pipeline.execute()
     current_count = int(result[0])
 

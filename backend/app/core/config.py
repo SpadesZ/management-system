@@ -142,6 +142,17 @@ class Settings(BaseSettings):
 
     export_dir: str = Field(default="/app/exports")
 
+    # M1 S3/S4 (SAI-MS v1.2.0-rc.3 P6.10, MS-BE-010): runtime database logins, separate from DATABASE_URL (the
+    # migrator, which owns the tables). APP_DATABASE_URL: the API and the CLI, a login that is ms_app or a member
+    # of it; WORKER_DATABASE_URL: the worker, ms_worker. Production-like environments refuse to start without them
+    # (app/db/runtime_roles.py); development falls back to DATABASE_URL with SET ROLE.
+    app_database_url: str | None = Field(default=None)
+    worker_database_url: str | None = Field(default=None)
+    # P6.10 step 1: the default tenant's name comes from the deployment; its id is fixed (app/db/tenancy.py).
+    default_tenant_name: str = Field(default="Default tenant")
+    # The tenant this deployment serves (PX-14 option A: a self-hosted deployment is one tenant on one domain).
+    deployment_tenant_id: str = Field(default="6d5f1c0e-3a1b-4c8e-9f00-000000000001")
+
     @property
     def normalized_env(self) -> str:
         return self.app_env.strip().lower()
@@ -1412,7 +1423,35 @@ def _database_password_problems(settings: Settings) -> list[str]:
             "repeated block, or the example value, also in look-alike or fullwidth characters; or easy to guess: "
             "zxcvbn estimate under 10^12 guesses)."
         )
-    return problems + _postgres_password_problems(settings)
+    return problems + _postgres_password_problems(settings) + _runtime_database_url_problems(settings)
+
+
+def _runtime_database_url_problems(settings: Settings) -> list[str]:
+    """M1 S4: APP_DATABASE_URL and WORKER_DATABASE_URL, when set, get the DATABASE_URL checks (format, credentials
+    only in the user:password part, strong password). Whether they are set at all, and which role they log in as,
+    is checked against the database at start (app/db/runtime_roles.py)."""
+    import uuid
+
+    problems: list[str] = []
+    for name, value in (
+        ("APP_DATABASE_URL", settings.app_database_url),
+        ("WORKER_DATABASE_URL", settings.worker_database_url),
+    ):
+        if value is None:
+            continue
+        url_problem = _database_url_problem(value)
+        if url_problem:
+            problems.append(url_problem.replace("DATABASE_URL", name, 1))
+        elif is_weak_database_password(effective_libpq_parameters(value)["password"], _database_user_inputs(value)):
+            problems.append(
+                f"{name} uses an empty, short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) or well-known "
+                "database password."
+            )
+    try:
+        uuid.UUID(settings.deployment_tenant_id)
+    except ValueError:
+        problems.append("DEPLOYMENT_TENANT_ID must be a UUID.")
+    return problems
 
 
 def _postgres_password_problems(settings: Settings) -> list[str]:

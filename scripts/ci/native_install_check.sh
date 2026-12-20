@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # File Path: scripts/ci/native_install_check.sh
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-20T18:00:00+08:00
+# Version: v0.2
 #
 # One clean native install of the backend against an empty PostgreSQL database:
 # locked install -> migrations (twice) -> start API -> all backend test profiles.
@@ -69,11 +69,42 @@ if [ -z "$HEADS" ] || [ "$HEADS" != "$CURRENT" ]; then
   exit 1
 fi
 
+echo "== runtime database logins (M1 S4, SAI P6.10): the API runs as a member of ms_app, not as the table owner"
+# Random passwords for this run only; the logins are passed to the API process alone, not to the test processes.
+RUNTIME_SUFFIX="$(openssl rand -hex 4)"
+APP_DB_LOGIN="ms_app_ci_${RUNTIME_SUFFIX}"
+WORKER_DB_LOGIN="ms_worker_ci_${RUNTIME_SUFFIX}"
+APP_DB_PASSWORD="Rt-$(openssl rand -hex 16)-Ap"
+WORKER_DB_PASSWORD="Rt-$(openssl rand -hex 16)-Wk"
+APP_DB_LOGIN="$APP_DB_LOGIN" WORKER_DB_LOGIN="$WORKER_DB_LOGIN" APP_DB_PASSWORD="$APP_DB_PASSWORD" \
+WORKER_DB_PASSWORD="$WORKER_DB_PASSWORD" "$PY" - <<'PY'
+import os
+import psycopg2
+from psycopg2 import sql
+
+conn = psycopg2.connect(
+    host=os.environ["POSTGRES_HOST"], port=os.environ["POSTGRES_PORT"], dbname=os.environ["POSTGRES_DB"],
+    user=os.environ["POSTGRES_USER"], password=os.environ["POSTGRES_PASSWORD"],
+)
+conn.autocommit = True
+with conn.cursor() as cur:
+    for login, password, group in (
+        (os.environ["APP_DB_LOGIN"], os.environ["APP_DB_PASSWORD"], "ms_app"),
+        (os.environ["WORKER_DB_LOGIN"], os.environ["WORKER_DB_PASSWORD"], "ms_worker"),
+    ):
+        cur.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD %s IN ROLE {}").format(sql.Identifier(login), sql.Identifier(group)), (password,))
+        print(f"created {login} in {group}")
+PY
+RUNTIME_DB_ENV=(
+  "APP_DATABASE_URL=postgresql+psycopg2://${APP_DB_LOGIN}:${APP_DB_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}"
+  "WORKER_DATABASE_URL=postgresql+psycopg2://${WORKER_DB_LOGIN}:${WORKER_DB_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}"
+)
+
 echo "== unit, contract and offline known-defect profiles"
 "$PY" -m pytest -q tests/unit tests/contract tests/known_defects/test_kd_unit.py
 
 echo "== start API"
-"$PY" -m uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" > "${WORK_DIR}/api.log" 2>&1 &
+env "${RUNTIME_DB_ENV[@]}" "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" > "${WORK_DIR}/api.log" 2>&1 &
 API_PID=$!
 trap 'kill "$API_PID" 2>/dev/null || true' EXIT
 for _ in $(seq 1 60); do
@@ -83,8 +114,26 @@ for _ in $(seq 1 60); do
 done
 curl -fsS "${BASE_URL}/healthz"
 echo
+if ! grep -q "not isolated as ms_app" "${WORK_DIR}/api.log"; then
+  echo "API runs as ms_app through APP_DATABASE_URL"
+else
+  echo "the API did not run as ms_app" >&2; cat "${WORK_DIR}/api.log" >&2; exit 1
+fi
 
 echo "== integration (existing live tests) and live known-defect profiles"
+# M1 S4 (MS-BE-010): every Redis key the live profiles touch is recorded and checked for the t:{tenant_id}: prefix.
+REDIS_KEYS_FILE="${WORK_DIR}/redis-keys.txt"
+"$PY" "${ROOT}/scripts/ci/redis_tenant_prefix_check.py" --record "$REDIS_KEYS_FILE" > "${WORK_DIR}/redis-monitor.log" 2>&1 &
+MONITOR_PID=$!
+trap 'kill "$API_PID" "$MONITOR_PID" 2>/dev/null || true' EXIT
+for _ in $(seq 1 30); do
+  if grep -q recording "${WORK_DIR}/redis-monitor.log" 2>/dev/null; then break; fi
+  sleep 1
+done
 "$PY" -m pytest -q tests/test_*_live.py tests/known_defects/test_kd_live.py
+kill "$MONITOR_PID" 2>/dev/null || true
+
+echo "== Redis keys touched by the live profiles all start with t:{tenant_id}: (MS-BE-010)"
+"$PY" "${ROOT}/scripts/ci/redis_tenant_prefix_check.py" --check "$REDIS_KEYS_FILE"
 
 echo "== native install check passed"

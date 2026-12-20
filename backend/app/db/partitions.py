@@ -1,6 +1,12 @@
 # File Path: backend/app/db/partitions.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-20T18:00:00+08:00
+# Version: v0.2
+#
+# M1 S4 (SAI-MS v1.2.0-rc.3 P6.10, ms_maintenance): partitions are created and dropped only by the whitelisted
+# SECURITY DEFINER functions maint_create_partition and maint_drop_expired_partitions (migration e5e8a1b6f345).
+# Each call writes one platform audit row with its parameters and the number of affected partitions, and a new
+# partition gets row-level security and no direct privilege for any application role (access only through the
+# parent table and its policy).
 
 from datetime import UTC, datetime
 
@@ -19,36 +25,9 @@ def ensure_usage_event_partitions(engine: Engine, future_months: int = 3) -> Non
 
     with engine.begin() as conn:
         for month_start in months:
-            next_month = month_start + relativedelta(months=1)
-            partition_name = f"usage_events_{month_start.year}_{month_start.month:02d}"
-            sql = text(
-                f"""
-                CREATE TABLE IF NOT EXISTS {partition_name}
-                PARTITION OF usage_events
-                FOR VALUES FROM (:from_ts) TO (:to_ts)
-                """
-            )
-            conn.execute(sql, {"from_ts": month_start, "to_ts": next_month})
+            conn.execute(text("SELECT public.maint_create_partition(:month)"), {"month": month_start.date()})
 
 
 def drop_expired_usage_partitions(engine: Engine, retention_months: int = 12) -> None:
-    boundary_month = _month_start(datetime.now(UTC)) - relativedelta(months=retention_months)
     with engine.begin() as conn:
-        query = text(
-            """
-            SELECT tablename
-            FROM pg_tables
-            WHERE schemaname = 'public' AND tablename LIKE 'usage_events_%'
-            """
-        )
-        rows = conn.execute(query).fetchall()
-        for row in rows:
-            table_name = row[0]
-            try:
-                suffix = table_name.replace("usage_events_", "")
-                year, month = suffix.split("_")
-                table_month = datetime(int(year), int(month), 1, tzinfo=UTC)
-                if table_month < boundary_month:
-                    conn.execute(text(f"DROP TABLE IF EXISTS {table_name}"))
-            except ValueError:
-                continue
+        conn.execute(text("SELECT public.maint_drop_expired_partitions(:months)"), {"months": retention_months})

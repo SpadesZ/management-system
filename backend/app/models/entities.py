@@ -1,6 +1,9 @@
 # File Path: backend/app/models/entities.py
-# Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.5
+# Timestamp: 2026-12-20T18:00:00+08:00
+# Version: v0.6
+# M1 S3/S4: every table except the platform tables has tenant_id (SAI P6.10). The column is filled by the database
+# (default: the transaction's app.tenant_id, checked by row-level security), so the models do not map it, except
+# where the application reads it: the job tables, whose worker checks the job's tenant before running it.
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -25,7 +28,7 @@ from sqlalchemy import (
     inspect,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.db.base import Base
@@ -640,6 +643,9 @@ class BillingReconciliationIssue(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
+    # MS-BE-024 / M1 S4: ms_app and ms_worker may only INSERT into audit_logs. Without RETURNING the insert needs no
+    # SELECT privilege (the id is taken from the sequence first).
+    __table_args__ = {"implicit_returning": False}
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
@@ -690,6 +696,8 @@ class AggregationJob(Base):
     __tablename__ = "aggregation_jobs"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    # Filled by the database; read by the worker (M1 S4, P6.10: a job runs only under its own tenant).
+    tenant_id: Mapped[object | None] = mapped_column(PG_UUID(as_uuid=True), server_default=FetchedValue(), nullable=True)
     job_type: Mapped[str] = mapped_column(String(64), nullable=False)
     period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -709,6 +717,8 @@ class ExportJob(Base):
     __tablename__ = "export_jobs"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    # Filled by the database; read by the worker (M1 S4, P6.10: a job runs only under its own tenant).
+    tenant_id: Mapped[object | None] = mapped_column(PG_UUID(as_uuid=True), server_default=FetchedValue(), nullable=True)
     requester_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     export_type: Mapped[str] = mapped_column(String(64), nullable=False)
     filters_json: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)

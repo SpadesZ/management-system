@@ -1,16 +1,17 @@
 # File Path: backend/app/services/export_service.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-20T18:00:00+08:00
+# Version: v0.2
+# M1 S4 (MS-BE-010): export files are written under {EXPORT_DIR}/tenants/{tenant_id}/, the job's tenant.
 
 import csv
 import os
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.db.tenancy import current_tenant_id, tenant_file_dir
 from app.models.entities import CostLedger, ExportJob
 from app.models.enums import JobStatus
 
@@ -29,7 +30,8 @@ def create_export_job(db: Session, requester_user_id: int, export_type: str, fil
 
 def process_export_job(db: Session, job: ExportJob) -> ExportJob:
     settings = get_settings()
-    export_dir = Path(settings.export_dir)
+    tenant = job.tenant_id if job.tenant_id is not None else current_tenant_id(default_to_deployment=False)
+    export_dir = tenant_file_dir(settings.export_dir, tenant)
     export_dir.mkdir(parents=True, exist_ok=True)
 
     job.status = JobStatus.RUNNING.value
