@@ -87,26 +87,26 @@
 | MS-D11 LAVA 端點只要求登入 | High／是 | P11 OB-P01、OB-P03；SI-2「OB-P03 只給 ADMIN」 | ready（S10） |
 | MS-D14 沒有租戶實體 | High／是 | MS-BE-010 | ready（S3、S4） |
 | MS-D15 沒有虛擬 gateway key | High／是 | P6.10 `msk_{租戶標記}_…`（MS-BE-031） | blocked-by-Owner-decision（PX-14，經 MS-BE-031） |
-| MS-D18 LAVA 解密失敗當明文 | Medium／是 | MS-BE-039（憑證隔離） | ready（S2） |
-| MS-D19 稽核 `ip_address` 空、沒有讀取介面 | Medium／否 | MS-BE-023、024（M1b）、S-020 | `ip_address`：ready（S2）；讀取介面隨 M1b |
+| MS-D18 LAVA 解密失敗當明文 | Medium／是 | MS-BE-039（憑證隔離） | **done（S2，未審）** |
+| MS-D19 稽核 `ip_address` 空、沒有讀取介面 | Medium／否 | MS-BE-023、024（M1b）、S-020 | `ip_address`：**done（S2，未審）**；讀取介面隨 M1b |
 | MS-D24 前端路由守衛不看角色 | Low／否 | MS-FE-003（M1b） | ready（S12，前端） |
-| MS-D25 登入頁預填管理員帳密 | Low／否 | S-010（MS-UX-010） | ready（S2，只拿掉預填；S-010 整頁依 PX-14、PX-2） |
-| MS-D27 後端依賴已公告漏洞 18 筆 | High／是（「M1 開始時，任何客戶資料進入前」） | MS-QA-002 安全掃描 | starlette、python-multipart、orjson：ready（S2）；python-jose／ecdsa 無修正版：換套件或隨 PX-2 移除 JWT → blocked-by-Owner-decision（PX-2） |
+| MS-D25 登入頁預填管理員帳密 | Low／否 | S-010（MS-UX-010） | **done（S2，未審）**（只拿掉預填；S-010 整頁依 PX-14、PX-2） |
+| MS-D27 後端依賴已公告漏洞 18 筆 | High／是（「M1 開始時，任何客戶資料進入前」） | MS-QA-002 安全掃描 | starlette、python-multipart、orjson：**done（S2，未審）**；python-jose／ecdsa 無修正版：換套件或隨 PX-2 移除 JWT → blocked-by-Owner-decision（PX-2） |
 | MS-D28 echarts 5.x XSS | Medium／是 | MS-FE-011（M1b） | ready（S12，大版本升級） |
 | MS-D30 匯入者被填成使用者 | High／是 | C2 | ready（S7） |
 | MS-D31 可存密碼與 cookie 共享 | High／是 | C1 | ready（S6） |
-| MS-D33 pytest 8.4.2 公告 | Low／否 | MS-QA-002 | ready（S2） |
+| MS-D33 pytest 8.4.2 公告 | Low／否 | MS-QA-002 | **done（S2，未審）** |
 | MS-D35 登入無次數限制；註冊 409 洩漏 | Medium／是 | MS-BE-016、MS-BE-028 | blocked-by-Owner-decision（OC-1、PX-2；註冊部分 PX-1、K18） |
-| MS-D36 Redis 無密碼、正式檢查不看 `REDIS_URL` | Medium／是 | M0 S1 設定檢查的延伸 | ready（S2） |
-| MS-D37 未設 `APP_ENV` 預設 development（fail open） | Medium／是 | 同上 | ready（S2；會改啟動行為，改成必須明確設定，屬加嚴） |
+| MS-D36 Redis 無密碼、正式檢查不看 `REDIS_URL` | Medium／是 | M0 S1 設定檢查的延伸 | **done（S2，未審）** |
+| MS-D37 未設 `APP_ENV` 預設 development（fail open） | Medium／是 | 同上 | **done（S2，未審）**（會改啟動行為，改成必須明確設定，屬加嚴） |
 | MS-D40 MANAGER／FINANCE 看得到所有部門的審批 | Medium／是 | MS-BE-011 F M-1 | **done（S1，未審）** |
 | MS-D47 剩下的「外洩密碼清單」部分 | Medium／否 | MS-BE-012 | blocked-by-Owner-decision（O9，與 16 字元以上殘留同一個規則） |
 | MS-D78、D79 | Info／否 | MS-BE-012；D79 隨 MS-D08、D35 | D78 文件已更新；D79 隨 D08、D35 |
 | MS-D100～D102、D121、D125 16 字元以上可猜殘留 | Low／Info，否 | MS-BE-012 | blocked-by-Owner-decision（O9：Owner 已把它放 M1，但用什麼可量測規則擋，沒有定） |
 | MS-D103 staging 寫入的憑證在 production 被信任 | Info／否 | MS-BE-012 | ready（S5） |
-| MS-D106 正式模式不驗 `JWT_ALGORITHM` | Info／否 | M0 S1 設定檢查延伸 | ready（S2；PX-2 後 JWT 可能整個移除） |
+| MS-D106 正式模式不驗 `JWT_ALGORITHM` | Info／否 | M0 S1 設定檢查延伸 | **done（S2，未審）**（PX-2 後 JWT 可能整個移除） |
 | MS-D117 證明與環境無關 | Info／否 | MS-BE-012 | ready（S5） |
-| MS-D122 正式模式開著 `/docs`、`/redoc` | Low／否 | — | ready（S2：正式類環境關閉，屬加嚴） |
+| MS-D122 正式模式開著 `/docs`、`/redoc` | Low／否 | — | **done（S2，未審）**（正式類環境關閉，屬加嚴） |
 | MS-D127 部門 `parent_id` 可成環，範圍查詢 `UNION ALL` 不會結束（本批新登記） | Low／否 | MS-BE-011 資料範圍 | 查詢端 **done（S1，未審）**；寫入端拒絕成環 ready（建議隨 S-023B 組織結構，M1b） |
 
 ## 3. 批次順序（slices）
@@ -116,7 +116,7 @@
 | 批 | 內容 | 需求／缺陷 | 狀態 |
 | --- | --- | --- | --- |
 | S1 | M1 先修項：審批範圍（F M-1）、compose 埠綁定靜態檢查、部門成環 | MS-BE-011（F M-1）、MS-BE-045、MS-D40、MS-D127 | **本分支已做** |
-| S2 | M1 開始時的安全小修：依賴升級（不含 python-jose）、`APP_ENV` 必須明確、Redis 正式檢查、`JWT_ALGORITHM` 白名單、正式模式關 `/docs`、稽核 IP、LAVA 解密、登入頁不預填 | MS-D27（部分）、D33、D36、D37、D106、D122、D19（IP）、D18、D25 | ready |
+| S2 | M1 開始時的安全小修：依賴升級（不含 python-jose）、`APP_ENV` 必須明確、Redis 正式檢查、`JWT_ALGORITHM` 白名單、正式模式關 `/docs`、稽核 IP、LAVA 解密、登入頁不預填 | MS-D27（部分）、D33、D36、D37、D106、D122、D19（IP）、D18、D25 | **已做**（分支 `m1-s2-hardening`，從 `cec588a` 開出；內容見 `docs/Known_Defects.md` 各列的「M1 第二批」說明） |
 | S3 | 租戶資料層：`tenants`＋預設租戶、每張租戶表加 `tenant_id`（expand）、程式帶 `app.tenant_id`、分批回填、快照比對；遷移測試框架（空庫＋10 萬列） | MS-BE-010（P6.10 步驟 0～5）、MS-BE-020、MS-D14 | ready |
 | S4 | 資料庫角色與 RLS：`ms_migrator`／`ms_app`／`ms_worker`／`ms_maintenance`／`ms_platform`，`FORCE ROW LEVEL SECURITY`、分區權限、維運函式；Redis 與檔案路徑租戶前綴 | MS-BE-010（步驟 7、8）、MS-BE-027（DB 角色部分）、SI-3 | ready（依 S3） |
 | S5 | 身分的非相依部分：MS-BE-012 24 組重驗、staging／證明與環境綁定、沒有主管時不得自我核准 | MS-BE-012、MS-D103、D117、D09 | ready |

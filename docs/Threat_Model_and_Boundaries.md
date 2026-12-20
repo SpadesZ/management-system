@@ -12,7 +12,7 @@
 | AI 助理（`/assistant/chat`） | 用 LAVA 綁定的供應商金鑰回答問題 | 受信任；目前不經預算（MS-D10） |
 | Worker | 背景工作（匯出等），與後端共用程式與資料庫 | 受信任 |
 | PostgreSQL | 所有業務資料、成本帳、稽核紀錄、加密後的供應商金鑰 | 受信任 |
-| Redis | 速率限制等暫存資料 | 受信任，不存帳務真相；目前沒有密碼，compose 只綁 127.0.0.1（MS-D36） |
+| Redis | 速率限制等暫存資料 | 受信任，不存帳務真相；compose 只綁 127.0.0.1，M1 第二批起要密碼（`--requirepass`），正式類環境的 `REDIS_URL` 必須帶強密碼（MS-D36） |
 | 外部 LLM 供應商 | 回傳答案與用量；可能失敗、逾時、重複計費 | 不受信任（回應內容與用量都要驗證） |
 
 信任邊界：
@@ -40,13 +40,13 @@
 | 惡意或出錯的併發客戶端 | 同時送大量請求 | 預留未計入、沒有鎖，可一起超支 | MS-D01 | M2 |
 | 供應商異常 | 逾時、錯誤、重複回應 | 不可重試的錯誤被重送，可能重複計費 | MS-D04 | M3（M2 故障注入） |
 | 部署者設定錯誤 | 用範例 `.env` 上線 | 預設密鑰被猜到、JWT 可偽造 | MS-D05、D06、D12 | M0（已修） |
-| 部署者設定錯誤 | 原生部署時漏設 `APP_ENV` | 預設 development，所有正式檢查都不跑（容器映像已預設 production） | MS-D37 | M1 |
-| 同網段的人 | 連到 compose 對外的資料庫、Redis 埠 | 用範例密碼連 DB、改寫或清空無密碼的 Redis | MS-D36（埠已改綁 127.0.0.1；Redis 密碼與正式檢查 `REDIS_URL` 未做） | M0（埠）／M1 |
-| 供應鏈 | 依賴套件被竄改或有漏洞 | 建置時拿到不同套件；已知漏洞 | MS-D07（已修）、D27、D28、D29、D33、D38 | M0／M1／M5 |
+| 部署者設定錯誤 | 原生部署時漏設 `APP_ENV` | 預設 development，所有正式檢查都不跑（容器映像已預設 production） | MS-D37（M1 第二批已修，待審：沒設 `APP_ENV` 一律拒絕啟動） | M1 |
+| 同網段的人 | 連到 compose 對外的資料庫、Redis 埠 | 用範例密碼連 DB、改寫或清空無密碼的 Redis | MS-D36（埠已改綁 127.0.0.1；Redis 密碼與正式檢查 `REDIS_URL` 在 M1 第二批已修，待審） | M0（埠）／M1 |
+| 供應鏈 | 依賴套件被竄改或有漏洞 | 建置時拿到不同套件；已知漏洞 | MS-D07（已修）、D27（M1 第二批只剩 python-jose／ecdsa，等 PX-2）、D28、D29、D33（M1 第二批已修）、D38 | M0／M1／M5 |
 | 記錄或匯入用量的人（ADMIN／FINANCE／MANAGER、匯入流程） | 建立沒有指定使用者的用量事件 | 供應商只給彙總用量時，系統把用量歸到記錄者名下：捏造個人歸屬，可能誤判員工用量或分攤成本 | MS-D30 | M1 |
 | 其他部門的 MANAGER／FINANCE | 讀審批列表 | 看到其他部門員工的審批申請與理由 | MS-D40（M1 第一批已修，待審） | M1 |
 | 取得 AI 帳號授權的員工、授權他人的管理者 | 在帳號上存登入密碼或 cookie，再授權給多人 | 多人共用同一組帳號憑證：違反供應商條款、無法個人歸屬、離職後憑證仍在流通 | MS-D31 | M1（需 Owner 決定） |
-| 取得資料庫存取的人 | 讀資料表 | 讀到 LAVA 明文金鑰（相容回退） | MS-D18 | M1 |
+| 取得資料庫存取的人 | 讀資料表 | 讀到 LAVA 明文金鑰（相容回退） | MS-D18（M1 第二批已修，待審：解不開的值不再當明文使用；已存成明文的列在資料庫裡仍是明文，要由 ADMIN 重新輸入） | M1 |
 
 ## 4. M0 已落實的控制
 
@@ -61,7 +61,7 @@
   第五輪（Owner 2026-12-18 決定，詳見 `docs/M0_S1_Root_Cause.md` 第 9 節，MS-D108～D109）：ADMIN 角色的密碼至少 16 字元，加在所有既有規則之後；在正式啟動的 `DEFAULT_ADMIN_PASSWORD`、建立、改密碼、改角色為 ADMIN、CLI、正式登入檢查。信任邊界的改變：伺服器看不出 hash 的長度，所以只有在明文檢查過時寫入、以 `JWT_SECRET_KEY` 衍生金鑰綁定目前 hash 的證明（`users.admin_rule_attestation`），才讓正式環境的 ADMIN 請求通過；SQL 改寫或複製的值無效。限制：長度不等於強度，16 字元以上的估計殘留仍在（MS-D100～D102）。
   第六輪（第 10 輪審核 S、T 之後，詳見 `docs/M0_S1_Root_Cause.md` 第 10 節，MS-D110～D117）：長度規則的「字元」改由 `app/core/password_characters.py` 定義（看不見的字與空白不算、以保守的字形群計算、原文與正規化取最少），一個碼位不會被算成多個（MS-D110）、看不見的填充字元不補長度（MS-D111）；所有角色的密碼都不能含未指派、私用區或 Unicode 14.0 之後的碼位，判斷不依 Python 版本（MS-D112）。信任邊界的改變：登入簽 token 時只用與驗證過的 hash 一起讀到的憑證版本，證明只在資料列仍是那個 hash 時寫入（MS-D114）；改帳號的 API 與 CLI 鎖住資料列，同一帳號的並行更新不能各自以舊狀態通過檢查（MS-D115）。殘留：證明與環境無關（MS-D117，M1）。
   API、worker、Alembic migration 都在載入其他模組前檢查，被拒時只印說明、結束碼 1；設定格式錯誤（pydantic 驗證失敗）也一樣，只列設定名稱。Alembic 只用通過檢查的設定物件的 `database_url`，不另外讀環境變數。
-  `APP_ENV` 沒設時預設 development 並記 warning（MS-D37）；後端容器映像預設 `APP_ENV=production`。
+  `APP_ENV` 沒設時預設 development 並記 warning（MS-D37）；後端容器映像預設 `APP_ENV=production`。M1 第二批起沒設 `APP_ENV` 一律拒絕啟動；正式類環境另外檢查 `REDIS_URL`（MS-D36）與 `JWT_ALGORITHM`（只限 HS256／HS384／HS512，MS-D106），且不提供 `/docs`、`/redoc`、`/openapi.json`（MS-D122）；稽核紀錄記錄請求的對端位址（MS-D19，位址由 ASGI 伺服器決定，反向代理後面要設 `--forwarded-allow-ips`）。
 - Docker Compose 把 PostgreSQL、Redis、backend、frontend 都綁在 127.0.0.1（MS-D36、MS-D39）；backend 與 frontend 要開到區網必須刻意設定 `COMPOSE_BIND_ADDRESS`。
 - 主金鑰格式錯誤：正式環境拒絕；開發環境推導並記警告。
 - CORS 來源改由 `CORS_ALLOWED_ORIGINS` 設定；不再允許 credentials（前端只用 Bearer token）。

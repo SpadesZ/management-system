@@ -57,6 +57,8 @@ Until the Owner accepts M0, the latest M0 code, with the S1 root-cause fixes, is
 
 Put the first generated value in `MASTER_ENCRYPTION_KEY` and the second in `JWT_SECRET_KEY` in `.env`. Keep `GATEWAY_MOCK_PROVIDER=true` for the local demo.
 
+Since M1 slice S2 the backend refuses to start when `APP_ENV` is not set (MS-D37), and the Compose Redis requires a password (MS-D36). A `.env` copied from an older `.env.example` must add `REDIS_PASSWORD` and put the same password in `REDIS_URL` (`redis://:<password>@redis:6379/0`); copy the two lines from the current `.env.example`.
+
 ```powershell
 docker compose up -d --build
 python -m unittest discover -s backend/tests -p "test_smoke_live.py" -v
@@ -64,7 +66,7 @@ python -m unittest discover -s backend/tests -p "test_smoke_live.py" -v
 
 On macOS or Linux use `python3` in the second command.
 
-Open [the app](http://localhost:5173) or [API docs](http://localhost:18001/docs). The seed login is `admin@example.com` / `ChangeThisPassword!`; change it before using the app with real data. A development database is not a production database: in development anyone can sign in with that published password, so nothing written there is trusted in production. When the same database is later started with `APP_ENV=production`, the seed account is moved to the `DEFAULT_ADMIN_PASSWORD` from `.env` (if it still has the example password), and any other active account, of any role, that still has a public example password stops the start. Every other account whose password was set in development (or before this was recorded), however strong, gets no token in production (HTTP 403 `AUTH_PASSWORD_CHANGE_REQUIRED`); the start lists these accounts. To promote one, set its password in production: `python -m app.cli reset-password --email <email>` run with the production settings (`docker compose run --rm backend ...`), or an admin who signed in in production. In production every sign-in is also checked against the password policy: an account whose password is weak gets the same 403 until it is reset (see 帳號密碼與角色 below).
+Open [the app](http://localhost:5173) or [API docs](http://localhost:18001/docs) (development only: with `APP_ENV=production` or `staging` the API serves no `/docs`, `/redoc` or `/openapi.json`, MS-D122). The seed login is `admin@example.com` / `ChangeThisPassword!`; change it before using the app with real data. A development database is not a production database: in development anyone can sign in with that published password, so nothing written there is trusted in production. When the same database is later started with `APP_ENV=production`, the seed account is moved to the `DEFAULT_ADMIN_PASSWORD` from `.env` (if it still has the example password), and any other active account, of any role, that still has a public example password stops the start. Every other account whose password was set in development (or before this was recorded), however strong, gets no token in production (HTTP 403 `AUTH_PASSWORD_CHANGE_REQUIRED`); the start lists these accounts. To promote one, set its password in production: `python -m app.cli reset-password --email <email>` run with the production settings (`docker compose run --rm backend ...`), or an admin who signed in in production. In production every sign-in is also checked against the password policy: an account whose password is weak gets the same 403 until it is reset (see 帳號密碼與角色 below).
 
 Upgrading to this version signs everyone out: every access token now carries the `APP_ENV` it was issued in and the account's credential version, and a token without them, from an earlier release, is refused (HTTP 401). Log in again after the upgrade. A token is also refused after the account's password, role or status changes, and a token issued in development is refused in production. In production `JWT_EXPIRE_MINUTES` must be from 1 to 1440.
 
@@ -122,7 +124,7 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 4. 啟動
    - `docker compose up -d --build`
 4. 開啟
-   - Backend: `http://localhost:18001/docs`
+   - Backend: `http://localhost:18001/docs`（只有開發類環境；正式類環境不提供 `/docs`、`/redoc`、`/openapi.json`，MS-D122）
    - Frontend: `http://localhost:5173`
 
 ### 最小驗收測試（Smoke）
@@ -144,7 +146,10 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 - 常見字清單（`backend/app/core/config.py` 的 `COMMON_PASSWORD_BASE_WORDS`）：`password`、`admin`、`changeme`、`welcome`、`qwerty`、`letmein`、`llm_finops`、`postgres`、`root`、`secret`，修正循環 4 加上外洩密碼清單最常見的 `supersecret`、`iloveyou`、`monkey`、`dragon`、`sunshine`、`princess`、`football`、`baseball`、`master`、`shadow`、`superman`、`trustno`。比對方式：密碼轉小寫、去掉所有數字與符號後（仿字與全形字先換回字母），**整個**等於清單中的字就拒絕（`Password2024!`、`Welcome#2026`、`P@ssw0rd2024!` 拒絕）；修正循環 5 起，清單中 5 個字母以上的字再多最多 3 個字母、或改一個字母也拒絕（`Welcome@2026x`、`P@ssw0rd123x`），多 4 個字母以上就不算（例如清單字放在一個長得多的通行句裡）。清單刻意很短，只擋最常見的選擇；不在清單上的常見字（例如 `Batman-2026!`、`Summer2026!!`）由 zxcvbn 強度估計擋下（2026-12-16 起，MS-D47 已修）。zxcvbn（`zxcvbn==4.5.0`，MIT、純 Python、離線）內含常見密碼、英文字、姓名、日期、鍵盤樣式的估計，不連網
 - `CORS_ALLOWED_ORIGINS` 每個來源都必須是 `https://host[:port]`，主機名稱的每一段都要是合法標籤（英數字與連字號、1～63 字元、不以連字號開頭或結尾，所以 `https://.`、`https://..`、`https://a..b` 都拒絕）；不接受 `*`、`null`、萬用字元、路徑或 `http://`（留空 = 不開放跨來源）
 - `JWT_EXPIRE_MINUTES` 必須是 1～1440（24 小時）：token 在到期前只有改密碼、改角色、停用帳號才會失效
+- `REDIS_URL`（M1 第二批，MS-D36）必須是 `redis://` 或 `rediss://`、有主機、帶 Redis 密碼（Redis AUTH），密碼套用上面資料庫密碼的規則；不能用查詢參數帶 `password`、`username`（redis-py 會用它覆蓋網址裡被檢查的密碼）；`rediss://` 的 `ssl_cert_reqs` 只能是 `required`。密碼含 `@ / : % #` 時要百分比編碼。Redis 伺服器本身也要設 `requirepass`（compose 由 `REDIS_PASSWORD` 設定）
+- `JWT_ALGORITHM`（M1 第二批，MS-D106）只能是 `HS256`、`HS384`、`HS512`，大小寫與空白都要完全相同（密鑰是共用的，只有 HMAC 適用）
 - 不認得的 `APP_ENV` 也會被拒絕
+- 正式類環境另外不提供 API 文件：`/docs`、`/redoc`、`/openapi.json` 都回 404（M1 第二批，MS-D122）
 
 第 8 輪後（第三輪根因修正，2026-12-17）再加兩條，同樣在原有規則之後：④ 其他寫法：以上的字詞規則也套用在去掉重音的寫法（`Coração`→`Coracao`、`Straße`→`Strasse`）、把其他文字的仿字（西里爾、希臘、亞美尼亞字母裡長得像拉丁字母的字）換成拉丁字母的寫法上；已知字、外洩清單與下一條的組合估計也比對反過來寫的字（`nimdA-metsyS-2026`）；⑤ 組合估計：密碼拆成字母段、數字段、符號段，字母段用 zxcvbn 字典的排名（已知字算第 1 名、反寫的字排名乘 2），年份、兩位數、分隔符各有固定的猜測數，全部相乘再乘 10（樣式選擇），也必須至少 10^12，否則拒絕（規則名 `common_words`，例：兩個常見字加分隔符加年份）。任何一條規則本身出錯時，密碼一律拒絕（`check_failed`，只記錯誤類型，不記密碼），不會回 500 或印 traceback。
 
@@ -183,10 +188,12 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 - 改 `DEFAULT_ADMIN_EMAIL` 後，種子會用下一個沒人用的員工編號（`ADMIN0002`…）建立新管理員（MS-D61）。種子管理員只會是 ADMIN 帳號：email 只差大小寫的其他角色帳號不會被當成種子管理員，也不會被改密碼。
 
 `APP_ENV` 的預設與 `test`：
-- 沒有設定 `APP_ENV`（環境變數、`.env` 都沒有）時，預設是 `development`，**不做任何正式環境檢查**；啟動時會記一筆 warning「APP_ENV is not set」。這是為了讓本機開發與 CI 不用多設變數；要求一定要設 `APP_ENV` 會改變現有行為，登記為已知缺陷 MS-D37（M1 處理）。
+- 沒有設定 `APP_ENV`（環境變數、`.env` 都沒有）時，API、worker、Alembic 與 CLI 都拒絕啟動，訊息「APP_ENV is not set」、結束碼 1（M1 第二批，MS-D37；之前是預設 `development`、不做任何正式環境檢查）。本機開發與 CI 要明確設 `APP_ENV=development`（`.env.example` 與 `scripts/ci/native_install_check.sh` 都有設）。
 - 同一個設定以只差大小寫的名稱設定兩次且值不同（例如 `APP_ENV=production` 與 `app_env=development`）時，一律拒絕啟動、結束碼 1，只列設定名稱（MS-D95）；環境變數與 `.env` 各自檢查，兩者之間環境變數優先。
 - 部署時一定要明確設 `APP_ENV=production`（或 `staging`）。後端容器映像已預設 `APP_ENV=production`，所以容器沒給 `APP_ENV` 時會做檢查。
-- `test` 只有在明確設定時才會出現（預設永遠是 `development`），與 `development`、`dev`、`local` 一樣不做檢查，只能用在開發機或 CI，不能用在任何部署。
+- `test` 只有在明確設定時才會出現，與 `development`、`dev`、`local` 一樣不做檢查，只能用在開發機或 CI，不能用在任何部署。
+
+稽核紀錄的來源位址：`audit_logs.ip_address`（M1 第二批，MS-D19）是 ASGI 伺服器回報的對端位址；CLI、worker 等請求以外的寫入是空的。uvicorn 預設只在對端是 127.0.0.1 時採用 `X-Forwarded-For`；放在其他主機的反向代理後面時，用 `--forwarded-allow-ips` 指定代理的位址，否則記到的是代理的位址。
 
 ### 測試與 CI
 支援環境矩陣：Python 3.11／3.12／3.13 × PostgreSQL 15／16／17（原生安裝），Docker Compose 全套，前端 Node 20／22。CI 設定在 `.github/workflows/ci.yml`。
@@ -209,7 +216,7 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 - 前端：在 `frontend` 執行 `node ../scripts/ci/npm_audit_gate.mjs security/npm-audit-allowlist.txt`，掃正式依賴（`npm audit --omit=dev`），不在 `frontend/security/npm-audit-allowlist.txt` 的 high／critical 公告會讓 CI 失敗；moderate 以下只列出。開發依賴不掃、moderate 不擋，但 compose 的前端映像目前安裝了開發依賴（MS-D13），這個缺口登記為 MS-D38。
 - 秘密掃描：CI 的 gitleaks 映像以 digest 固定（`ghcr.io/gitleaks/gitleaks:v8.28.0@sha256:cdbb7c95…`）。
 - 新公告出現時：升級套件，或先登記到 `docs/Known_Defects.md` 再把 ID 加進對應的允許清單。
-- 最近一次掃描輸出：`docs/evidence/pip-audit-2026-12-11.txt`、`docs/evidence/npm-audit-2026-12-11.txt`。
+- 最近一次掃描輸出：`docs/evidence/pip-audit-2026-12-20.txt`（M1 第二批升級後，只剩 MS-D27 的 python-jose／ecdsa 兩筆；升級前是 `docs/evidence/pip-audit-2026-12-11.txt`）、`docs/evidence/npm-audit-2026-12-11.txt`。
 
 ### 備份與還原（營運）
 1. 建立 15 分鐘備份排程（Windows Task Scheduler）
