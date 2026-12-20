@@ -1,13 +1,12 @@
 # File Path: backend/tests/known_defects/test_kd_unit.py
-# Timestamp: 2026-12-12T18:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.5
 # Known-defect reproductions that need no running services.
 # Each test passes while the defect exists. See tests/known_defects/README.md.
 
 import asyncio
 import sys
 from decimal import Decimal
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -145,13 +144,6 @@ def test_kd_ms_d17_cached_and_reasoning_tokens_are_dropped(monkeypatch):
     assert result.input_tokens == 100
     assert not hasattr(result, "cached_input_tokens")
     assert not hasattr(result, "reasoning_tokens")
-
-
-def test_kd_ms_d18_lava_decrypt_returns_plaintext_when_flagged_encrypted():
-    """MS-D18: a value flagged as encrypted but not decryptable is returned as plaintext."""
-    from app.api.routers.lava import _decrypt_api_key_value
-
-    assert _decrypt_api_key_value("sk-plain-legacy-key", True) == "sk-plain-legacy-key"
 
 
 BUDGET_CONTROL_FUNCTIONS = ("evaluate_budget", "create_reservation", "settle_reservation", "release_reservation")
@@ -363,46 +355,3 @@ def test_kd_ms_d32_cost_aggregates_ignore_currency(monkeypatch):
     assert summary["total_cost_usd"] == Decimal("7")
     assert "cost_ledger" in Base.metadata.tables
     assert not [name for name in Base.metadata.tables if "fx" in name or "exchange" in name or "rate" in name]
-
-
-def test_kd_ms_d36_production_settings_accept_a_redis_url_without_password(monkeypatch, tmp_path):
-    """MS-D36: production validation never looks at REDIS_URL; compose runs Redis without a password."""
-    import secrets as _secrets
-
-    from cryptography.fernet import Fernet
-
-    from app.core.config import Settings, find_insecure_settings
-
-    monkeypatch.chdir(tmp_path)
-    for name in ("POSTGRES_PASSWORD", "REDIS_URL", "DATABASE_URL"):
-        monkeypatch.delenv(name, raising=False)
-    settings = Settings(
-        app_env="production",
-        debug=False,
-        jwt_secret_key=_secrets.token_urlsafe(48),
-        master_encryption_key=Fernet.generate_key().decode("ascii"),
-        default_admin_password="Tr4il-Mix-Orbit-91",
-        database_url="postgresql+psycopg2://llm_finops:Tr4il-Mix-Orbit-91@db:5432/llm_finops",
-        cors_allowed_origins="https://finops.example.com",
-        redis_url="redis://redis:6379/0",
-    )
-    # Correct behaviour: production refuses a REDIS_URL without credentials (or without TLS off-host).
-    assert find_insecure_settings(settings) == []
-    compose = (Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(encoding="utf-8")
-    redis_service = compose.split("\n  redis:\n", 1)[1].split("\n  backend:\n", 1)[0]
-    assert "requirepass" not in redis_service
-
-
-def test_kd_ms_d37_missing_app_env_means_development_and_skips_every_check(monkeypatch, tmp_path):
-    """MS-D37: without APP_ENV the settings are development (fail open): example secrets only log warnings."""
-    from app.core.config import Settings, validate_runtime_settings
-
-    monkeypatch.chdir(tmp_path)  # no .env
-    for name in ("APP_ENV", "DEBUG", "JWT_SECRET_KEY", "MASTER_ENCRYPTION_KEY", "DEFAULT_ADMIN_PASSWORD"):
-        monkeypatch.delenv(name, raising=False)
-    settings = Settings()
-    # Correct behaviour: APP_ENV is required (or unset means production) outside the container image.
-    assert validate_runtime_settings(settings) is settings
-    assert settings.app_env == "development"
-    assert settings.is_production_like is False
-

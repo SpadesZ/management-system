@@ -1,6 +1,6 @@
 # File Path: backend/app/core/config.py
-# Timestamp: 2026-12-18T02:00:00+08:00
-# Version: v0.9
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.10
 
 import base64
 import gzip
@@ -88,6 +88,13 @@ MIN_MASTER_KEY_TEXT_BYTES = 28
 MAX_DOMINANT_CHAR_SHARE = 0.5
 # A JWT secret whose smallest repeating block is at most half its length (e.g. "abcdefgh" * 4) is also
 # rejected, see _smallest_period().
+# M1 slice S2 (MS-D106): JWT_ALGORITHM outside development is one of these, written exactly so. The secret is
+# shared, so only HMAC algorithms apply; "none" and asymmetric algorithms are refused.
+ALLOWED_JWT_ALGORITHMS = ("HS256", "HS384", "HS512")
+# M1 slice S2 (MS-D36): REDIS_URL outside development. redis-py also reads credentials from query parameters
+# (?password=, ?username=), which would bypass the check of the URL password, so those are refused.
+REDIS_URL_SCHEMES = ("redis", "rediss")
+REDIS_URL_CREDENTIAL_PARAMS = frozenset({"password", "username"})
 CORS_PRODUCTION_ORIGIN = re.compile(r"https://(?P<host>[^/:@\s]+)(?::(?P<port>[0-9]{1,5}))?")
 # One DNS label: letters, digits and hyphens, 1-63 characters, no hyphen at either end.
 HOST_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
@@ -1423,6 +1430,45 @@ def _postgres_password_problems(settings: Settings) -> list[str]:
     return []
 
 
+def _redis_url_problem(redis_url: str) -> str | None:
+    """M1 slice S2 (MS-D36): outside development Redis must require a password (Redis AUTH). The URL is read with
+    redis-py's own parser, so the check sees the password the client will really send. Messages name the setting,
+    never the value."""
+    from urllib.parse import parse_qs, unquote, urlsplit
+
+    from redis.connection import parse_url
+
+    invalid = (
+        "REDIS_URL must be redis://[user]:password@host:port/db or rediss://[user]:password@host:port/db with a "
+        "password (Redis AUTH); a password with @ / : % # must be percent-encoded."
+    )
+    try:
+        split = urlsplit(redis_url.strip())
+        scheme = split.scheme.lower()
+        if scheme not in REDIS_URL_SCHEMES or not split.hostname:
+            return invalid
+        query_keys = {key.strip().casefold() for key in parse_qs(split.query, keep_blank_values=True)}
+        if query_keys & REDIS_URL_CREDENTIAL_PARAMS:
+            return "REDIS_URL must not set credentials as query parameters (password, username); put them in the URL."
+        if scheme == "rediss":
+            cert_reqs = [value.strip().casefold() for value in parse_qs(split.query).get("ssl_cert_reqs", [])]
+            if any(value != "required" for value in cert_reqs):
+                return "REDIS_URL must not turn off TLS certificate checks (ssl_cert_reqs other than required)."
+        effective = parse_url(redis_url.strip())
+    except (ValueError, TypeError):
+        return invalid
+    password = effective.get("password")
+    if not password or password != unquote(split.password or ""):
+        return invalid
+    user_inputs = tuple(str(part) for part in (effective.get("username"), effective.get("host")) if part)
+    if is_weak_database_password(password, user_inputs):
+        return (
+            f"REDIS_URL uses a short (under {MIN_DATABASE_PASSWORD_LENGTH} characters) or well-known Redis password "
+            "(the same rules as the database password)."
+        )
+    return None
+
+
 def _valid_host(host: str) -> bool:
     """Every dot-separated label is a valid DNS label (no empty labels, so "." and ".." are rejected)."""
     return len(host) <= 253 and all(HOST_LABEL.fullmatch(label) for label in host.split("."))
@@ -1467,6 +1513,13 @@ def find_insecure_settings(settings: Settings) -> list[str]:
 
     problems.extend(_database_password_problems(settings))
 
+    if settings.jwt_algorithm not in ALLOWED_JWT_ALGORITHMS:
+        problems.append(f"JWT_ALGORITHM must be one of {', '.join(ALLOWED_JWT_ALGORITHMS)}.")
+
+    redis_problem = _redis_url_problem(settings.redis_url)
+    if redis_problem:
+        problems.append(redis_problem)
+
     if not MIN_JWT_EXPIRE_MINUTES <= settings.jwt_expire_minutes <= MAX_JWT_EXPIRE_MINUTES:
         problems.append(
             f"JWT_EXPIRE_MINUTES must be from {MIN_JWT_EXPIRE_MINUTES} to {MAX_JWT_EXPIRE_MINUTES} (24 hours); an "
@@ -1480,16 +1533,18 @@ def find_insecure_settings(settings: Settings) -> list[str]:
     return problems
 
 
+APP_ENV_NOT_SET = (
+    "APP_ENV is not set. Set it explicitly: production or staging for any deployment; development, dev, local "
+    "or test only on a developer machine or in CI."
+)
+
+
 def validate_runtime_settings(settings: Settings) -> Settings:
     if "app_env" not in settings.model_fields_set:
-        # APP_ENV came from neither the environment, .env nor an argument (known defect MS-D37). Development
-        # stays the default so local runs and CI keep working, but say loudly that no check ran. The backend
-        # container image sets APP_ENV=production, so an image started without APP_ENV is checked.
-        logger.warning(
-            "APP_ENV is not set; using the default 'development', which skips the production checks of "
-            "secrets, DEBUG, database password and CORS. Set APP_ENV explicitly (production or staging for "
-            "any deployment; development, dev, local or test only on a developer machine or in CI)."
-        )
+        # M1 slice S2 (MS-D37): APP_ENV came from neither the environment, .env nor an argument. Until M0 this
+        # meant development with a warning, which skipped every production check (fail open); now the start is
+        # refused. The backend container image sets APP_ENV=production, compose and CI set it explicitly.
+        raise InsecureConfigurationError("(not set)", [APP_ENV_NOT_SET])
     if not settings.is_production_like:
         if _same_text(settings.jwt_secret_key, DEFAULT_JWT_SECRET_KEY) or not is_valid_fernet_key(
             settings.master_encryption_key

@@ -1,10 +1,11 @@
 // File Path: scripts/ci/check_frontend_dist.mjs
-// Timestamp: 2026-12-11T00:00:00+08:00
-// Version: v0.1
+// Timestamp: 2026-12-20T16:00:00+08:00
+// Version: v0.2
 //
 // Smoke check of the BUILT frontend (audit M-3): load dist/index.html and the module entry it
 // references into a jsdom window, open "/" without a token, and require that the router lands on
-// /login and renders the login form (email + password inputs, login button).
+// /login and renders the login form (email + password inputs, login button). Since M1 slice S2 (MS-D25) both
+// inputs must start empty: the built page must not carry the seed administrator's login.
 // Offline: no backend is needed. Network calls are not expected on the login page; any that are
 // made fail harmlessly.
 //
@@ -96,11 +97,13 @@ console.log(`entry: ${entries[0]}`);
 console.log(`final path: ${win.location.pathname}`);
 console.log(`email input: ${email ? `type=${email.type}` : "missing"}`);
 console.log(`password input: ${password ? `type=${password.type}` : "missing"}`);
+console.log(`inputs empty: ${Boolean(email && password && email.value === "" && password.value === "")}`);
 console.log(`buttons: ${JSON.stringify(buttons)}`);
 
 if (win.location.pathname !== "/login") fail(`router ended on ${win.location.pathname}, expected /login`);
 if (!email) fail("no Email input in the login form");
 if (!password || password.type !== "password") fail("no password-type input in the login form");
+if (email.value !== "" || password.value !== "") fail("the login form is prefilled (MS-D25)");
 if (!text.includes("LLM FinOps")) fail("login card title not rendered");
 if (!buttons.includes("登入")) fail("login button not rendered");
 if (pageErrors.length) fail(`page errors: ${pageErrors.join(" | ")}`);

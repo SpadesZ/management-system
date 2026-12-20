@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # File Path: scripts/ci/compose_check.sh
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.3
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.4
 #
 # Clean Docker Compose install: build images from the lockfiles, start the stack on empty
 # volumes, run the live test profiles, then prove production mode refuses example settings.
@@ -79,6 +79,20 @@ for SERVICE_PORT in "postgres 5432" "redis 6379" "backend 8000" "frontend 5173";
   esac
 done
 
+echo "== Redis refuses commands without the password (M1 slice S2, MS-D36)"
+NOAUTH_OUTPUT="$("${COMPOSE[@]}" exec -T redis sh -c 'env -u REDISCLI_AUTH redis-cli ping' 2>&1 || true)"
+echo "without password: ${NOAUTH_OUTPUT}"
+if ! grep -q "NOAUTH" <<< "$NOAUTH_OUTPUT"; then
+  echo "Redis answered a command without authentication" >&2
+  exit 1
+fi
+AUTH_OUTPUT="$("${COMPOSE[@]}" exec -T redis redis-cli ping 2>&1)"
+echo "with password: ${AUTH_OUTPUT}"
+if [ "$AUTH_OUTPUT" != "PONG" ]; then
+  echo "Redis did not answer with the password from .env" >&2
+  exit 1
+fi
+
 echo "== live test profiles against the compose stack"
 cd backend
 BASE_URL="http://127.0.0.1:${BACKEND_PORT}" POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="${POSTGRES_HOST_PORT}" \
@@ -100,8 +114,11 @@ fi
 # (M0 gate S1; repair cycle 3: ?password=, repair cycle 4: keys with spaces or control characters, and a
 # fullwidth example password that PostgreSQL's SASLprep turns back into llm_finops).
 STRONG_DB_PASSWORD="Tr4il-Mix-Orbit-$(openssl rand -hex 6)"
+# M1 slice S2 (MS-D36): production also checks REDIS_URL, so the runs below give a strong one unless the run is
+# about REDIS_URL.
+STRONG_REDIS_URL="redis://:Rk7-Ember-Kite-$(openssl rand -hex 8)@redis:6379/0"
 refuse_database_url() {
-  local label="$1" database_url="$2" expected="$3" output status
+  local label="$1" database_url="$2" expected="$3" redis_url="${4:-${STRONG_REDIS_URL}}" output status
   echo "== production mode must refuse DATABASE_URL: ${label}"
   set +e
   output="$("${COMPOSE[@]}" run --rm --no-deps \
@@ -112,17 +129,18 @@ refuse_database_url() {
     -e POSTGRES_PASSWORD="${STRONG_DB_PASSWORD}" \
     -e CORS_ALLOWED_ORIGINS=https://finops.example.com \
     -e DATABASE_URL="${database_url}" \
+    -e REDIS_URL="${redis_url}" \
     backend 2>&1)"
   status=$?
   set -e
-  echo "$output" | grep -v "${STRONG_DB_PASSWORD}" | tail -6
+  echo "$output" | grep -v -e "${STRONG_DB_PASSWORD}" -e "${STRONG_REDIS_URL}" | tail -6
   if [ "$status" -ne 1 ] || ! echo "$output" | grep -q "${expected}"; then
     echo "DATABASE_URL (${label}) was not refused with exit code 1 (got ${status})" >&2
     exit 1
   fi
   if [ "$(echo "$output" | grep -c "^ *- ")" -ne 1 ]; then
     echo "expected exactly one refused setting in the output" >&2
-    echo "$output" | grep -v "${STRONG_DB_PASSWORD}" >&2
+    echo "$output" | grep -v -e "${STRONG_DB_PASSWORD}" -e "${STRONG_REDIS_URL}" >&2
     exit 1
   fi
 }
@@ -136,4 +154,8 @@ FULLWIDTH_EXAMPLE="$("$PY" -c 'import urllib.parse;print(urllib.parse.quote("ｌ
 refuse_database_url "fullwidth example password with soft hyphens" \
   "postgresql+psycopg2://llm_finops:${FULLWIDTH_EXAMPLE}@postgres:5432/llm_finops" \
   "DATABASE_URL uses an empty, short"
+# The only refused setting is the REDIS_URL of .env.example (the development example password).
+EXAMPLE_REDIS_URL="$(grep '^REDIS_URL=' .env.example | cut -d= -f2-)"
+refuse_database_url "strong DATABASE_URL, example REDIS_URL (MS-D36)" "${DB_URL_BASE}" \
+  "REDIS_URL uses a short" "${EXAMPLE_REDIS_URL}"
 echo "== compose check passed"

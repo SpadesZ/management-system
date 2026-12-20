@@ -1,6 +1,6 @@
 # File Path: backend/Dockerfile
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.5
 
 FROM python:3.12-slim
 
@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 # Fail closed: a container started without APP_ENV runs the production settings checks and refuses example
 # secrets. docker compose sets APP_ENV from .env (development in .env.example), which overrides this.
-# Outside the image, an unset APP_ENV still means development with a warning (known defect MS-D37).
+# Outside the image an unset APP_ENV refuses the start (M1 slice S2, MS-D37).
 ENV APP_ENV=production
 
 WORKDIR /app

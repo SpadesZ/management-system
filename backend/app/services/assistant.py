@@ -1,10 +1,11 @@
 # File Path: backend/app/services/assistant.py
-# Timestamp: 2026-05-26T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.3
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from dataclasses import dataclass
@@ -14,7 +15,6 @@ from hashlib import sha256
 from typing import Any
 
 import httpx
-from cryptography.fernet import InvalidToken
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -683,6 +683,9 @@ def _openrouter_headers(api_key: str) -> dict[str, str]:
     return headers
 
 
+_decrypt_logger = logging.getLogger(__name__)
+
+
 def _decrypt_api_key_value(api_key_value: str | None, is_encrypted: bool) -> str:
     raw = str(api_key_value or "")
     if not raw:
@@ -693,11 +696,11 @@ def _decrypt_api_key_value(api_key_value: str | None, is_encrypted: bool) -> str
     try:
         plain = security_manager.master_cipher.decrypt(raw.encode("utf-8"))
         return plain.decode("utf-8")
-    except InvalidToken:
-        if not raw.startswith("gAAAA"):
-            return raw
-        return ""
-    except Exception:
+    except Exception:  # noqa: BLE001 - InvalidToken, bad text, anything else: fail closed
+        # M1 slice S2 (MS-D18): a value flagged as encrypted that does not decrypt is never used as the key (it
+        # used to be returned as plaintext when it did not look like Fernet ciphertext). The connection then has
+        # no usable key until an ADMIN enters it again. The value is not logged.
+        _decrypt_logger.warning("A LAVA connection key flagged as encrypted could not be decrypted; it is not used.")
         return ""
 
 

@@ -1,6 +1,6 @@
 # File Path: backend/tests/unit/test_password_characters_round6.py
-# Timestamp: 2026-12-19T02:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.2
 # Round 6 of the S1 root-cause fix (M0 audit round 10): what a character of an administrator password is
 # (app.core.password_characters). T10-1: one typed character counted as two or three (musical symbols that NFC
 # decomposes into a base and spacing marks); T10-2 and S10-2: blank characters counted (Hangul fillers, the Braille
@@ -44,6 +44,8 @@ def _isolated_settings(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     for name in ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
+    # These tests ran on the development default; since M1 slice S2 (MS-D37) APP_ENV must be set to get it.
+    monkeypatch.setenv("APP_ENV", "development")
     config.get_settings.cache_clear()
     yield
     config.get_settings.cache_clear()
