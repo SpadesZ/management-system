@@ -95,8 +95,10 @@ fi
 
 echo "== live test profiles against the compose stack"
 cd backend
-BASE_URL="http://127.0.0.1:${BACKEND_PORT}" POSTGRES_HOST=127.0.0.1 POSTGRES_PORT="${POSTGRES_HOST_PORT}" \
-  "$PY" -m pytest -q tests/test_*_live.py tests/known_defects/test_kd_live.py
+# Some live tests import the backend settings in this (host) process, which has no .env in backend/. Since M1 slice
+# S2 (MS-D37) an unset APP_ENV refuses to start, so say explicitly that this is the development stack.
+APP_ENV=development BASE_URL="http://127.0.0.1:${BACKEND_PORT}" POSTGRES_HOST=127.0.0.1 \
+  POSTGRES_PORT="${POSTGRES_HOST_PORT}" "$PY" -m pytest -q tests/test_*_live.py tests/known_defects/test_kd_live.py
 cd "$ROOT"
 
 echo "== production mode must refuse the example settings"
