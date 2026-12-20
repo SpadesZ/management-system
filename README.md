@@ -200,7 +200,7 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 
 後端測試分組（在 `backend` 目錄執行，先安裝 `requirements-dev.lock`）：
 - 不需服務：`python -m pytest tests/unit tests/contract tests/known_defects/test_kd_unit.py`
-- 需要整套服務在跑：`python -m pytest tests/test_*_live.py tests/known_defects/test_kd_live.py`
+- 需要整套服務在跑：`python -m pytest tests/test_*_live.py tests/known_defects/test_kd_live.py`（有些 live 測試在測試程序裡讀後端設定；`backend/` 沒有 `.env` 時要設 `APP_ENV=development`，M1 第二批起沒設會拒絕，MS-D37）
 
 `tests/known_defects/` 的測試證明已知缺陷「仍然存在」，說明見該資料夾的 README 與 `docs/Known_Defects.md`。
 
