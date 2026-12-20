@@ -1,6 +1,6 @@
 # File Path: backend/app/main.py
-# Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.8
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.9
 
 # Validate settings before anything else is imported: several modules read settings at import time, and a
 # refused production start must print only the explanation (exit code 1), not a traceback.
@@ -67,6 +67,20 @@ app = FastAPI(
     redoc_url="/redoc",
     lifespan=lifespan,
 )
+
+
+def _openapi_without_submitted_values() -> dict:
+    """The generated document, except that validation errors do not list "input": request_validation_error below
+    never returns the submitted value (round 4, R9-5), so the document must not promise it (FastAPI 0.168)."""
+    if app.openapi_schema is None:
+        schema = FastAPI.openapi(app)
+        validation_error = schema.get("components", {}).get("schemas", {}).get("ValidationError", {})
+        validation_error.get("properties", {}).pop("input", None)
+        app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = _openapi_without_submitted_values
 
 app.add_middleware(
     CORSMiddleware,
