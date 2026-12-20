@@ -1,6 +1,8 @@
 # File Path: backend/tests/known_defects/test_kd_live.py
-# Timestamp: 2026-12-12T18:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.5
+# MS-D40 was fixed in M1 slice 1: its reproduction moved to tests/test_m1_approval_scope_live.py as a
+# regression test (the original is kept in git history at ed77c1e, see docs/Known_Defects.md).
 # Known-defect reproductions that need the running stack (API, PostgreSQL, Redis).
 # Each test passes while the defect exists. See tests/known_defects/README.md.
 
@@ -263,44 +265,3 @@ def test_kd_ms_d01_outstanding_reservations_do_not_reduce_budget():
         session.rollback()
         session.close()
 
-
-def test_kd_ms_d40_manager_and_finance_read_approval_requests_of_every_department():
-    """MS-D40: GET /approval-requests filters only EMPLOYEE callers; MANAGER and FINANCE see every department."""
-    admin_headers = _login(ADMIN_EMAIL, ADMIN_PASSWORD)
-    status, other_department = _request(
-        "POST", "/departments", {"name": f"kd-d40-{uuid.uuid4().hex[:8]}"}, headers=admin_headers
-    )
-    assert status == 200, other_department
-    other_department_id = int(other_department["id"])
-
-    _, requester_email, requester = _admin_create_user("kd_d40_req", "EMPLOYEE", department_id=other_department_id)
-    assert int(requester["department_id"]) == other_department_id
-    requester_headers = _login(requester_email, USER_PASSWORD)
-    reason = f"kd d40 private reason {uuid.uuid4().hex[:8]}"
-    status, created = _request(
-        "POST",
-        "/approval-requests",
-        {"request_type": "BUDGET_INCREASE", "target_type": "department", "reason": reason},
-        headers=requester_headers,
-    )
-    assert status == 200, created
-
-    for role in ("MANAGER", "FINANCE"):
-        _, reader_email, reader = _admin_create_user(f"kd_d40_{role.lower()}", role)  # admin's department
-        assert int(reader["department_id"]) != other_department_id
-        reader_headers = _login(reader_email, USER_PASSWORD)
-        # Read every page, so the result does not depend on the list order or on how many requests exist
-        # (finding G N8, repair cycle 4).
-        seen = {}
-        for page in range(1, 1000):
-            status, listing = _request(
-                "GET", f"/approval-requests?page={page}&page_size=200", headers=reader_headers
-            )
-            assert status == 200, listing
-            seen.update({int(item["id"]): item for item in listing["items"]})
-            if int(created["id"]) in seen or len(listing["items"]) < 200:
-                break
-        # Correct behaviour: a reader outside the requester's department and management chain does not
-        # see the request (department scope, as for budgets, see MS-D09 for the approval side).
-        assert int(created["id"]) in seen, role
-        assert seen[int(created["id"])]["reason"] == reason

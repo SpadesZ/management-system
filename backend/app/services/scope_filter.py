@@ -1,6 +1,6 @@
 # File Path: backend/app/services/scope_filter.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-20T12:00:00+08:00
+# Version: v0.2
 
 from dataclasses import dataclass
 
@@ -24,11 +24,14 @@ def get_scope_context(user: User) -> ScopeContext:
 
 
 def get_descendant_department_ids(db: Session, root_department_id: int) -> list[int]:
+    # UNION, not UNION ALL: departments.parent_id can form a cycle (PATCH /departments does not check), and
+    # UNION ALL would then never stop. UNION drops rows already seen, so a cycle ends after one round
+    # (MS-D127, M1 slice 1). For a tree the result is the same.
     sql = text(
         """
         WITH RECURSIVE department_tree AS (
             SELECT id, parent_id FROM departments WHERE id = :root_id
-            UNION ALL
+            UNION
             SELECT d.id, d.parent_id
             FROM departments d
             JOIN department_tree dt ON d.parent_id = dt.id

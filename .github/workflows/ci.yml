@@ -1,6 +1,6 @@
 # File Path: .github/workflows/ci.yml
 # Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.3
+# Version: v0.4
 #
 # M0 CI. Every job is required. Profiles:
 #   unit, contract, known-defects (offline + live), integration (existing live tests),
@@ -86,6 +86,10 @@ jobs:
       - name: Install locked test dependencies
         run: |
           python -m pip install --require-hashes --only-binary=:all: -r backend/requirements-dev.lock
+      - name: Compose port binding, every compose file, static (MS-BE-045), and its self-test
+        run: |
+          python scripts/ci/compose_ports_check.py
+          python scripts/ci/compose_ports_check.py --self-test
       - name: Build, start, live profiles, production refusal
         env:
           PY: python

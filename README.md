@@ -90,6 +90,7 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 
 ### 文件入口
 - 規劃書：[docs/LLM_API_FinOps_V1.1_Strict_Plan.md](docs/LLM_API_FinOps_V1.1_Strict_Plan.md)
+- M1 計畫（工作計畫，不是規格；規格只看 `arch-contract-v2` 的 `docs/SAI_ACTIVE.yaml`）：[docs/M1_Plan.md](docs/M1_Plan.md)
 
 ### 技術棧
 - Frontend：Vue 3 + Element Plus + ECharts
@@ -199,6 +200,7 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 一次完整的乾淨安裝檢查（空資料庫、migration 兩次、啟動、全部測試）：
 - 原生：`scripts/ci/native_install_check.sh`（需要 PostgreSQL、Redis 與環境變數，見腳本開頭）
 - Compose：`scripts/ci/compose_check.sh`（每一步失敗都會讓腳本失敗，包括前端沒有回應 `index.html`）。若用 compose override 把服務開在其他埠，設定 `BACKEND_PORT`、`FRONTEND_PORT`、`POSTGRES_HOST_PORT`
+- Compose 埠綁定（靜態，不啟動服務）：`python3 scripts/ci/compose_ports_check.py` 對版本庫中每個 compose 檔跑 `docker compose config`：不設變數時所有對外埠都只綁 `127.0.0.1`／`::1`，設 `COMPOSE_BIND_ADDRESS=0.0.0.0` 時 PostgreSQL、Redis 仍只綁迴環；`--self-test` 用改壞的 compose 證明檢查會失敗（MS-BE-045）
 
 前端：`cd frontend`，然後 `npm ci`、`npm run type-check`、`npm test`、`npm run build`，再用 `node ../scripts/ci/check_frontend_dist.mjs dist` 檢查 build 產物：在 jsdom 載入 `dist/index.html` 與它引用的 JS，打開 `/` 時要導到 `/login` 並出現 Email、密碼欄位（不需要後端）。
 
