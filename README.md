@@ -172,7 +172,7 @@ Go-Live 文件保留原驗收紀錄，但勾選項目不代表本輪確認目前
 - 已知不擋的（估計在 10^12 上下）：產品名＋型號（MS-D100）、較少見的台灣姓氏或名字加日期（MS-D101）、兩個非英文字加年份、台灣手機號加字、其他鍵盤配置的路徑（MS-D102）。ADMIN 的 16 字元規則只擋掉其中少於 16 字元的部分，16 字元以上的仍被接受（上面的數字）。除中文詞與姓氏外，其他語言的字沒有字典，按字母數估計。
 - 要確定夠強，請用密碼管理器產生 16 字元以上的隨機值（管理員至少 16 字元；隨機 16 字元的值 1,000 個 0 個被拒）。其他角色：隨機 12 字元的值約有 3% 會被拒絕（多半是估計低於 10^12），14 字元約 0.3%、16 字元幾乎不會；被拒絕時換一個即可（第四輪讀法對隨機值的影響：4,000 個隨機值多 1 個被拒、1,000 個英數值多 1 個被拒，MS-D104）。
 
-API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic upgrade` 都會做這個檢查；被拒絕時只印出說明（沒有 Python traceback），結束碼 1。設定值格式錯誤（例如 `DEBUG=' true'`）也一樣：只列出設定名稱與錯誤類型、不印出值、結束碼 1。Alembic 連線用的就是通過檢查的那個設定物件的 `database_url`（`DATABASE_URL` 不分大小寫、也可來自 `.env`），不會另外讀環境變數。開發環境用 `.env.example` 的範例值仍可啟動，只會記警告。
+API（`uvicorn app.main:app`）、worker（`python -m app.worker`）、遷移工作（`python -m app.migrate`）、分區維護工作（`python -m app.maintenance`）與 `alembic upgrade` 都會做這個檢查（`DATABASE_URL` 的檢查只在遷移工作、Alembic、CLI；執行期程序反過來不能有 `DATABASE_URL`，見下方「租戶與資料庫角色」）；被拒絕時只印出說明（沒有 Python traceback），結束碼 1。設定值格式錯誤（例如 `DEBUG=' true'`）也一樣：只列出設定名稱與錯誤類型、不印出值、結束碼 1。Alembic 連線用的就是通過檢查的那個設定物件的 `database_url`（`DATABASE_URL` 不分大小寫、也可來自 `.env`），不會另外讀環境變數。開發環境用 `.env.example` 的範例值仍可啟動，只會記警告。
 
 帳號密碼與角色（2026-12-16 根因修正，說明見 `docs/M0_S1_Root_Cause.md`）：
 - 同一套密碼政策（上面 `DEFAULT_ADMIN_PASSWORD` 的全部規則加 zxcvbn 估計；帳號自己的 email 與名稱也算已知字）用在每個密碼生效或被使用的地方。正式類環境：`POST /users`、`PATCH /users/{id}`、`POST /auth/register` 的弱密碼回 422 `PASSWORD_POLICY_VIOLATION`；**登入**時密碼正確但不合格，不發 token，回 403 `AUTH_PASSWORD_CHANGE_REQUIRED`，並寫一筆稽核 `AUTH_LOGIN_PASSWORD_CHANGE_REQUIRED`。所有角色都一樣，停用後再啟用的帳號也一樣。開發類環境不檢查帳號密碼（本機與 CI 的測試資料照舊可用）。
@@ -198,8 +198,13 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 ### 租戶與資料庫角色（M1 S3／S4）
 - 每張資料表（`tenants`、平台稽核、遷移紀錄除外）都有 `tenant_id`，PostgreSQL 以 `FORCE ROW LEVEL SECURITY` 強制：一個交易只看得到、只能寫 `app.tenant_id` 那個租戶的列，沒有設租戶的交易查任何資料表都會報錯。規格：SAI-MS v1.2.0-rc.3 附錄 P P6.10（MS-BE-010）；計畫與測試：`docs/M1_Plan.md` 第 4b 節；邊界：`docs/Threat_Model_and_Boundaries.md` 第 6 節。
 - 現有的單一公司資料在升級時全部歸到預設租戶（固定 UUID，`DEFAULT_TENANT_NAME` 是名稱），升級前後會比對列數與帳本總額，不一致就拒絕升級。步驟見 `docs/Runbook_Backup_Restore.md` 第 6 節。
-- 在 MS-BE-031（以網址找租戶）完成前只能有一個租戶：API 與 CLI 一律用 `DEPLOYMENT_TENANT_ID`（預設就是預設租戶）；正式類環境發現第二個租戶會拒絕啟動。
-- 資料庫連線：`DATABASE_URL` 是表的擁有者，只給 migration、分區維護與 seed；API 用 `APP_DATABASE_URL`（`ms_app` 的成員），worker 用 `WORKER_DATABASE_URL`（`ms_worker` 的成員）。正式類環境兩個都要設，而且不能是 superuser、BYPASSRLS、表的擁有者或擁有者的成員，否則拒絕啟動。開發環境沒設時沿用 `DATABASE_URL` 再 `SET ROLE ms_app`／`ms_worker`（RLS 照樣生效），啟動記 warning。
+- 在 MS-BE-031（以網址找租戶）完成前只能有一個租戶：API 與 CLI 一律用 `DEPLOYMENT_TENANT_ID`（預設就是預設租戶）。資料庫本身拒絕第二個租戶（任何角色 INSERT 第二列 `tenants` 都失敗，索引 `tenants_si3_single_tenant`，MS-D134）；遷移工作發現第二個租戶會拒絕，正式類環境的 API、worker 發現這個索引不在或部署租戶不存在會拒絕啟動。
+- 遷移工作與執行期程序分開（M1 補修，MS-D131；規格 P6.10「`ms_migrator` 只在遷移工作中使用」）：
+  - `python -m app.migrate`（遷移工作）：唯一拿 `DATABASE_URL`（表的擁有者）的程序；做 migration、單一租戶檢查、`usage_events` 分區維護、seed，同時只跑一個（advisory lock）。每次發版、API 與 worker 啟動前跑一次。Docker Compose 的一次性服務 `migrate` 就是它，`backend`、`worker` 等它成功結束才啟動。
+  - API（`uvicorn app.main:app`）、worker（`python -m app.worker`）、分區維護工作（`python -m app.maintenance`）是執行期程序：**不跑 migration**，啟動時以自己的執行期帳號檢查 schema 在本版的 revision（不是就拒絕，任何環境都一樣，訊息會叫你先跑遷移工作）。正式類環境給了 `DATABASE_URL` 或 `POSTGRES_PASSWORD` 會在連線前拒絕啟動（只列設定名稱、不印值、結束碼 1）。
+  - 執行期帳號：API 用 `APP_DATABASE_URL`（`ms_app` 的成員），worker 用 `WORKER_DATABASE_URL`（`ms_worker`），分區維護用 `MAINTENANCE_DATABASE_URL`（`ms_maintenance`）。正式類環境要設，而且不能是 superuser、BYPASSRLS、表的擁有者或擁有者的成員，也不能**另外**是其他角色的成員（例如同時在 `ms_app` 與 `ms_platform`，MS-D135），否則拒絕啟動。開發環境沒設時沿用 `DATABASE_URL` 再 `SET ROLE`（RLS 照樣生效），啟動記 warning。
+  - 分區：API 與 worker 以前每次啟動會建好往後 3 個月的分區；現在由遷移工作與 `python -m app.maintenance` 做。後者要排程（至少每月一次，例如每天由 cron 或 systemd timer 跑），否則 3 個月後新的用量寫不進去。保留期是 12 個月，資料庫拒絕低於 12 個月（附錄 P P7.2，MS-D136）。
+  - 正式類環境的 API、worker 啟動時仍以自己的帳號重做 seed 的拒絕檢查（只寫拒絕稽核）：角色 CHECK constraint、`credential_version` trigger、角色權限、公開範例密碼的帳號；遷移工作被拒、或在這個環境沒跑過時，API 也不會啟動。
 - Redis 鍵一律 `t:{tenant_id}:` 開頭；匯出檔寫在 `EXPORT_DIR/tenants/{tenant_id}/`。
 
 ### 測試與 CI
@@ -211,7 +216,7 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）與 `alembic
 
 `tests/known_defects/` 的測試證明已知缺陷「仍然存在」，說明見該資料夾的 README 與 `docs/Known_Defects.md`。
 
-一次完整的乾淨安裝檢查（空資料庫、migration 兩次、啟動、全部測試）：
+一次完整的乾淨安裝檢查（空資料庫、migration 兩次、遷移工作兩次、以執行期帳號啟動、分區維護工作、全部測試）：
 - 原生：`scripts/ci/native_install_check.sh`（需要 PostgreSQL、Redis 與環境變數，見腳本開頭）
 - Compose：`scripts/ci/compose_check.sh`（每一步失敗都會讓腳本失敗，包括前端沒有回應 `index.html`）。若用 compose override 把服務開在其他埠，設定 `BACKEND_PORT`、`FRONTEND_PORT`、`POSTGRES_HOST_PORT`
 - Compose 埠綁定（靜態，不啟動服務）：`python3 scripts/ci/compose_ports_check.py` 對版本庫中每個 compose 檔跑 `docker compose config`：不設變數時所有對外埠都只綁 `127.0.0.1`／`::1`，設 `COMPOSE_BIND_ADDRESS=0.0.0.0` 時 PostgreSQL、Redis 仍只綁迴環；`--self-test` 用改壞的 compose 證明檢查會失敗（MS-BE-045）

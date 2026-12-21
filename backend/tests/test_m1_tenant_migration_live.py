@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_m1_tenant_migration_live.py
-# Timestamp: 2026-12-20T22:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
 # M1 S3: bringing existing single-company data into the default tenant, on a real PostgreSQL.
 # SAI-MS v1.2.0-rc.3 appendix P: P6.10 acceptance (merged into MS-BE-010): steps 0-7 on a database with 100,000
 # seed rows covering every tenant table, 3 months of usage_events partitions and USD and TWD ledger rows -> row
@@ -9,6 +9,8 @@
 # comparison still holds. MS-BE-020: every new migration upgrade -> downgrade -> upgrade on an empty database and on
 # the 100,000-row database, row counts unchanged. The starting point is the schema of the M0 SHA accepted by the
 # Owner on 2026-12-20 (9f7f143, head b5e7d2c4a961): the historical migrations are checked byte for byte against it.
+# M1 follow-up (e6f9b2c7a456, auditor W L-1 and L-5): a second tenant refuses the migration; a tenant-scoped unique
+# index kept by IF NOT EXISTS that is not unique, or covers other columns, refuses it too (the self-check).
 
 import hashlib
 import os
@@ -23,8 +25,16 @@ from tests import m1_tenant_fixtures as fx
 pytestmark = pytest.mark.live
 
 TOTAL_ROWS = 100_000
-NEW_REVISIONS = ["e1a4c7d2b901", "e2b5d8e3c012", "e3c6e9f4d123", "e4d7f0a5e234", "e5e8a1b6f345"]
+NEW_REVISIONS = ["e1a4c7d2b901", "e2b5d8e3c012", "e3c6e9f4d123", "e4d7f0a5e234", "e5e8a1b6f345", "e6f9b2c7a456"]
 HEAD = NEW_REVISIONS[-1]
+# sha256 of the M1 S3/S4 migrations as committed in e6ee10f: the follow-up only adds e6f9b2c7a456 (MS-BE-020).
+M1_S3S4_MIGRATIONS = {
+    "e1a4c7d2b901": "65151f3866681db44e7e12dd1661589e781601398f3e27f5224c92f834fe3832",
+    "e2b5d8e3c012": "e3c4fca5523e8a18ee9ce8dc19d2ce655664dca463413452a1d4cee91a34f4d8",
+    "e3c6e9f4d123": "f9514bd0c09ba55e9d959cec25528113349a662ce9ead88e4745ecc7ccbb0723",
+    "e4d7f0a5e234": "f27ae5b96297c6279a67ffc9e2b8c0a1070a239777153428db8d54c32939ad7a",
+    "e5e8a1b6f345": "1ea2c18ad0d9773872e0f91897c247af2345f5330430e7fe962fa6b4c22eddac",
+}
 # sha256 of every migration file of the M0 SHA 9f7f143 (git show 9f7f143:<file> | sha256sum), by revision id.
 # Historical migrations are never edited (MS-BE-020); this pins the starting schema to the accepted one.
 M0_MIGRATIONS = {
@@ -190,9 +200,9 @@ def _verify(dbname: str):
 
 
 def test_upgrade_from_the_m0_schema_keeps_every_row_in_the_default_tenant(m0_template):
-    """Steps 0-7 through the real start path (init_db: migrations, partitions, seed), then the checks of step 5."""
+    """Steps 0-7 through the real migration job (python -m app.migrate: migrations, partitions, seed), then the checks of step 5."""
     with _Copy(m0_template["name"], "full") as dbname:
-        init = fx.run_python(["-c", "from app.db.init_db import init_db; init_db()"],
+        init = fx.run_python(["-m", "app.migrate"],
                              fx.dev_env(fx.superuser_url(dbname), DEFAULT_ADMIN_PASSWORD="ChangeThisPassword!"))
         assert init.returncode == 0, init.stdout[-3000:] + init.stderr[-3000:]
         assert _version(dbname) == HEAD
@@ -376,3 +386,90 @@ def test_a_data_change_between_snapshot_and_verification_stops_the_migration(m0_
                 cur.execute("SELECT count(*) FROM users WHERE tenant_id IS NOT NULL")
                 assert cur.fetchone()[0] == 0, label  # the backfill of the failed run was rolled back
             conn.close()
+
+
+# --- M1 follow-up: revision e6f9b2c7a456 -----------------------------------------------------------------------------
+def test_the_follow_up_adds_a_revision_and_edits_none():
+    versions = fx.BACKEND_DIR / "alembic" / "versions"
+    on_disk = {p.name.split("_", 1)[0]: p for p in versions.glob("*.py")}
+    for revision, digest in M1_S3S4_MIGRATIONS.items():
+        assert hashlib.sha256(on_disk[revision].read_bytes()).hexdigest() == digest, revision
+
+
+def _alembic_result(dbname: str, *args: str):
+    return fx.run_python(["-m", "alembic", *args], fx.dev_env(fx.superuser_url(dbname)))
+
+
+@pytest.mark.parametrize(
+    ("label", "index_sql"),
+    [
+        ("not unique", "CREATE INDEX users_email_key_per_tenant ON users (tenant_id, email)"),
+        ("other columns", "CREATE UNIQUE INDEX users_email_key_per_tenant ON users (tenant_id, name)"),
+        ("columns in another order", "CREATE UNIQUE INDEX users_email_key_per_tenant ON users (email, tenant_id)"),
+        ("partial", "CREATE UNIQUE INDEX users_email_key_per_tenant ON users (tenant_id, email) WHERE status = 'X'"),
+        ("expression", "CREATE UNIQUE INDEX users_email_key_per_tenant ON users (tenant_id, lower(email))"),
+    ],
+)
+def test_a_kept_unique_twin_that_is_not_the_required_index_refuses_the_migration(label, index_sql):
+    """Auditor W L-5 (MS-D138): an operator's index of the twin's name, built before step 6, was silently kept by
+    CREATE UNIQUE INDEX IF NOT EXISTS. The self-check of e6f9b2c7a456 refuses it, names it and shows the required
+    definition; nothing of steps 4 to the follow-up is committed. Built as required, the migration goes through."""
+    with fx.scratch_database("m1twin") as dbname:
+        fx.alembic(dbname, "upgrade", "e3c6e9f4d123")
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute(index_sql)
+        refused = _alembic_result(dbname, "upgrade", "head")
+        assert refused.returncode != 0, label
+        output = refused.stdout + refused.stderr
+        assert "Refusing to migrate: these tenant-scoped unique indexes are not what revision e4d7f0a5e234" in output
+        assert "users_email_key_per_tenant (required: CREATE UNIQUE INDEX users_email_key_per_tenant ON " \
+               "public.users (tenant_id, email))" in output, output[-3000:]
+        assert _version(dbname) == "e3c6e9f4d123"
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute("DROP INDEX users_email_key_per_tenant")
+            cur.execute("CREATE UNIQUE INDEX users_email_key_per_tenant ON users (tenant_id, email)")
+        fx.alembic(dbname, "upgrade", "head")
+        assert _version(dbname) == HEAD
+
+
+def test_a_twin_replaced_after_step_6_is_refused_too():
+    """The self-check also runs on a database already at e5e8a1b6f345 (the twin was replaced afterwards)."""
+    with fx.scratch_database("m1twin") as dbname:
+        fx.alembic(dbname, "upgrade", "e5e8a1b6f345")
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute("DROP INDEX departments_name_key_per_tenant")
+            cur.execute("CREATE INDEX departments_name_key_per_tenant ON departments (tenant_id, name)")
+        refused = _alembic_result(dbname, "upgrade", "head")
+        assert refused.returncode != 0
+        assert "departments_name_key_per_tenant (required: CREATE UNIQUE INDEX" in refused.stdout + refused.stderr
+        assert _version(dbname) == "e5e8a1b6f345"
+
+
+def test_a_second_tenant_refuses_the_follow_up_and_the_guard_refuses_later_ones():
+    """Auditor W L-1 (MS-D134): the migration does not install the single-tenant guard over a second tenant; it
+    refuses and changes nothing. Downgrade removes the guard and restores the earlier retention floor."""
+    with fx.scratch_database("m1si3") as dbname:
+        fx.alembic(dbname, "upgrade", "e5e8a1b6f345")
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute("INSERT INTO tenants (id, name) VALUES ('6d5f1c0e-3a1b-4c8e-9f00-0000000000c7', 'Second')")
+        refused = _alembic_result(dbname, "upgrade", "head")
+        assert refused.returncode != 0
+        assert "Refusing to migrate: 2 tenants exist; SAI 20.2 SI-3 allows one" in refused.stdout + refused.stderr
+        assert _version(dbname) == "e5e8a1b6f345"
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute("DELETE FROM tenants WHERE id = '6d5f1c0e-3a1b-4c8e-9f00-0000000000c7'")
+        fx.alembic(dbname, "upgrade", "head")
+        with fx.connect(dbname).cursor() as cur:
+            with pytest.raises(psycopg2.errors.UniqueViolation):
+                cur.execute("INSERT INTO tenants (id, name) VALUES (gen_random_uuid(), 'Second')")
+            cur.execute("SELECT pg_get_functiondef('public.maint_drop_expired_partitions(integer)'::regprocedure)")
+            assert "p_retention_months < 12" in cur.fetchone()[0]
+        fx.alembic(dbname, "downgrade", "e5e8a1b6f345")
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute("SELECT to_regclass('public.tenants_si3_single_tenant'), "
+                        "to_regprocedure('public.ms_runtime_start_facts(uuid)')")
+            assert cur.fetchone() == (None, None)
+            cur.execute("SELECT pg_get_functiondef('public.maint_drop_expired_partitions(integer)'::regprocedure)")
+            definition = cur.fetchone()[0]
+            assert "p_retention_months < 1 " in definition and "at least 1 month'" in definition
+

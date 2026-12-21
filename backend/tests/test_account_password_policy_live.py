@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_account_password_policy_live.py
-# Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
 # Root-cause fix of the repeated M0 S1 failures (RC-A..RC-D), on a real PostgreSQL in production mode.
 # Each test makes its own database and login role (the configured user must be allowed to CREATE DATABASE and
 # CREATE ROLE, as in CI and compose), runs the real API with uvicorn, and drops both afterwards.
@@ -105,7 +105,7 @@ def _run(args: list[str], env: dict, stdin: str | None = None) -> subprocess.Com
 
 
 def _dev_init_db(url: str, admin_password: str = EXAMPLE_ADMIN_PASSWORD) -> None:
-    result = _run(["-c", "from app.db.init_db import init_db; init_db()"], _dev_env(url, admin_password))
+    result = _run(["-m", "app.migrate"], _dev_env(url, admin_password))
     assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
 
 

@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_round7_live.py
-# Timestamp: 2026-12-19T23:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
 # Round 7 of the S1 follow-up (M0 audit round 11), on a real PostgreSQL:
 #   1. V11-1, U11-2: the token of a login carries the credential_version read in the same SELECT as the verified
 #      hash. Deterministic: a test-only entry point (tests/login_barrier_app.py) commits a password reset inside the
@@ -43,6 +43,7 @@ from tests.test_account_password_policy_live import (
     _strong_password,
     _wait_until_healthy,
 )
+from tests.test_admin_seed_production_live import DEPLOYMENT_START
 from tests.test_round3_live import _stop_with_output
 from tests.test_round5_live import _attestation, _length, _role_and_version
 from tests.test_round6_live import _insert_production_account
@@ -60,8 +61,9 @@ def _start_barrier_api(env: dict, *, email: str, new_hash: str, point: str, work
         "LOGIN_BARRIER_FIRED_FILE": str(workdir / "fired"),
     }
     port = _free_port()
+    # M1 follow-up (MS-D131): the migration job first, then the API without the migrator's credentials
     api = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "tests.login_barrier_app:app", "--host", "127.0.0.1", "--port", str(port)],
+        [sys.executable, "-c", DEPLOYMENT_START, str(port), "tests.login_barrier_app:app"],
         cwd=BACKEND_DIR,
         env=env,
         stdout=subprocess.PIPE,

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # File Path: scripts/ci/native_install_check.sh
-# Timestamp: 2026-12-20T18:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.3
 #
 # One clean native install of the backend against an empty PostgreSQL database:
-# locked install -> migrations (twice) -> start API -> all backend test profiles.
+# locked install -> migrations (twice) -> migration job -> start API (runtime login only) -> partition
+# maintenance job -> all backend test profiles.
+# M1 follow-up (MS-D131, SAI P6.10): the API never migrates; the migration job (python -m app.migrate) is the only
+# process with DATABASE_URL, and the API and the maintenance job start without DATABASE_URL and POSTGRES_PASSWORD.
 # Used by CI for each cell of the supported environment matrix, and runnable locally.
 #
 # Needs: PYTHON (interpreter to use), POSTGRES_HOST/PORT/DB/USER/PASSWORD, REDIS_URL.
@@ -69,15 +72,22 @@ if [ -z "$HEADS" ] || [ "$HEADS" != "$CURRENT" ]; then
   exit 1
 fi
 
+echo "== migration job (python -m app.migrate: migrations, partitions, seed; MS-D131), twice"
+"$PY" -m app.migrate
+"$PY" -m app.migrate
+
 echo "== runtime database logins (M1 S4, SAI P6.10): the API runs as a member of ms_app, not as the table owner"
 # Random passwords for this run only; the logins are passed to the API process alone, not to the test processes.
 RUNTIME_SUFFIX="$(openssl rand -hex 4)"
 APP_DB_LOGIN="ms_app_ci_${RUNTIME_SUFFIX}"
 WORKER_DB_LOGIN="ms_worker_ci_${RUNTIME_SUFFIX}"
+MAINT_DB_LOGIN="ms_maintenance_ci_${RUNTIME_SUFFIX}"
 APP_DB_PASSWORD="Rt-$(openssl rand -hex 16)-Ap"
 WORKER_DB_PASSWORD="Rt-$(openssl rand -hex 16)-Wk"
+MAINT_DB_PASSWORD="Rt-$(openssl rand -hex 16)-Mn"
 APP_DB_LOGIN="$APP_DB_LOGIN" WORKER_DB_LOGIN="$WORKER_DB_LOGIN" APP_DB_PASSWORD="$APP_DB_PASSWORD" \
-WORKER_DB_PASSWORD="$WORKER_DB_PASSWORD" "$PY" - <<'PY'
+WORKER_DB_PASSWORD="$WORKER_DB_PASSWORD" MAINT_DB_LOGIN="$MAINT_DB_LOGIN" MAINT_DB_PASSWORD="$MAINT_DB_PASSWORD" \
+"$PY" - <<'PY'
 import os
 import psycopg2
 from psycopg2 import sql
@@ -91,6 +101,7 @@ with conn.cursor() as cur:
     for login, password, group in (
         (os.environ["APP_DB_LOGIN"], os.environ["APP_DB_PASSWORD"], "ms_app"),
         (os.environ["WORKER_DB_LOGIN"], os.environ["WORKER_DB_PASSWORD"], "ms_worker"),
+        (os.environ["MAINT_DB_LOGIN"], os.environ["MAINT_DB_PASSWORD"], "ms_maintenance"),
     ):
         cur.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD %s IN ROLE {}").format(sql.Identifier(login), sql.Identifier(group)), (password,))
         print(f"created {login} in {group}")
@@ -103,8 +114,18 @@ RUNTIME_DB_ENV=(
 echo "== unit, contract and offline known-defect profiles"
 "$PY" -m pytest -q tests/unit tests/contract tests/known_defects/test_kd_unit.py
 
-echo "== start API"
-env "${RUNTIME_DB_ENV[@]}" "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" > "${WORK_DIR}/api.log" 2>&1 &
+echo "== partition maintenance job as ms_maintenance, without the migrator's credentials (MS-D131)"
+env -u DATABASE_URL -u POSTGRES_PASSWORD \
+  "MAINTENANCE_DATABASE_URL=postgresql+psycopg2://${MAINT_DB_LOGIN}:${MAINT_DB_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}" \
+  "$PY" -m app.maintenance > "${WORK_DIR}/maintenance.log" 2>&1 || { cat "${WORK_DIR}/maintenance.log"; exit 1; }
+cat "${WORK_DIR}/maintenance.log"
+if grep -q "not isolated as ms_maintenance" "${WORK_DIR}/maintenance.log"; then
+  echo "the maintenance job did not run as ms_maintenance" >&2; exit 1
+fi
+
+echo "== start API (runtime login only: no DATABASE_URL, no POSTGRES_PASSWORD; MS-D131)"
+env -u DATABASE_URL -u POSTGRES_PASSWORD "${RUNTIME_DB_ENV[@]}" \
+  "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" > "${WORK_DIR}/api.log" 2>&1 &
 API_PID=$!
 trap 'kill "$API_PID" 2>/dev/null || true' EXIT
 for _ in $(seq 1 60); do
@@ -118,6 +139,9 @@ if ! grep -q "not isolated as ms_app" "${WORK_DIR}/api.log"; then
   echo "API runs as ms_app through APP_DATABASE_URL"
 else
   echo "the API did not run as ms_app" >&2; cat "${WORK_DIR}/api.log" >&2; exit 1
+fi
+if grep -q -e "Running upgrade" -e "the migrator's credentials" "${WORK_DIR}/api.log"; then
+  echo "the API migrated or held the migrator's credentials" >&2; cat "${WORK_DIR}/api.log" >&2; exit 1
 fi
 
 echo "== integration (existing live tests) and live known-defect profiles"

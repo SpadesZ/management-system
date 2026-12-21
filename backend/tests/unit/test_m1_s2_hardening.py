@@ -1,6 +1,6 @@
 # File Path: backend/tests/unit/test_m1_s2_hardening.py
-# Timestamp: 2026-12-20T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
 # M1 slice S2 (docs/M1_Plan.md section 3): security fixes that need no services.
 #   MS-D37  an unset APP_ENV refuses the start (was: development with a warning, every check skipped)
 #   MS-D36  outside development REDIS_URL must carry a strong Redis password; compose runs Redis with one
@@ -289,7 +289,8 @@ def _strong_production_env() -> dict[str, str]:
         "JWT_SECRET_KEY": secrets.token_urlsafe(48),
         "MASTER_ENCRYPTION_KEY": Fernet.generate_key().decode("ascii"),
         "DEFAULT_ADMIN_PASSWORD": "A-long-admin-passphrase-2026",
-        "DATABASE_URL": "postgresql+psycopg2://llm_finops:S3cure-db-pass-Qv7Lr4x@127.0.0.1:1/llm_finops",
+        # M1 follow-up (MS-D131): the API is a runtime process; it gets its runtime login, never DATABASE_URL.
+        "APP_DATABASE_URL": "postgresql+psycopg2://ms_app_login:S3cure-db-pass-Qv7Lr4x@127.0.0.1:1/llm_finops",
         "CORS_ALLOWED_ORIGINS": "https://finops.example.com",
         "REDIS_URL": STRONG_REDIS_URL,
     }

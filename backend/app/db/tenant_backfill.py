@@ -1,6 +1,6 @@
 # File Path: backend/app/db/tenant_backfill.py
-# Timestamp: 2026-12-20T18:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
 #
 # M1 S3, SAI-MS v1.2.0-rc.3 P6.10 step 4 for large databases: run the tenant_id backfill batch by batch, one commit
 # per batch, before the migration of step 4/5 (revision e3c6e9f4d123), which then finds nothing left. It can stop
@@ -56,13 +56,13 @@ def main(argv: list[str] | None = None) -> int:
     from app.core.config import load_settings_or_exit
 
     load_settings_or_exit()
-    from app.db.session import migrator_engine
+    from app.db.session import get_migrator_engine
 
     parser = argparse.ArgumentParser(prog="python -m app.db.tenant_backfill")
     parser.add_argument("--batch-size", type=int, default=10000)
     parser.add_argument("--max-batches", type=int, default=None)
     args = parser.parse_args(argv)
-    done = run_backfill(migrator_engine, batch_size=args.batch_size, max_batches=args.max_batches)
+    done = run_backfill(get_migrator_engine(), batch_size=args.batch_size, max_batches=args.max_batches)
     return 0 if done else 3
 
 

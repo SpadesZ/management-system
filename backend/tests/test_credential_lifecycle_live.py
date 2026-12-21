@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_credential_lifecycle_live.py
-# Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.3
 # Round 2 of the S1 root-cause fix (M0 audit round 7), on a real PostgreSQL in production mode, with the auditors'
 # exact inputs. Each test makes its own database and login role and runs the real API with uvicorn.
 #   1. M-N2, N7-5: a token issued by a development run, or by an earlier release, is refused in production.
@@ -448,7 +448,7 @@ def test_offline_sql_upgrade_gives_the_online_result():
                 assert cur.fetchone()[0] >= 1
                 cur.execute("SELECT version_num FROM alembic_version")
                 # the head (round 3 added 8c3f5a1e9d27 after 7a4c9e2d1b68, round 5 added b5e7d2c4a961 after it, M1
-                # S3/S4 added e1a4c7d2b901..e5e8a1b6f345)
-                assert cur.fetchone()[0] == "e5e8a1b6f345"
+                # S3/S4 added e1a4c7d2b901..e5e8a1b6f345, the M1 follow-up e6f9b2c7a456)
+                assert cur.fetchone()[0] == "e6f9b2c7a456"
         finally:
             conn.close()

@@ -1,6 +1,6 @@
 # File Path: backend/app/core/config.py
-# Timestamp: 2026-12-20T12:00:00+08:00
-# Version: v0.10
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.11
 
 import base64
 import gzip
@@ -36,6 +36,38 @@ logger = logging.getLogger(__name__)
 DEVELOPMENT_ENVS = frozenset({"development", "dev", "local", "test"})
 # Environments that must pass every check in validate_runtime_settings().
 PRODUCTION_ENVS = frozenset({"production", "prod", "staging"})
+
+# M1 follow-up (MS-D131, auditor W M-2; SAI-MS v1.2.0-rc.3 appendix P P6.10: "ms_migrator: only in the migration
+# job; it does not connect outside migrations"). Which process reads the settings. The migration job (python -m
+# app.migrate), Alembic, the tenant backfill and the CLI are "migrator" processes and get DATABASE_URL, the login that
+# owns the tables. The API, the worker and the partition maintenance job are runtime processes: they connect with
+# their own runtime login only (APP_DATABASE_URL, WORKER_DATABASE_URL, MAINTENANCE_DATABASE_URL), never migrate,
+# and outside development refuse to start when they are given the migrator's credentials (DATABASE_URL or
+# POSTGRES_PASSWORD). Each entry point declares its kind before the settings are read (load_settings_or_exit).
+PROCESS_MIGRATOR = "migrator"
+RUNTIME_URL_SETTINGS = {
+    "api": ("APP_DATABASE_URL", "app_database_url"),
+    "worker": ("WORKER_DATABASE_URL", "worker_database_url"),
+    "maintenance": ("MAINTENANCE_DATABASE_URL", "maintenance_database_url"),
+}
+_process_kind = PROCESS_MIGRATOR
+
+
+def declare_process(kind: str) -> None:
+    """Say which process this is (PROCESS_MIGRATOR or a key of RUNTIME_URL_SETTINGS) before get_settings()."""
+    global _process_kind
+    if kind != PROCESS_MIGRATOR and kind not in RUNTIME_URL_SETTINGS:
+        raise ValueError(f"unknown process kind {kind!r}")
+    _process_kind = kind
+    get_settings.cache_clear()
+
+
+def process_kind() -> str:
+    return _process_kind
+
+
+def is_runtime_process() -> bool:
+    return _process_kind in RUNTIME_URL_SETTINGS
 
 DEFAULT_JWT_SECRET_KEY = "replace-with-strong-secret"
 DEFAULT_MASTER_ENCRYPTION_KEY = "replace-with-32-byte-urlsafe-base64-key"
@@ -155,6 +187,9 @@ class Settings(BaseSettings):
     # (app/db/runtime_roles.py); development falls back to DATABASE_URL with SET ROLE.
     app_database_url: str | None = Field(default=None)
     worker_database_url: str | None = Field(default=None)
+    # M1 follow-up (MS-D131): the partition maintenance job (python -m app.maintenance), a login that is ms_maintenance
+    # or a member of it (P6.10: only EXECUTE on the whitelisted maintenance functions).
+    maintenance_database_url: str | None = Field(default=None)
     # P6.10 step 1: the default tenant's name comes from the deployment; its id is fixed (app/db/tenancy.py).
     default_tenant_name: str = Field(default="Default tenant")
     # The tenant this deployment serves (PX-14 option A: a self-hosted deployment is one tenant on one domain).
@@ -1443,6 +1478,7 @@ def _runtime_database_url_problems(settings: Settings) -> list[str]:
     for name, value in (
         ("APP_DATABASE_URL", settings.app_database_url),
         ("WORKER_DATABASE_URL", settings.worker_database_url),
+        ("MAINTENANCE_DATABASE_URL", settings.maintenance_database_url),
     ):
         if value is None:
             continue
@@ -1493,7 +1529,20 @@ def _redis_url_problem(redis_url: str) -> str | None:
             cert_reqs = [value.strip().casefold() for value in parse_qs(split.query).get("ssl_cert_reqs", [])]
             if any(value != "required" for value in cert_reqs):
                 return "REDIS_URL must not turn off TLS certificate checks (ssl_cert_reqs other than required)."
+        # M1 follow-up (MS-D132, auditor X N1): ssl_check_hostname=false (or 0, no, f, n, any case, also with a
+        # percent-encoded or differently cased key) turned off the host name check of rediss:// (a man in the middle
+        # with any valid certificate is accepted). Only "true" is allowed, in any scheme.
+        hostname_checks = [
+            value.strip().casefold()
+            for key, values in parse_qs(split.query, keep_blank_values=True).items()
+            if key.strip().casefold() == "ssl_check_hostname"
+            for value in values
+        ]
+        if any(value != "true" for value in hostname_checks):
+            return "REDIS_URL must not turn off the TLS host name check (ssl_check_hostname other than true)."
         effective = parse_url(redis_url.strip())
+        if effective.get("ssl_check_hostname") is False:  # redis-py's own reading, in case it differs
+            return "REDIS_URL must not turn off the TLS host name check (ssl_check_hostname other than true)."
     except (ValueError, TypeError):
         return invalid
     password = effective.get("password")
@@ -1528,6 +1577,34 @@ def _cors_problem(origins: list[str]) -> str | None:
     return None
 
 
+def migrator_credentials_given(settings: Settings) -> list[str]:
+    """The migrator's credentials this process was given: DATABASE_URL (explicitly set, not blank) and
+    POSTGRES_PASSWORD (the password of the database's owner in Docker Compose). Names only, never values."""
+    given = []
+    if "database_url" in settings.model_fields_set and settings.database_url.strip():
+        given.append("DATABASE_URL")
+    if settings.postgres_password is not None and settings.postgres_password.strip():
+        given.append("POSTGRES_PASSWORD")
+    return given
+
+
+def _runtime_process_database_problems(settings: Settings, kind: str) -> list[str]:
+    """MS-D131 (P6.10): a runtime process outside development holds no migrator credential and has its own login."""
+    problems: list[str] = []
+    url_name, field = RUNTIME_URL_SETTINGS[kind]
+    given = migrator_credentials_given(settings)
+    if given:
+        problems.append(
+            f"{' and '.join(given)} must not be set for the {kind}: they are the credentials of the migrator, the "
+            "login that owns the tables and could turn row-level security off (SAI P6.10: the migrator connects only "
+            f"for migrations). Run the migrations with python -m app.migrate, which alone gets them; give the {kind} "
+            f"only {url_name}."
+        )
+    if getattr(settings, field) is None:
+        problems.append(f"{url_name} is not set: the {kind} connects only with its own runtime login (SAI P6.10).")
+    return problems + _runtime_database_url_problems(settings)
+
+
 def find_insecure_settings(settings: Settings) -> list[str]:
     """Return one message per unsafe setting. Messages name settings and never contain their values."""
     problems: list[str] = []
@@ -1550,7 +1627,10 @@ def find_insecure_settings(settings: Settings) -> list[str]:
         if problem:
             problems.append(problem)
 
-    problems.extend(_database_password_problems(settings))
+    if is_runtime_process():
+        problems.extend(_runtime_process_database_problems(settings, _process_kind))
+    else:
+        problems.extend(_database_password_problems(settings))
 
     if settings.jwt_algorithm not in ALLOWED_JWT_ALGORITHMS:
         problems.append(f"JWT_ALGORITHM must be one of {', '.join(ALLOWED_JWT_ALGORITHMS)}.")
@@ -1644,12 +1724,17 @@ def get_settings() -> Settings:
     return validate_runtime_settings(Settings())
 
 
-def load_settings_or_exit() -> Settings:
+def load_settings_or_exit(process: str | None = None) -> Settings:
     """Entry-point guard: on unsafe production settings print only the explanation and exit with code 1.
+
+    process: the kind of this process (declare_process), given by the API ("api"), the worker ("worker"), the
+    partition maintenance job ("maintenance") and the migration job ("migrator"); None keeps the declared kind.
 
     Used before anything else is imported by the API (app/main.py), the worker and Alembic, so a refused
     start shows the list of settings to fix instead of a Python traceback.
     """
+    if process is not None:
+        declare_process(process)
     try:
         return get_settings()
     except InsecureConfigurationError as exc:

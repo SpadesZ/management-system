@@ -1,8 +1,9 @@
 # File Path: backend/tests/test_init_db_concurrency_live.py
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.1
-# MS-D34 regression test on a real PostgreSQL (repair cycle 2, audit D I-3): four processes run init_db()
-# at the same moment against a new, empty database, the way the API and the worker start together.
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
+# MS-D34 regression test on a real PostgreSQL (repair cycle 2, audit D I-3): four processes run the migration job
+# (run_migration_job; until MS-D131 the API and the worker ran the same sequence, init_db, at start) at the same moment
+# against a new, empty database.
 # All four must succeed and the seed data must exist once. The test creates its own database next to the
 # configured one (the configured user must be allowed to CREATE DATABASE, as in CI and compose) and drops it.
 
@@ -23,13 +24,13 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 EXTENSIONS_SQL = BACKEND_DIR.parent / "infra" / "postgres-init" / "001_extensions.sql"
 PROCESSES = 4
 
-# Each child imports everything first, then waits for a shared start time, so the init_db() calls overlap.
+# Each child imports everything first, then waits for a shared start time, so the migration jobs overlap.
 CHILD = """
 import sys, time
-from app.db.init_db import init_db
+from app.db.init_db import run_migration_job
 start_at = float(sys.argv[1])
 time.sleep(max(0.0, start_at - time.time()))
-init_db()
+run_migration_job()
 print("init_db ok")
 """
 

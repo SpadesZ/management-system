@@ -1,6 +1,6 @@
 # File Path: backend/tests/login_barrier_app.py
-# Timestamp: 2026-12-19T23:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
 # Test-only ASGI entry point for tests/test_round7_live.py (M0 audit round 11: V11-1, U11-2). Never imported by the
 # application. It serves app.main:app unchanged and adds one deterministic barrier inside POST /auth/login: when the
 # arm file exists, the login of LOGIN_BARRIER_EMAIL stops at LOGIN_BARRIER_POINT, a password reset for that account is
@@ -18,9 +18,10 @@ from pathlib import Path
 from sqlalchemy import event, text
 from sqlalchemy.orm import Session
 
+# app.main first: it declares this process an API process (M1 follow-up, MS-D131) before the settings are read.
+from app.main import app  # noqa: F401 - served by uvicorn
 from app.core.security import security_manager
 from app.db.session import engine
-from app.main import app  # noqa: F401 - served by uvicorn
 
 BARRIER_EMAIL = os.environ["LOGIN_BARRIER_EMAIL"]
 BARRIER_NEW_HASH = os.environ["LOGIN_BARRIER_NEW_HASH"]

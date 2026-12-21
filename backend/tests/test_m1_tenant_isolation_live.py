@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_m1_tenant_isolation_live.py
-# Timestamp: 2026-12-20T18:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
 # M1 S4: tenant isolation enforced by PostgreSQL row-level security, adversarial tests on a real PostgreSQL.
 # SAI-MS v1.2.0-rc.3 appendix P: MS-BE-010 (acceptance 1: direct SQL as the application role reads 0 rows of
 # another tenant in every tenant table and every partition; no app.tenant_id -> 0 rows or an error), P6.10 (roles,
@@ -51,11 +51,15 @@ def world(tmp_path_factory):
     logins = {}
     stack = []
     with fx.scratch_database("m1iso") as dbname:
-        init = fx.run_python(["-c", "from app.db.init_db import init_db; init_db()"],
+        init = fx.run_python(["-m", "app.migrate"],
                              fx.dev_env(fx.superuser_url(dbname), DEFAULT_ADMIN_PASSWORD=ADMIN_PASSWORD))
         assert init.returncode == 0, init.stdout[-3000:] + init.stderr[-3000:]
         conn = fx.connect(dbname)
         with conn.cursor() as cur:
+            # SI-3 (revision e6f9b2c7a456, auditor W L-1): the database refuses a second tenant. This scratch
+            # database is the cross-tenant test bed SI-3 itself calls for, so the guard is removed here, as the
+            # revision of MS-BE-031 will remove it (test_m1_runtime_roles_live checks the guard).
+            cur.execute("DROP INDEX tenants_si3_single_tenant")
             cur.execute("INSERT INTO tenants (id, name, status) VALUES (%s, 'Tenant B', 'ACTIVE')", (TENANT_B,))
             for offset in (1, 2):
                 cur.execute("SELECT public.maint_create_partition((date_trunc('month', now()) - make_interval("
@@ -783,3 +787,126 @@ def test_the_api_of_tenant_a_never_returns_or_changes_rows_of_tenant_b(world):
         except subprocess.TimeoutExpired:
             api.kill()
         api_out.close()
+
+
+# --- M1 follow-up: auditor W L-3 and L-4 (surviving mutants W01, W02, W06, W08) -------------------------------------
+def test_partition_retention_has_the_spec_floor_of_12_months(world):
+    """Auditor W L-3 / W08 (MS-D136): the caller chose the retention with a floor of 1 month, so one call of
+    ms_maintenance could drop every partition older than a month for every tenant. Appendix P P7.2: usage_events
+    lower bound 12 months (revision e6f9b2c7a456). The refused calls drop nothing and write no audit row."""
+    conn = _login_conn(world, "ms_maintenance")
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT public.maint_create_partition((date_trunc('month', now()) - interval '6 months')::date)")
+        conn.commit()
+        partitions = set(_as_superuser(world, "SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid "
+                                              "WHERE i.inhparent = 'public.usage_events'::regclass"))
+        audit_before = _as_superuser(world, "SELECT count(*) FROM platform_audit_logs")[0][0]
+        for months in (None, 0, 1, 6, 11):
+            with conn.cursor() as cur:
+                with pytest.raises(psycopg2.Error) as caught:
+                    cur.execute("SELECT public.maint_drop_expired_partitions(%s)", (months,))
+                assert caught.value.pgcode == "P0001", months
+                assert "at least 12 months" in str(caught.value), months
+            conn.rollback()
+        assert set(_as_superuser(world, "SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid "
+                                        "WHERE i.inhparent = 'public.usage_events'::regclass")) == partitions
+        assert _as_superuser(world, "SELECT count(*) FROM platform_audit_logs")[0][0] == audit_before
+        with conn.cursor() as cur:
+            cur.execute("SELECT public.maint_drop_expired_partitions(12)")
+            assert cur.fetchone()[0] == 0  # the 6-month-old partition is kept
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("status", ["PURGING", "PURGED"])
+def test_the_worker_gets_no_work_for_a_purging_or_purged_tenant(world, status):
+    """Auditor W L-4 / W06 (MS-D137): worker_active_tenants() must leave out tenants whose data is being or has been
+    purged (P1.7). Control: SUSPENDED and TERMINATED tenants keep their data and stay listed."""
+    def listed() -> list[str]:
+        conn = _login_conn(world, "ms_worker")
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT public.worker_active_tenants()")
+                return sorted(str(row[0]) for row in cur.fetchall())
+        finally:
+            conn.close()
+
+    try:
+        for kept in ("SUSPENDED", "TERMINATED"):
+            _as_superuser(world, "UPDATE tenants SET status = %s WHERE id = %s RETURNING id", (kept, TENANT_B))
+            assert listed() == sorted([TENANT_A, TENANT_B]), kept
+        _as_superuser(world, "UPDATE tenants SET status = %s WHERE id = %s RETURNING id", (status, TENANT_B))
+        assert listed() == [TENANT_A]
+    finally:
+        _as_superuser(world, "UPDATE tenants SET status = 'ACTIVE' WHERE id = %s RETURNING id", (TENANT_B,))
+
+
+GUC_PROBE = r"""
+import json
+from app.core.config import load_settings_or_exit
+load_settings_or_exit(process="worker")
+from sqlalchemy import text
+from app.db.session import engine, worker_engine
+from app.db.tenancy import tenant_context
+
+out = {}
+
+def read_users(conn):
+    try:
+        return conn.execute(text("SELECT count(*) FROM users")).scalar_one()
+    except Exception as exc:
+        conn.rollback()
+        return getattr(getattr(exc, "orig", None), "pgcode", repr(exc))
+
+with tenant_context("__B__"):
+    with worker_engine.connect() as conn:
+        out["job_pid"] = conn.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        out["job_users"] = read_users(conn)
+        conn.commit()
+with worker_engine.connect() as conn:
+    out["next_pid"] = conn.execute(text("SELECT pg_backend_pid()")).scalar_one()
+    out["next_setting"] = conn.execute(text("SELECT current_setting('app.tenant_id', true)")).scalar_one()
+    conn.rollback()
+    out["next_users"] = read_users(conn)
+    conn.rollback()
+with tenant_context("__B__"):
+    with engine.connect() as conn:
+        out["api_job_pid"] = conn.execute(text("SELECT pg_backend_pid()")).scalar_one()
+        conn.commit()
+with engine.connect() as conn:
+    out["api_next_pid"] = conn.execute(text("SELECT pg_backend_pid()")).scalar_one()
+    out["api_next_setting"] = conn.execute(text("SELECT current_setting('app.tenant_id', true)")).scalar_one()
+    conn.rollback()
+print(json.dumps(out))
+"""
+
+
+def test_the_tenant_of_a_transaction_never_outlives_it_and_the_worker_has_no_default(world):
+    """Auditor W L-4 / W01, W02 (MS-D137), MS-BE-010 "a transaction without app.tenant_id fails": the tenant is set
+    with SET LOCAL semantics (set_config(..., true)), so a pooled connection that ran a job of tenant B carries no
+    tenant into the next transaction; the worker engine has no default tenant, so that transaction reads nothing and
+    fails. The API engine falls back to the deployment tenant, never to the previous transaction's."""
+    from sqlalchemy.engine import make_url
+
+    def login_url(role: str) -> str:
+        login, password = world["logins"][role]
+        return make_url(fx.superuser_url(world["db"])).set(username=login, password=password).render_as_string(
+            hide_password=False)
+
+    env = fx.dev_env(fx.superuser_url(world["db"]), APP_DATABASE_URL=login_url("ms_app"),
+                     WORKER_DATABASE_URL=login_url("ms_worker"))
+    result = fx.run_python(["-c", GUC_PROBE.replace("__B__", TENANT_B)], env, timeout=120)
+    assert result.returncode == 0, result.stdout[-2000:] + result.stderr[-2000:]
+    out = json.loads(result.stdout.strip().splitlines()[-1])
+    assert out["job_users"] == _users_of_b(world)
+    assert out["next_pid"] == out["job_pid"]  # the same pooled connection
+    assert out["next_setting"] in (None, "")
+    assert out["next_users"] in ("22P02", "42704"), out  # no tenant: the policy's cast fails, nothing is read
+    assert out["api_next_pid"] == out["api_job_pid"]
+    assert out["api_next_setting"] == TENANT_A
+
+
+def _users_of_b(world) -> int:
+    return _as_superuser(world, "SELECT count(*) FROM users WHERE tenant_id = %s", (TENANT_B,))[0][0]

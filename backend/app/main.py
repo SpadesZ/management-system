@@ -1,12 +1,13 @@
 # File Path: backend/app/main.py
-# Timestamp: 2026-12-20T12:00:00+08:00
-# Version: v0.9
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.10
 
 # Validate settings before anything else is imported: several modules read settings at import time, and a
 # refused production start must print only the explanation (exit code 1), not a traceback.
 from app.core.config import load_settings_or_exit
 
-settings = load_settings_or_exit()
+# M1 follow-up (MS-D131): the API is a runtime process; it never gets the migrator's credentials.
+settings = load_settings_or_exit(process="api")
 
 import os  # noqa: E402
 import sys  # noqa: E402
@@ -44,14 +45,15 @@ from app.api.routers.usage import router as usage_router  # noqa: E402
 from app.api.routers.users import router as users_router  # noqa: E402
 from app.api.routers.work_outputs import router as work_outputs_router  # noqa: E402
 from app.core.audit import RequestClientAddressMiddleware  # noqa: E402
-from app.db.init_db import init_db  # noqa: E402
+from app.db.runtime_roles import start_runtime  # noqa: E402
 from app.db.seed import AccountSafetyError  # noqa: E402
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     try:
-        init_db()
+        # MS-D131: no migration here; the schema must already be at this release's revision (python -m app.migrate).
+        start_runtime("api")
     except AccountSafetyError as exc:
         # Same contract as an unsafe setting: print only the explanation and exit with code 1 (MS-D52, RC-A, RC-B).
         # os._exit because uvicorn turns any exception or SystemExit in lifespan into a traceback and exit 3.

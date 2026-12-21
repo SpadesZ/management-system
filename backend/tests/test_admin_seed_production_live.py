@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_admin_seed_production_live.py
-# Timestamp: 2026-12-20T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.3
 # MS-D52 regression test on a real PostgreSQL (repair cycle 5, audit J N1). A database first used in
 # development holds the seed admin with the public example password. Starting the API in production mode
 # with strong settings must not leave that password working:
@@ -149,9 +149,35 @@ def _production_redis_url() -> str:
     return f"redis://:Rk7-{secrets.token_urlsafe(18)}@{host}:{port}/0"
 
 
-def _start_api(env: dict, port: int) -> subprocess.Popen:
+# M1 follow-up (MS-D131, SAI P6.10): the API no longer migrates or seeds; a start of the system is the migration job
+# (python -m app.migrate, with DATABASE_URL) followed by the API, which outside development gets neither
+# DATABASE_URL nor POSTGRES_PASSWORD (it refuses to start with them), only APP_DATABASE_URL. Docker Compose does the
+# same (service "migrate", then "backend"). _start_api runs both as one process: when the job refuses, its exit code
+# and output are the start's, as they were when the API ran the same steps itself.
+MIGRATOR_ONLY_VARS = ("DATABASE_URL", "POSTGRES_PASSWORD")
+DEPLOYMENT_START = """
+import os, subprocess, sys
+job = subprocess.run([sys.executable, "-m", "app.migrate"])
+if job.returncode != 0:
+    sys.exit(job.returncode)
+env = dict(os.environ)
+if env.get("APP_ENV", "").strip().lower() not in {"development", "dev", "local", "test"}:
+    for name in list(env):
+        if name.upper() in {MIGRATOR_ONLY}:
+            del env[name]
+app = sys.argv[2] if len(sys.argv) > 2 else "app.main:app"
+os.execve(sys.executable, [sys.executable, "-m", "uvicorn", app, "--host", "127.0.0.1", "--port", sys.argv[1]], env)
+""".replace("{MIGRATOR_ONLY}", repr(set(MIGRATOR_ONLY_VARS)))
+
+
+def _start_api(env: dict, port: int, *, migrate: bool = True) -> subprocess.Popen:
+    """The migration job, then the API (migrate=False: the API alone, on a database migrated before)."""
+    if migrate:
+        args = [sys.executable, "-c", DEPLOYMENT_START, str(port)]
+    else:
+        args = [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)]
     return subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+        args,
         cwd=BACKEND_DIR,
         env=env,
         stdout=subprocess.PIPE,
@@ -211,7 +237,7 @@ def test_production_start_never_keeps_the_public_admin_password():
         dev_env = _base_env(database_url)
         dev_env.update({"APP_ENV": "development", "DEFAULT_ADMIN_PASSWORD": EXAMPLE_ADMIN_PASSWORD})
         seeded = subprocess.run(
-            [sys.executable, "-c", "from app.db.init_db import init_db; init_db()"],
+            [sys.executable, "-m", "app.migrate"],
             cwd=BACKEND_DIR, env=dev_env, capture_output=True, text=True, timeout=300,
         )
         assert seeded.returncode == 0, seeded.stdout[-2000:] + seeded.stderr[-2000:]
@@ -259,3 +285,82 @@ def test_production_start_never_keeps_the_public_admin_password():
             cur.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(test_db)))
             cur.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
         admin.close()
+
+
+def test_a_production_api_started_without_a_successful_migration_job_is_still_refused():
+    """M1 follow-up (MS-D131): the seed runs only in the migration job now. An operator who starts the API although
+    the job was refused (or never ran in production) does not get an API that serves an account with the public
+    example password: the API repeats the seed's refusals with its runtime login (app.db.seed.verify_account_safety),
+    and it is never given DATABASE_URL."""
+    base_db = os.getenv("POSTGRES_DB", "llm_finops")
+    suffix = uuid.uuid4().hex[:12]
+    test_db = f"kd_seedrt_{suffix}"
+    role = f"kd_seedrt_role_{suffix}"
+    role_password = f"Kq7-{secrets.token_hex(12)}-Vx"
+    admin_password = f"Zt4-{secrets.token_hex(10)}-Pm"
+    params = _connection_params()
+    admin = _connect(base_db)
+    try:
+        with admin.cursor() as cur:
+            cur.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD %s").format(sql.Identifier(role)), (role_password,))
+            cur.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(test_db), sql.Identifier(role)))
+        with _connect(test_db).cursor() as cur:
+            cur.execute(EXTENSIONS_SQL.read_text(encoding="utf-8"))
+            cur.execute(sql.SQL("ALTER SCHEMA public OWNER TO {}").format(sql.Identifier(role)))
+        database_url = f"postgresql+psycopg2://{role}:{role_password}@{params['host']}:{params['port']}/{test_db}"
+        dev_env = _base_env(database_url)
+        dev_env.update({"APP_ENV": "development", "DEFAULT_ADMIN_PASSWORD": EXAMPLE_ADMIN_PASSWORD})
+        seeded = subprocess.run([sys.executable, "-m", "app.migrate"], cwd=BACKEND_DIR, env=dev_env,
+                                capture_output=True, text=True, timeout=300)
+        assert seeded.returncode == 0, seeded.stdout[-2000:] + seeded.stderr[-2000:]
+
+        runtime_env = _production_env(database_url, role_password, admin_password)
+        for name in MIGRATOR_ONLY_VARS:
+            runtime_env.pop(name, None)
+        port = _free_port()
+        refused = _start_api(runtime_env, port, migrate=False)
+        try:
+            output = refused.communicate(timeout=180)[0]
+        finally:
+            refused.kill()
+        assert refused.returncode == 1, output[-3000:]
+        assert "still use the public example password" in output and SEED_ADMIN_EMAIL in output
+        assert "Traceback" not in output and "Running upgrade" not in output
+        assert role_password not in output and admin_password not in output
+        with _connect(test_db).cursor() as cur:
+            cur.execute("SELECT count(*) FROM audit_logs WHERE action = 'STARTUP_REFUSED_PUBLIC_EXAMPLE_PASSWORD'")
+            assert cur.fetchone()[0] == 1
+
+        # the production migration job replaces the seed admin's example password; then the API starts alone
+        job = subprocess.run([sys.executable, "-m", "app.migrate"], cwd=BACKEND_DIR,
+                             env=_production_env(database_url, role_password, admin_password),
+                             capture_output=True, text=True, timeout=300)
+        assert job.returncode == 0, job.stdout[-2000:] + job.stderr[-2000:]
+        port = _free_port()
+        api = _start_api(runtime_env, port, migrate=False)
+        try:
+            _wait_until_healthy(api, port)
+            assert _login(port, SEED_ADMIN_EMAIL, admin_password) == 200
+            assert _login(port, SEED_ADMIN_EMAIL, EXAMPLE_ADMIN_PASSWORD) == 401
+        finally:
+            api.terminate()
+            try:
+                api.communicate(timeout=30)
+            except subprocess.TimeoutExpired:
+                api.kill()
+
+        # the same API given the migrator's credentials does not start
+        given = _production_env(database_url, role_password, admin_password)
+        port = _free_port()
+        refused = _start_api(given, port, migrate=False)
+        try:
+            output = refused.communicate(timeout=180)[0]
+        finally:
+            refused.kill()
+        assert refused.returncode == 1
+        assert "DATABASE_URL and POSTGRES_PASSWORD must not be set for the api" in output
+        assert role_password not in output
+    finally:
+        with admin.cursor() as cur:
+            cur.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(test_db)))
+            cur.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))

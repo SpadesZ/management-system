@@ -1,6 +1,6 @@
 # File Path: backend/app/api/routers/lava.py
-# Timestamp: 2026-12-20T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.3
 
 import logging
 import os
@@ -84,15 +84,23 @@ def _mask_secret(secret: str, show_last: int = 4) -> str:
     return "*" * (len(secret) - show_last) + secret[-show_last:]
 
 
+class ApiKeyEncryptionError(RuntimeError):
+    """The API key could not be encrypted; it is not stored (M1 follow-up, MS-D133)."""
+
+
 def _encrypt_api_key_for_storage(api_key: str) -> tuple[str, bool]:
     raw = str(api_key or "").strip()
     if not raw:
         return "", False
     try:
         encrypted = security_manager.master_cipher.encrypt(raw.encode("utf-8")).decode("utf-8")
-        return encrypted, True
-    except Exception:
-        return raw, False
+    except Exception:  # noqa: BLE001 - any failure: fail closed
+        # M1 follow-up (MS-D133, auditor X N4): this used to store the plaintext key with is_encrypted=False when
+        # encryption failed, and every later read used it as a plaintext key. Now nothing is stored; the log line
+        # never contains the value.
+        _decrypt_logger.warning("LAVA connection API key could not be encrypted; nothing was stored")
+        raise ApiKeyEncryptionError("the API key could not be encrypted") from None
+    return encrypted, True
 
 
 _decrypt_logger = logging.getLogger(__name__)
@@ -684,7 +692,11 @@ def update_connection(
             conn.api_key = ""
             conn.is_encrypted = False
         else:
-            stored_api_key, is_encrypted = _encrypt_api_key_for_storage(raw_api_key)
+            try:
+                stored_api_key, is_encrypted = _encrypt_api_key_for_storage(raw_api_key)
+            except ApiKeyEncryptionError:
+                db.rollback()  # nothing of this update is kept, the other fields included
+                return _error_response("The API key could not be encrypted; nothing was saved.", 500)
             conn.api_key = stored_api_key
             conn.is_encrypted = bool(is_encrypted)
 

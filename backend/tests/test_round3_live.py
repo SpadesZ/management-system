@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_round3_live.py
-# Timestamp: 2026-12-17T22:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.3
 # Round 3 of the S1 root-cause fix (M0 audit round 8), on a real PostgreSQL in production mode, with the auditors'
 # reproductions. Each test makes its own database and login role and runs the real API with uvicorn.
 #   1. O8-1: an ADMIN account (or a new seed admin password) written by a development run, where anyone can sign in
@@ -46,7 +46,7 @@ from tests.test_account_password_policy_live import (
 
 pytestmark = pytest.mark.live
 
-HEAD = "e5e8a1b6f345"  # the head (round 5 added b5e7d2c4a961 after 8c3f5a1e9d27; M1 S3/S4 added e1a4c7d2b901..e5e8a1b6f345)
+HEAD = "e6f9b2c7a456"  # the head (round 5 added b5e7d2c4a961 after 8c3f5a1e9d27; M1 S3/S4 added e1a4c7d2b901..e5e8a1b6f345; the M1 follow-up e6f9b2c7a456)
 
 
 def _department_id(port: int) -> int:

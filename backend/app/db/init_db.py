@@ -1,6 +1,13 @@
 # File Path: backend/app/db/init_db.py
-# Timestamp: 2026-12-20T18:00:00+08:00
-# Version: v0.6
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.7
+#
+# The migration job (run_migration_job; python -m app.migrate): migrations, the single-tenant check, partition
+# maintenance and the seed, as the migrator (DATABASE_URL, the table owner), one process at a time.
+# M1 follow-up (MS-D131, auditor W M-2; SAI P6.10 "ms_migrator only in the migration job"): until this change the
+# API and the worker ran all of this at start, so the migrator's credentials were in every runtime process. They
+# now only check, with their runtime login, that the schema is at their code's revision (app.db.runtime_roles.
+# start_runtime) and refuse to start otherwise.
 
 from pathlib import Path
 
@@ -12,10 +19,19 @@ from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from app.core.config import get_settings
 from app.db.partitions import drop_expired_usage_partitions, ensure_usage_event_partitions
 from app.db.seed import AccountSafetyError, seed_base_data
-# M1 S4: migrations, partition maintenance and the seed run as the migrator (DATABASE_URL, the table owner); the
-# runtime connections of the API and the worker are checked afterwards (app/db/runtime_roles.py).
-from app.db.session import MigratorSessionLocal as SessionLocal, migrator_engine as engine
-from app.db.runtime_roles import verify_runtime_connection, verify_single_tenant
+from app.db.runtime_roles import verify_single_tenant
+
+# usage_events partitions: created this many months ahead; dropped after the retention (appendix P P7.2: default
+# and lower bound 12 months; the database function refuses less, revision e6f9b2c7a456).
+PARTITION_MONTHS_AHEAD = 3
+USAGE_EVENTS_RETENTION_MONTHS = 12
+
+
+def _migrator_engine():
+    """The migrator's engine, created on first use (a runtime process never creates it, MS-D131)."""
+    from app.db.session import get_migrator_engine
+
+    return get_migrator_engine()
 
 
 _MIGRATION_LOCK_KEY = 91526001
@@ -51,10 +67,26 @@ def _migration_refusal(exc: BaseException) -> str | None:
     return None
 
 
-def _build_alembic_config() -> Config:
+def _script_config() -> Config:
+    """The Alembic configuration without a database URL: enough to read the migration scripts."""
     backend_root = Path(__file__).resolve().parents[2]
     cfg = Config(str(backend_root / "alembic.ini"))
     cfg.set_main_option("script_location", str(backend_root / "alembic"))
+    return cfg
+
+
+def code_head_revision() -> str:
+    """The head revision of this release's migration scripts (one branch)."""
+    from alembic.script import ScriptDirectory
+
+    heads = ScriptDirectory.from_config(_script_config()).get_heads()
+    if len(heads) != 1:  # pragma: no cover - the scripts have one branch (checked by the tests)
+        raise MigrationStateError(f"the migration scripts have {len(heads)} heads; expected one")
+    return heads[0]
+
+
+def _build_alembic_config() -> Config:
+    cfg = _script_config()
     # Alembic's Config is a ConfigParser, where "%" starts an interpolation. A strong password with characters
     # such as "@", "/" or "%" is percent-encoded in DATABASE_URL ("%40"), which made init_db() fail and print
     # the whole URL, password included, in the traceback (MS-D48). "%%" is ConfigParser's literal "%".
@@ -75,6 +107,8 @@ def _build_alembic_config() -> Config:
 # marker: used to place the schema but not required when a later marker is present).
 LEGACY_SCHEMA_MARKERS = (
     # M1 S3/S4 (SAI P6.10): "function" = a function of that name in schema public (checked once table exists)
+    # M1 follow-up (MS-D131, W L-1/L-3/L-5): the runtime start check function
+    ("e6f9b2c7a456", "function", "tenants", "ms_runtime_start_facts"),
     ("e5e8a1b6f345", "function", "tenants", "maint_create_partition"),
     ("e4d7f0a5e234", "constraint", "users", "uq_users_tenant_id_id"),
     ("e3c6e9f4d123", "function", "tenants", "tenant_migration_verify"),
@@ -210,7 +244,7 @@ def _run_migrations() -> None:
     """Upgrade (or stamp a legacy schema) in one transaction that is committed before returning."""
     cfg = _build_alembic_config()
 
-    with engine.begin() as connection:
+    with _migrator_engine().begin() as connection:
         cfg.attributes["connection"] = connection
         try:
             inspector = inspect(connection)
@@ -259,7 +293,9 @@ def _upgrade(cfg: Config) -> None:
 
 
 def _seed() -> None:
-    session = SessionLocal()
+    from app.db.session import migrator_session
+
+    session = migrator_session()
     try:
         seed_base_data(session)
     except SQLAlchemyError:
@@ -271,27 +307,28 @@ def _seed() -> None:
 
 def _check_tenants() -> None:
     """M1 S4, SAI 20.2 SI-3: one tenant, the deployment tenant, until MS-BE-031 passes. Runs right after the
-    migrations, before partition maintenance and the seed write anything as that tenant."""
-    with engine.connect() as connection:
+    migrations, before partition maintenance and the seed write anything as that tenant. Since revision
+    e6f9b2c7a456 the database itself refuses a second tenant (tenants_si3_single_tenant); this check stays for a
+    database where that index was removed."""
+    with _migrator_engine().connect() as connection:
         verify_single_tenant(connection)
 
 
-def _check_runtime(runtime: str) -> None:
-    """M1 S4 (P6.10): the runtime database connection of this process runs as its role and cannot leave
-    row-level security."""
-    verify_runtime_connection(runtime)
+def _maintain_partitions() -> None:
+    engine = _migrator_engine()
+    ensure_usage_event_partitions(engine=engine, future_months=PARTITION_MONTHS_AHEAD)
+    drop_expired_usage_partitions(engine=engine, retention_months=USAGE_EVENTS_RETENTION_MONTHS)
 
 
-def init_db(runtime: str = "api") -> None:
-    """Migrate, maintain partitions, seed and check the runtime connection, one process at a time (MS-D34).
+def run_migration_job() -> None:
+    """The migration job: migrate, check the tenants, maintain partitions and seed, one process at a time (MS-D34).
 
-    runtime: "api" (the API and the CLI) or "worker": whose runtime database connection is checked (M1 S4).
-
-    The API and the worker both call this at startup. The advisory lock is held on its own autocommit
-    connection for the whole sequence, so a second process waits until the first has committed the schema
-    and the seed data instead of inserting the same seed rows concurrently (unique violation, exit 3).
+    Runs as the migrator (DATABASE_URL), never inside the API or the worker (MS-D131, SAI P6.10). The advisory lock
+    is held on its own autocommit connection for the whole sequence, so a second migration job started at the same
+    time waits until the first has committed the schema and the seed data instead of inserting the same seed rows
+    concurrently (unique violation, exit 3).
     """
-    with engine.connect() as lock_connection:
+    with _migrator_engine().connect() as lock_connection:
         lock_connection.execution_options(isolation_level="AUTOCOMMIT")
         lock_connection.execute(text("SELECT pg_advisory_lock(:lock_key)"), {"lock_key": _MIGRATION_LOCK_KEY})
         try:
@@ -303,9 +340,7 @@ def init_db(runtime: str = "api") -> None:
                     raise
                 raise MigrationRefusedError(message) from None
             _check_tenants()
-            ensure_usage_event_partitions(engine=engine, future_months=3)
-            drop_expired_usage_partitions(engine=engine, retention_months=12)
+            _maintain_partitions()
             _seed()
-            _check_runtime(runtime)
         finally:
             lock_connection.execute(text("SELECT pg_advisory_unlock(:lock_key)"), {"lock_key": _MIGRATION_LOCK_KEY})

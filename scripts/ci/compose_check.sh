@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # File Path: scripts/ci/compose_check.sh
-# Timestamp: 2026-12-20T12:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.5
 #
 # Clean Docker Compose install: build images from the lockfiles, start the stack on empty
 # volumes, run the live test profiles, then prove production mode refuses example settings.
@@ -27,11 +27,11 @@ if [ ! -f .env ]; then
 fi
 cleanup() {
   local status=$?
-  "${COMPOSE[@]}" logs backend > "${LOG_DIR:-/tmp}/compose-backend.log" 2>&1 || true
+  "${COMPOSE[@]}" logs migrate backend > "${LOG_DIR:-/tmp}/compose-backend.log" 2>&1 || true
   if [ "$status" -ne 0 ]; then
     echo "== compose check failed (exit ${status}); container status and last backend/worker log lines:"
     "${COMPOSE[@]}" ps -a || true
-    "${COMPOSE[@]}" logs --tail 60 backend worker || true
+    "${COMPOSE[@]}" logs --tail 60 migrate backend worker || true
   fi
   "${COMPOSE[@]}" down -v --remove-orphans > /dev/null 2>&1 || true
   if [ "${CREATED_ENV:-0}" = "1" ]; then rm -f .env; fi
@@ -41,9 +41,9 @@ trap cleanup EXIT
 echo "== build from lockfiles"
 "${COMPOSE[@]}" down -v --remove-orphans > /dev/null 2>&1 || true
 if [ "${SKIP_BUILD:-0}" = "1" ]; then
-  echo "SKIP_BUILD=1: using images already built as ${PROJECT}-backend, ${PROJECT}-worker, ${PROJECT}-frontend"
+  echo "SKIP_BUILD=1: using images already built as ${PROJECT}-migrate, ${PROJECT}-backend, ${PROJECT}-worker, ${PROJECT}-frontend"
 else
-  "${COMPOSE[@]}" build --pull backend worker frontend
+  "${COMPOSE[@]}" build --pull migrate backend worker frontend
 fi
 
 echo "== start stack on empty volumes"
@@ -54,6 +54,21 @@ for _ in $(seq 1 90); do
 done
 curl -fsS "http://127.0.0.1:${BACKEND_PORT}/healthz"
 echo
+# M1 follow-up (MS-D131): the one-shot migration job ran first and completed; the backend did not migrate.
+MIGRATE_STATE="$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$("${COMPOSE[@]}" ps -a -q migrate)")"
+echo "migrate service: ${MIGRATE_STATE}"
+if [ "$MIGRATE_STATE" != "exited 0" ]; then
+  echo "the migrate service did not complete successfully" >&2
+  exit 1
+fi
+if ! "${COMPOSE[@]}" logs migrate | grep -q "migration job done"; then
+  echo "the migrate service did not run the migration job" >&2
+  exit 1
+fi
+if "${COMPOSE[@]}" logs backend | grep -q "Running upgrade"; then
+  echo "the backend ran migrations itself" >&2
+  exit 1
+fi
 for _ in $(seq 1 60); do
   if curl -fsS "http://127.0.0.1:${FRONTEND_PORT}/" > /dev/null 2>&1; then break; fi
   sleep 2
@@ -119,6 +134,7 @@ STRONG_DB_PASSWORD="Tr4il-Mix-Orbit-$(openssl rand -hex 6)"
 # M1 slice S2 (MS-D36): production also checks REDIS_URL, so the runs below give a strong one unless the run is
 # about REDIS_URL.
 STRONG_REDIS_URL="redis://:Rk7-Ember-Kite-$(openssl rand -hex 8)@redis:6379/0"
+# M1 follow-up (MS-D131): DATABASE_URL is the migration job's setting, so these runs use the migrate service.
 refuse_database_url() {
   local label="$1" database_url="$2" expected="$3" redis_url="${4:-${STRONG_REDIS_URL}}" output status
   echo "== production mode must refuse DATABASE_URL: ${label}"
@@ -132,7 +148,7 @@ refuse_database_url() {
     -e CORS_ALLOWED_ORIGINS=https://finops.example.com \
     -e DATABASE_URL="${database_url}" \
     -e REDIS_URL="${redis_url}" \
-    backend 2>&1)"
+    migrate 2>&1)"
   status=$?
   set -e
   echo "$output" | grep -v -e "${STRONG_DB_PASSWORD}" -e "${STRONG_REDIS_URL}" | tail -6
@@ -160,4 +176,35 @@ refuse_database_url "fullwidth example password with soft hyphens" \
 EXAMPLE_REDIS_URL="$(grep '^REDIS_URL=' .env.example | cut -d= -f2-)"
 refuse_database_url "strong DATABASE_URL, example REDIS_URL (MS-D36)" "${DB_URL_BASE}" \
   "REDIS_URL uses a short" "${EXAMPLE_REDIS_URL}"
+
+# M1 follow-up (MS-D131, SAI P6.10): with every setting strong, a production backend or worker that is given the
+# migrator's credentials (DATABASE_URL, POSTGRES_PASSWORD) is refused before it connects; it names them, never their
+# values. A production backend without them but with a runtime login passes the settings check.
+for SERVICE in backend worker; do
+  echo "== production ${SERVICE} must refuse the migrator's credentials"
+  set +e
+  OUTPUT="$("${COMPOSE[@]}" run --rm --no-deps \
+    -e APP_ENV=production -e DEBUG=false \
+    -e JWT_SECRET_KEY="$(openssl rand -hex 48)" \
+    -e MASTER_ENCRYPTION_KEY="$("$PY" -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')" \
+    -e DEFAULT_ADMIN_PASSWORD="Vq9-$(openssl rand -hex 10)-Zk" \
+    -e POSTGRES_PASSWORD="${STRONG_DB_PASSWORD}" \
+    -e CORS_ALLOWED_ORIGINS=https://finops.example.com \
+    -e DATABASE_URL="${DB_URL_BASE}" \
+    -e APP_DATABASE_URL="postgresql+psycopg2://ms_app_ci:${STRONG_DB_PASSWORD}@postgres:5432/llm_finops" \
+    -e WORKER_DATABASE_URL="postgresql+psycopg2://ms_worker_ci:${STRONG_DB_PASSWORD}@postgres:5432/llm_finops" \
+    -e REDIS_URL="${STRONG_REDIS_URL}" \
+    "$SERVICE" 2>&1)"
+  STATUS=$?
+  set -e
+  echo "$OUTPUT" | grep -v -e "${STRONG_DB_PASSWORD}" -e "${STRONG_REDIS_URL}" | tail -4
+  if [ "$STATUS" -ne 1 ] || ! echo "$OUTPUT" | grep -q "DATABASE_URL and POSTGRES_PASSWORD must not be set"; then
+    echo "production ${SERVICE} with the migrator's credentials was not refused with exit code 1 (got ${STATUS})" >&2
+    exit 1
+  fi
+  if echo "$OUTPUT" | grep -q -e "${STRONG_DB_PASSWORD}"; then
+    echo "the refusal printed a password" >&2
+    exit 1
+  fi
+done
 echo "== compose check passed"

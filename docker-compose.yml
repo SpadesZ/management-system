@@ -1,6 +1,14 @@
 # File Path: docker-compose.yml
-# Timestamp: 2026-12-20T12:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.5
+#
+# M1 follow-up (MS-D131; SAI P6.10 "ms_migrator only in the migration job"): the one-shot service "migrate" runs the
+# migration job (python -m app.migrate: migrations, partition maintenance, seed) with DATABASE_URL; the backend and
+# the worker start only after it completed successfully, and never migrate themselves. This file is the development
+# stack (.env.example, APP_ENV=development), where the backend and the worker may still read DATABASE_URL as their
+# fallback connection. Outside development they refuse to start with DATABASE_URL or POSTGRES_PASSWORD: give the
+# migrate service the migrator's settings and the backend and the worker only APP_DATABASE_URL / WORKER_DATABASE_URL
+# (README "正式環境設定檢查", docs/Runbook_Backup_Restore.md section 6).
 
 services:
   postgres:
@@ -38,6 +46,21 @@ services:
       timeout: 5s
       retries: 5
 
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: llm-finops-migrate
+    command: ["python", "-m", "app.migrate"]
+    env_file:
+      - .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    volumes:
+      - ./backend:/app
+
   backend:
     build:
       context: ./backend
@@ -46,6 +69,8 @@ services:
     env_file:
       - .env
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -65,6 +90,8 @@ services:
     env_file:
       - .env
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:

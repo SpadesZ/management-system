@@ -1,6 +1,6 @@
 # File Path: backend/app/db/runtime_roles.py
-# Timestamp: 2026-12-20T18:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
 #
 # M1 S4 (SAI-MS v1.2.0-rc.3 P6.10 "database roles", MS-BE-010, MS-BE-031 acceptance "4 roles rolbypassrls = false
 # and own nothing"): the runtime connection of the API (ms_app) and of the worker (ms_worker) is checked at start.
@@ -9,23 +9,28 @@
 # privileges (RESET ROLE would undo SET ROLE), no separate APP_DATABASE_URL / WORKER_DATABASE_URL, or a session
 # that is not running as the runtime role. Development logs the same findings as a warning: the fallback keeps
 # row-level security on (SET ROLE), but SQL that runs RESET ROLE could leave it.
+#
+# M1 follow-up: start_runtime() is the whole database start of a runtime process (MS-D131, auditor W M-2): no
+# migration, no seed; the schema must be at the code's revision (refused in every environment when it is not), the
+# deployment tenant must exist and the database must refuse a second tenant (SI-3, revision e6f9b2c7a456), and the
+# login is checked as above. A login that is a member of any role other than its runtime role is refused too
+# (auditor W L-2: a login in ms_app and ms_platform passed, and RESET ROLE gave it ms_platform's privileges).
 
 from __future__ import annotations
 
 import logging
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
-from app.core.config import get_settings
+from app.core.config import RUNTIME_URL_SETTINGS, get_settings, migrator_credentials_given
 from app.db.seed import AccountSafetyError
-from app.db.tenancy import ROLE_APP, ROLE_WORKER
+from app.db.tenancy import ROLE_APP, ROLE_MAINTENANCE, ROLE_WORKER
 
 logger = logging.getLogger(__name__)
 
-_RUNTIME = {
-    "api": (ROLE_APP, "APP_DATABASE_URL", "app_database_url"),
-    "worker": (ROLE_WORKER, "WORKER_DATABASE_URL", "worker_database_url"),
-}
+_RUNTIME_ROLES = {"api": ROLE_APP, "worker": ROLE_WORKER, "maintenance": ROLE_MAINTENANCE}
+_RUNTIME = {kind: (role, *RUNTIME_URL_SETTINGS[kind]) for kind, role in _RUNTIME_ROLES.items()}
 
 _FACTS_SQL = text(
     """
@@ -39,7 +44,10 @@ _FACTS_SQL = text(
           WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
             AND pg_catalog.pg_has_role(session_user, c.relowner, 'USAGE')) AS usable_owned_relations,
         (SELECT count(*) FROM pg_catalog.pg_namespace n
-          WHERE n.nspname = 'public' AND pg_catalog.pg_has_role(session_user, n.nspowner, 'USAGE')) AS owns_schema
+          WHERE n.nspname = 'public' AND pg_catalog.pg_has_role(session_user, n.nspowner, 'USAGE')) AS owns_schema,
+        (SELECT coalesce(array_agg(r.rolname::text ORDER BY r.rolname), ARRAY[]::text[]) FROM pg_catalog.pg_roles r
+          WHERE r.rolname NOT IN (session_user, :role)
+            AND pg_catalog.pg_has_role(session_user, r.oid, 'MEMBER')) AS other_memberships
     FROM pg_catalog.pg_roles login
     LEFT JOIN pg_catalog.pg_roles target ON target.rolname = :role
     WHERE login.rolname = session_user
@@ -71,23 +79,42 @@ def runtime_role_problems(connection, role: str, *, separate_url: bool, url_name
             "the runtime login owns tables or schema public, or can use an owner's privileges (RESET ROLE would "
             "leave row-level security)"
         )
+    other = list(facts["other_memberships"] or [])
+    if other:
+        shown = ", ".join(other[:5]) + (f" and {len(other) - 5} more" if len(other) > 5 else "")
+        problems.append(
+            f"the runtime login is a member of roles other than {role} ({shown}); RESET ROLE would give it their "
+            "privileges"
+        )
     if facts["current_role_name"] != role:
         problems.append(f"the runtime session runs as {facts['current_role_name']!r}, not {role!r}")
     return problems
 
 
-def verify_runtime_connection(kind: str = "api") -> None:
-    """Called by init_db() after migrations and the seed, still under the start-up lock."""
+def _runtime_engine(kind: str):
     from app.db import session as db_session
 
+    if kind == "api":
+        return db_session.engine
+    if kind == "worker":
+        return db_session.worker_engine
+    return db_session.get_maintenance_engine()
+
+
+def verify_runtime_connection(kind: str = "api") -> None:
+    """The login of this runtime process (part of start_runtime)."""
     role, url_name, field = _RUNTIME[kind]
     settings = get_settings()
-    runtime_engine = db_session.engine if kind == "api" else db_session.worker_engine
-    with runtime_engine.connect() as connection:
+    with _runtime_engine(kind).connect() as connection:
         problems = runtime_role_problems(
             connection, role, separate_url=getattr(settings, field) is not None, url_name=url_name
         )
         connection.rollback()
+    _report_runtime_problems(kind, role, url_name, problems)
+
+
+def _report_runtime_problems(kind: str, role: str, url_name: str, problems: list[str]) -> None:
+    settings = get_settings()
     if not problems:
         return
     if settings.is_production_like:
@@ -131,3 +158,106 @@ def verify_single_tenant(migrator_connection) -> None:
     if settings.is_production_like:
         raise TenantCountError("Refusing to start: " + "; ".join(problems) + ".")
     logger.warning("APP_ENV=%s: %s.", settings.app_env, "; ".join(problems))
+
+
+class MigratorCredentialsError(AccountSafetyError):
+    """MS-D131: a runtime process outside development was given the migrator's credentials."""
+
+
+class SchemaRevisionError(AccountSafetyError):
+    """MS-D131: the database schema is not at the revision of this release; the migration job has not run."""
+
+
+_START_FACTS_SQL = text(
+    "SELECT schema_revision, tenant_exists, single_tenant_guard FROM public.ms_runtime_start_facts(:tenant)"
+)
+
+
+def start_facts(connection, tenant) -> dict | None:
+    """ms_runtime_start_facts(tenant) on a runtime connection; None when the function does not exist yet or the
+    login may not run it (a schema before revision e6f9b2c7a456, or a login outside the runtime roles)."""
+    try:
+        row = connection.execute(_START_FACTS_SQL, {"tenant": str(tenant)}).mappings().one()
+    except DBAPIError as exc:
+        if getattr(exc.orig, "pgcode", None) in {"42883", "42501"}:
+            connection.rollback()
+            return None
+        raise
+    return dict(row)
+
+
+def start_runtime(kind: str) -> None:
+    """The database start of a runtime process: the API ("api"), the worker ("worker"), the partition maintenance
+    job ("maintenance"). It never migrates, seeds or connects as the migrator (MS-D131, SAI P6.10).
+
+    Refused in every environment: a schema that is not at this release's revision (the migration job has not run,
+    or the database is newer). Refused in production-like environments, warned about in development: the
+    migrator's credentials in this process, no runtime login of its own, a login that could leave row-level
+    security, a missing deployment tenant, a database without the SI-3 guard."""
+    from app.db.init_db import code_head_revision
+    from app.db.tenancy import deployment_tenant_id
+
+    role, url_name, field = _RUNTIME[kind]
+    settings = get_settings()
+    given = migrator_credentials_given(settings)
+    if settings.is_production_like:
+        # normally refused already by the settings check (app.core.config); repeated here before any connection
+        if given:
+            raise MigratorCredentialsError(
+                f"Refusing to start: {' and '.join(given)} must not be set for the {kind} (SAI P6.10: the migrator "
+                "connects only for migrations). Run python -m app.migrate with them, and start the "
+                f"{kind} with {url_name} only."
+            )
+        if getattr(settings, field) is None:
+            raise RuntimeRoleError(f"Refusing to start: {url_name} is not set; the {kind} must run as {role}.")
+    head = code_head_revision()
+    with _runtime_engine(kind).connect() as connection:
+        facts = start_facts(connection, deployment_tenant_id())
+        connection.rollback()
+        problems = runtime_role_problems(
+            connection, role, separate_url=getattr(settings, field) is not None, url_name=url_name
+        )
+        connection.rollback()
+    if facts is None or facts["schema_revision"] != head:
+        found = "an older schema (no ms_runtime_start_facts)" if facts is None else (
+            f"revision {facts['schema_revision'] or '(none)'}"
+        )
+        raise SchemaRevisionError(
+            f"Refusing to start: the database schema is at {found}, this release needs revision {head}. Run the "
+            "migration job first (python -m app.migrate, with DATABASE_URL, the migrator); the "
+            f"{kind} never migrates. If the database is newer, start the release that migrated it."
+        )
+    tenant_problems: list[str] = []
+    if not facts["tenant_exists"]:
+        tenant_problems.append("the deployment tenant (DEPLOYMENT_TENANT_ID) does not exist in table tenants")
+    if not facts["single_tenant_guard"]:
+        tenant_problems.append(
+            "the database does not refuse a second tenant (index tenants_si3_single_tenant is missing; SAI 20.2 SI-3)"
+        )
+    if tenant_problems:
+        if settings.is_production_like:
+            raise TenantCountError("Refusing to start: " + "; ".join(tenant_problems) + ".")
+        logger.warning("APP_ENV=%s: %s.", settings.app_env, "; ".join(tenant_problems))
+    if given:
+        logger.warning(
+            "APP_ENV=%s: the %s was given %s, the migrator's credentials; a production-like start refuses this.",
+            settings.app_env, kind, " and ".join(given),
+        )
+    _report_runtime_problems(kind, role, url_name, problems)
+    if kind in ("api", "worker"):
+        _verify_accounts(kind)
+
+
+def _verify_accounts(kind: str) -> None:
+    """The account refusals of the seed, as this process's runtime login (app.db.seed.verify_account_safety)."""
+    from app.db import session as db_session
+    from app.db.seed import verify_account_safety
+    from app.db.tenancy import deployment_tenant_id, tenant_context
+
+    factory = db_session.SessionLocal if kind == "api" else db_session.WorkerSessionLocal
+    with tenant_context(deployment_tenant_id()):
+        db = factory()
+        try:
+            verify_account_safety(db)
+        finally:
+            db.close()

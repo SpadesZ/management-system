@@ -1,6 +1,6 @@
 # File Path: backend/tests/unit/test_startup_round3.py
-# Timestamp: 2026-12-17T22:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.2
 # Round 3 of the S1 root-cause fix (M0 audit round 8): credential provenance (O8-1), the credential_version trigger
 # repeated at startup (P8-5) and the markers that place a schema without alembic_version (P8-6). Needs no services;
 # the database behaviour is covered by tests/test_round3_live.py.
@@ -106,9 +106,11 @@ def test_the_user_model_has_the_provenance_columns_and_mapper_events():
 def test_the_provenance_migration_follows_the_credential_version_migration_and_is_head():
     # Round 5: the head is now the administrator-rule migration b5e7d2c4a961, which directly follows the provenance
     # migration; the provenance migration still follows the credential_version migration.
-    # M1 S3/S4: the tenant migrations e1a4c7d2b901..e5e8a1b6f345 follow b5e7d2c4a961 and the last of them is head.
+    # M1 S3/S4: the tenant migrations e1a4c7d2b901..e5e8a1b6f345 follow b5e7d2c4a961; the M1 follow-up revision
+    # e6f9b2c7a456 (MS-D131, W L-1/L-3/L-5) follows them and is head.
     script = _script_directory()
-    assert script.get_current_head() == "e5e8a1b6f345"
+    assert script.get_current_head() == "e6f9b2c7a456"
+    assert script.get_revision("e6f9b2c7a456").down_revision == "e5e8a1b6f345"
     assert script.get_revision("e5e8a1b6f345").down_revision == "e4d7f0a5e234"
     assert script.get_revision("e4d7f0a5e234").down_revision == "e3c6e9f4d123"
     assert script.get_revision("e3c6e9f4d123").down_revision == "e2b5d8e3c012"

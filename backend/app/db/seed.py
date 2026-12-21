@@ -1,6 +1,6 @@
 # File Path: backend/app/db/seed.py
-# Timestamp: 2026-12-16T20:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.5
 
 import logging
 import os
@@ -623,6 +623,63 @@ def _report_admin_rule_not_verified(settings: Settings, accounts: list[User]) ->
 
 # Kept for code that imported the earlier name (MS-D52).
 secure_admin_accounts = secure_active_accounts
+
+
+class RuntimeAccountSafetyError(AccountSafetyError):
+    """MS-D131: a production-like API or worker start found what the migration job repairs or refuses."""
+
+
+def verify_account_safety(db: Session) -> None:
+    """The start of the API and the worker in a production-like environment (M1 follow-up, MS-D131).
+
+    The seed (seed_base_data) now runs only in the migration job, as the migrator, because it may change the schema
+    (the role CHECK constraint, the credential_version trigger). The runtime processes run its refusals again with
+    their own login, writing nothing but the refusal audit rows, so a database whose migration job was refused (or
+    never ran in this environment) is still refused: no role CHECK constraint, a credential_version trigger that
+    would not run, role_permissions that differ from the canonical map, an active account with a public example
+    password (the job replaces the seed admin's; any other stops the job). Development only logs a warning."""
+    settings = get_settings()
+    if not settings.is_production_like:
+        return
+    problems: list[str] = []
+    if db.get_bind().dialect.name == "postgresql":
+        present = db.scalar(
+            text("SELECT 1 FROM pg_constraint WHERE conname = :name AND conrelid = to_regclass('users')"),
+            {"name": USERS_ROLE_CHECK_NAME},
+        )
+        if present is None:
+            problems.append(f"constraint {USERS_ROLE_CHECK_NAME} on users is missing")
+        repair, refuse = _credential_trigger_problems(db)
+        if refuse:
+            _ensure_credential_version_trigger(db)  # audits and raises CredentialTriggerStateError
+        problems.extend(f"the credential_version trigger on users is {problem}" for problem in repair)
+    db.rollback()
+    if problems:
+        raise RuntimeAccountSafetyError(
+            f"Refusing to start with APP_ENV={settings.app_env!r}: " + "; ".join(problems) + ". The migration job "
+            "(python -m app.migrate) repairs this; run it before the API and the worker."
+        )
+    verify_role_permissions(db, settings)
+    probed = _probe_public_example_passwords(db)
+    if probed:
+        for account, _ in probed:
+            write_audit_log(
+                db,
+                actor_user_id=None,
+                action="STARTUP_REFUSED_PUBLIC_EXAMPLE_PASSWORD",
+                resource_type="users",
+                resource_id=str(account.id),
+                source="STARTUP",
+                ip_address=None,
+                before_json=None,
+                after_json=None,
+                metadata_json={"reason": "public_example_password", "role": role_code_of(account)},
+            )
+        db.commit()
+        raise PublicExamplePasswordError(
+            settings.app_env, sorted((account.email, role_code_of(account)) for account, _ in probed)
+        )
+    db.rollback()
 
 
 def _free_admin_employee_no(db: Session) -> str:

@@ -1,6 +1,6 @@
 # File Path: backend/app/worker.py
-# Timestamp: 2026-12-20T18:00:00+08:00
-# Version: v0.6
+# Timestamp: 2026-12-21T12:00:00+08:00
+# Version: v0.7
 #
 # M1 S4 (SAI-MS v1.2.0-rc.3 P6.10, ms_worker): the worker connects as ms_worker (WORKER_DATABASE_URL) and finds the
 # tenants with work through worker_active_tenants() (tenant ids only; it cannot read table tenants). Each tenant is
@@ -12,7 +12,7 @@
 # Validate settings first (see app/main.py): a refused production start prints only the explanation.
 from app.core.config import load_settings_or_exit
 
-load_settings_or_exit()
+load_settings_or_exit(process="worker")  # a runtime process (MS-D131): never the migrator's credentials
 
 import logging  # noqa: E402
 import uuid  # noqa: E402
@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta  # noqa: E402
 from sqlalchemy import select, text  # noqa: E402
 
 from app.core.audit import write_audit_log  # noqa: E402
-from app.db.init_db import init_db  # noqa: E402
+from app.db.runtime_roles import start_runtime  # noqa: E402
 from app.db.seed import AccountSafetyError  # noqa: E402
 from app.db.session import WorkerSessionLocal, worker_engine  # noqa: E402
 from app.db.tenancy import tenant_context  # noqa: E402
@@ -139,7 +139,7 @@ def main() -> None:
     import time
 
     try:
-        init_db(runtime="worker")
+        start_runtime("worker")  # MS-D131: no migration; python -m app.migrate runs first
     except AccountSafetyError as exc:
         print(str(exc), file=sys.stderr, flush=True)
         raise SystemExit(1) from None
