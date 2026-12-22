@@ -43,7 +43,7 @@
 | 部署者設定錯誤 | 原生部署時漏設 `APP_ENV` | 預設 development，所有正式檢查都不跑（容器映像已預設 production） | MS-D37（M1 第二批已修，待審：沒設 `APP_ENV` 一律拒絕啟動） | M1 |
 | 同網段的人 | 連到 compose 對外的資料庫、Redis 埠 | 用範例密碼連 DB、改寫或清空無密碼的 Redis | MS-D36（埠已改綁 127.0.0.1；Redis 密碼與正式檢查 `REDIS_URL` 在 M1 第二批已修，待審） | M0（埠）／M1 |
 | 供應鏈 | 依賴套件被竄改或有漏洞 | 建置時拿到不同套件；已知漏洞 | MS-D07（已修）、D27（M1 第二批只剩 python-jose／ecdsa，等 PX-2）、D28、D29、D33（M1 第二批已修）、D38 | M0／M1／M5 |
-| 記錄或匯入用量的人（ADMIN／FINANCE／MANAGER、匯入流程） | 建立沒有指定使用者的用量事件 | 供應商只給彙總用量時，系統把用量歸到記錄者名下：捏造個人歸屬，可能誤判員工用量或分攤成本 | MS-D30 | M1 |
+| 記錄或匯入用量的人（ADMIN／FINANCE／MANAGER、匯入流程） | 建立沒有指定使用者的用量事件 | 供應商只給彙總用量時，系統把用量歸到記錄者名下：捏造個人歸屬，可能誤判員工用量或分攤成本 | MS-D30（M1 S7 已修，待審：沒有使用者時 UNKNOWN、記錄者另存 `recording_actor_id`、資料庫 CHECK 擋「有使用者卻標未知」與「沒有使用者卻標歸屬」；歷史資料依稽核列分類，無法分辨的標 LEGACY_UNVERIFIED） | M1 |
 | 其他部門的 MANAGER／FINANCE | 讀審批列表 | 看到其他部門員工的審批申請與理由 | MS-D40（M1 第一批已修，待審） | M1 |
 | 取得 AI 帳號授權的員工、授權他人的管理者 | 在帳號上存登入密碼或 cookie，再授權給多人 | 多人共用同一組帳號憑證：違反供應商條款、無法個人歸屬、離職後憑證仍在流通 | MS-D31 | M1（需 Owner 決定） |
 | 取得資料庫存取的人 | 讀資料表 | 讀到 LAVA 明文金鑰（相容回退） | MS-D18（M1 第二批已修，待審：解不開的值不再當明文使用；已存成明文的列在資料庫裡仍是明文，要由 ADMIN 重新輸入） | M1 |
@@ -75,6 +75,7 @@
 - 重試權責：目前在 `gateway_provider.py` 的 tenacity 裝飾器。M3 要集中成唯一一層，並停用或協調 SDK 內建重試。
 - 租戶隔離（M1）：原本寫「加在資料模型與查詢範圍（`scope_filter.py`）上」；M1 S3／S4 改為在資料庫強制（第 6 節），`scope_filter.py` 只管租戶內的部門範圍。
 - 用量歸屬（M1）：供應商只給彙總用量時，個人歸屬必須保持「未知」，不得用記錄者或帳號擁有人代替（MS-D30）。
+  M1 S7（migration `e7a0c3d8b567`）：`resource_usage_events.attribution_status` 是 VERIFIED／REPORTED／UNKNOWN／LEGACY_UNVERIFIED（計劃書 §25.4）。手動匯入端點永遠不寫 VERIFIED（它證明不了是誰用的）；ADMIN／FINANCE 指定的使用者是 REPORTED（申報）。之後任何依人彙總用量的報表或分攤，只能把 VERIFIED 當實測；REPORTED 另列「申報」；LEGACY_UNVERIFIED、UNKNOWN 不進個人實測、分攤時視為 UNATTRIBUTED（`tests/unit/test_m1_attribution.py::test_no_report_attributes_resource_usage_events_to_a_person` 在新的讀取者出現時失敗，提醒一起審）。殘留：`ms_app` 對這張表有 UPDATE（P6.10 權限表），API 沒有改歸屬的路徑，但資料庫只擋不一致的組合，不擋「REPORTED 改成 VERIFIED」這類一致的竄改；歸屬欄位不可改寫要等 M2 的只增不改量測表（`usage_measurements`）。
 - 成本幣別（M2）：加總前必須依幣別分組或用有日期的匯率換算（MS-D32）。
 - M0 沒有引入新框架或新基礎設施；只加測試、鎖定檔、CI 與設定檢查。
 

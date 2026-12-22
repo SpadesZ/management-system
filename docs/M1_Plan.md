@@ -69,7 +69,7 @@
 | ID | 一行摘要 | 驗收（位置） | 依賴 | 狀態 |
 | --- | --- | --- | --- | --- |
 | C1 | 憑證治理 §25.7 第 1～5 步（MS-D31，Owner 2026-12-12 選項 A） | §25.7；MS-UX-054／S-054 | — | ready（第 3 步逐帳號 Owner 核准是執行時的核准，不是規格決定） |
-| C2 | 歸屬修正：MS-D30 程式修正＋§25.4 歷史分類與計數報告 | §25.4「MS-D30 修正與歷史資料遷移」1～4 | S3（`resource_usage_events` 加欄位屬依賴租戶的 schema，Owner 決定 2） | ready |
+| C2 | 歸屬修正：MS-D30 程式修正＋§25.4 歷史分類與計數報告 | §25.4「MS-D30 修正與歷史資料遷移」1～4 | S3（`resource_usage_events` 加欄位屬依賴租戶的 schema，Owner 決定 2） | **done（S7，未審）**（第 4f 節）；第 3 步「分攤時視為 UNATTRIBUTED」隨 M2 分攤 |
 | C3 | 最小穩定資源契約：受控登記、`ai_accounts`／grants／`api_keys` 擴充 | §25.2、§25.3「受控登記」「擴充既有表」 | S3 | ready |
 | 驗收 1 | 新增計量維度與單位價格規則不改通用帳務程式 | §25.9 M1；`docs/SAI.md` 第 16.2 節 | C3 | ready |
 | 驗收 10 | 未授權者看不到個人用量、產出、品質評估 | §25.9 M1；`docs/SAI.md` 第 16.2 節 | MS-BE-010、MS-BE-019 | ready（M1 只能驗已存在的資料：個人用量、`work_outputs`；品質評估表 M4 才建） |
@@ -96,7 +96,7 @@
 | MS-D25 登入頁預填管理員帳密 | Low／否 | S-010（MS-UX-010） | **done（S2，未審）**（只拿掉預填；S-010 整頁依 PX-14、PX-2） |
 | MS-D27 後端依賴已公告漏洞 18 筆 | High／是（「M1 開始時，任何客戶資料進入前」） | MS-QA-002 安全掃描 | starlette、python-multipart、orjson：**done（S2，未審）**；python-jose／ecdsa 無修正版：PX-2 已決定 A（伺服器端 session、不用 JWT），隨 MS-FE-002／MS-BE-014 移除，ready |
 | MS-D28 echarts 5.x XSS | Medium／是 | MS-FE-011（M1b） | ready（S12，大版本升級） |
-| MS-D30 匯入者被填成使用者 | High／是 | C2 | ready（S7） |
+| MS-D30 匯入者被填成使用者 | High／是 | C2 | **done（S7，未審）**（第 4f 節） |
 | MS-D31 可存密碼與 cookie 共享 | High／是 | C1 | ready（S6） |
 | MS-D33 pytest 8.4.2 公告 | Low／否 | MS-QA-002 | **done（S2，未審）** |
 | MS-D35 登入無次數限制；註冊 409 洩漏 | Medium／是 | MS-BE-016、MS-BE-028 | blocked-by-Owner-decision（OC-1；註冊部分 K18）；PX-1、PX-2 已決定 A |
@@ -139,7 +139,7 @@
 | S4 | 資料庫角色與 RLS：`ms_migrator`／`ms_app`／`ms_worker`／`ms_maintenance`／`ms_platform`，`FORCE ROW LEVEL SECURITY`、分區權限、維運函式；Redis 與檔案路徑租戶前綴 | MS-BE-010（步驟 7、8）、MS-BE-027（DB 角色部分）、SI-3 | **done（未審）**，第 4b 節；Redis 與檔案前綴已做 |
 | S5 | 身分的非相依部分：MS-BE-012 24 組重驗、staging／證明與環境綁定、沒有主管時不得自我核准 | MS-BE-012、MS-D103、D117、D09 | ready |
 | S6 | 憑證治理 §25.7 第 1～5 步：凍結 PASSWORD／COOKIE、盤點報告、遷移紀錄、DEACTIVATED、輪替建議；S-054 | C1、MS-UX-054、MS-D31 | ready（依 S3） |
-| S7 | 歸屬修正：MS-D30、`recording_actor_id`、`attribution_status`、歷史分類與計數報告 | C2、MS-D30 | ready（依 S3） |
+| S7 | 歸屬修正：MS-D30、`recording_actor_id`、`attribution_status`、歷史分類與計數報告 | C2、MS-D30 | **done（未審）**，第 4f 節 |
 | S8 | 最小資源契約：受控登記、`ai_accounts`／grants／`api_keys` 擴充 | C3、驗收 1 | ready（依 S3） |
 | S9 | 個人資料存取紀錄與驗收 10 | MS-BE-019、驗收 10 | ready（依 S4） |
 | S10 | 出站：受控元件、登記檔、URL／位址／DNS／重新導向／協定規則、憑證隔離、稽核與告警；LAVA 端點權限 | MS-BE-034～039、041～044、MS-D11 | ready（租戶 id 依 S3） |
@@ -273,6 +273,38 @@
 - 反向對照：新 live 測試放到 `e6ee10f` 原樣跑：**5 failed、1 passed**（通過的是 `test_out_of_scope_departments_stay_403_whatever_the_id`，它守的是「新檢查不新增 oracle」，修正前本來就成立）。變異 N1-01～N1-12（每次重啟 API、結束還原並比對）全部被抓到，含審核者 Y 的 Y15。
 - 原始輸出：task notes `m1-raw/n1/`。
 
+## 4f. S7 的內容（歸屬修正，MS-D30；2026-12-22）
+
+依 SAI-MS v1.2.0-rc.3 計劃書 §25.3「擴充既有表」（`resource_usage_events`：`recording_actor_id`、`attribution_status`）、§25.4「MS-D30 修正與歷史資料遷移」第 1～4 步、不變式 25.1-4（未知歸屬保持未知）。分支 `m1-foundation`，從 `dbfdf55` 往上加 commit。
+
+- 規格 HOLD 的檢查（`sai-rescore-2026-12-22/SAI-rescore-decision-record.md`）：H-1～H-4、M-2、M-5、M-6 與粗體的 M-1、M-10 都不碰 `resource_usage_events` 的歸屬欄位與 §25.4；本批沒有改登入、MFA、雙人覆核、邀請、復原、寄信、session 撤銷、SSO、Gateway 去重或對帳。沒有因 HOLD 而略過的部分。
+- 第 1 步（程式）：`POST /resource-usage-events` 的 `actor_user_id = actor_user_id or actor.id` 改成照原樣存；沒給使用者 → NULL、UNKNOWN；ADMIN／FINANCE 指定 → REPORTED（MANAGER 指定照舊 403）；記錄者存在 `recording_actor_id`；這條匯入路徑不寫 VERIFIED（它證明不了是誰用的，O33）；用戶端送 `recording_actor_id` 或 `attribution_status` 回 422；稽核列多記 `actor_user_id`、`recording_actor_id`、`attribution_status`。讀取模型多這兩欄（OpenAPI 快照只多這兩欄）；前端列表顯示「歸屬」與「記錄者」。
+- 第 2 步（新 migration `e7a0c3d8b567`，歷史 migration 未改，`e6f9b2c7a456` 已加進逐檔 SHA-256 比對）：
+  - 欄位＋記錄者的租戶複合外鍵 `(tenant_id, recording_actor_id) → users (tenant_id, id)`（名稱 `…_fkey_tenant`，漏到 API 時同 MS-D142 回 400）。
+  - 逐租戶分類（表擁有者在 FORCE RLS 下，所以每個租戶在自己的 `app.tenant_id` 下分類，結束後還原原本的設定）：記錄者 = 該事件 RESOURCE_USAGE_EVENT_CREATE 稽核列（`resource_type` = `resource_usage_events`、`resource_id` = 事件 id，多筆取最早）的 actor；使用者 NULL → UNKNOWN；使用者 ≠ 記錄者 → REPORTED；相同 → LEGACY_UNVERIFIED。規格只寫了有稽核列的兩種情況；**沒有稽核列、或稽核列沒有 actor → LEGACY_UNVERIFIED、記錄者 NULL**（較嚴讀法，O32）。
+  - 加外鍵時，非 superuser 的表擁有者驗證外鍵的查詢也受 FORCE RLS 管，沒有 `app.tenant_id` 會報錯（測試第一次跑就在「表擁有者」情境失敗才發現）；新欄位當下每列都是 NULL，所以那一句以 nil UUID 執行再還原，沒有要驗證的值。
+- 第 3 步：不刪任何列，`actor_user_id` 原值保留。資料庫 CHECK：狀態只能是四個值；UNKNOWN 若且唯若沒有使用者；REPORTED 必有記錄者；新寫入與更新的列必有記錄者（`CHECK … NOT VALID`：PostgreSQL 對新列與被更新的列檢查、不回頭檢查第 2 步分類的舊列，O34）。「分攤時視為 UNATTRIBUTED」要等 M2 的分攤；M1 沒有任何依人彙總 `resource_usage_events` 的報表或分攤（靜態測試 `test_no_report_attributes_resource_usage_events_to_a_person` 在新讀取者出現時失敗）。
+- 第 4 步（計數報告）：`public.usage_attribution_counts()`（只有擁有者能執行）算交易租戶每個狀態的筆數、`total_tokens`、各幣別 `estimated_cost_usd` 精確合計（0 也列）。分類前後每個租戶的筆數與各幣別總額必須相等、每個狀態加總等於全表，否則「Refusing to migrate」、整批不 commit。每個租戶的報告連同 SHA-256 存進 `tenant_migration_snapshots`（revision `e7a0c3d8b567`，平台表，執行期角色讀不到）。`python -m app.cli attribution-report` 印出報告、雜湊是否相符、部署租戶現在的重算（README）。實際數字要在有資料的部署跑完 migration 後由 Owner 檢查；本分支的測試資料不是正式資料。
+- 測試（本機 PostgreSQL 16.15、Python 3.13）：
+  - `tests/unit/test_m1_attribution.py`（9 個）：MS-D30 原 known-defect 測試反轉斷言（原測試在 `dbfdf55` 通過＝重現證據，本分支從 `tests/known_defects/test_kd_unit.py` 移除）；ADMIN、FINANCE 指定 → REPORTED；指定自己也只是 REPORTED；用戶端不能設記錄者或狀態；匯入路徑沒有 VERIFIED；四個狀態；沒有依人讀取的程式。
+  - `tests/test_m1_attribution_live.py`（9 個，真實 PostgreSQL）：API：ADMIN、FINANCE、MANAGER 不給使用者 → NULL、UNKNOWN、記錄者是自己，資料庫列與稽核列一致；ADMIN、FINANCE 指定 → REPORTED；MANAGER 指定 → 403 且沒有寫入；送狀態或記錄者 → 422 且沒有寫入。資料庫（`ms_app`）：有使用者卻 UNKNOWN、沒有使用者卻 REPORTED／VERIFIED／LEGACY、規格外的狀態、沒有記錄者、REPORTED 沒有記錄者都 23514；NULL 狀態 23502；別的租戶或不存在的記錄者 23503；既有列改成不一致也被擋；計數函式與報告表執行期角色 42501。歷史分類：在 `e6f9b2c7a456` 寫 10 種情境（含兩筆稽核取最早、別的 action、別的 resource_type、同 id 文字的無關稽核列、USD 與 TWD、6 位小數），分別以 superuser 與非 superuser 表擁有者遷移：每種情境的狀態與記錄者正確；原有欄位逐列 md5 不變；報告與測試自己的計數完全相等、SHA-256 相符；downgrade 後整張表 md5 與遷移前相同、報告列刪除；再 upgrade 報告相同；CLI 印出同一份報告、竄改報告後結束碼 1。
+  - 既有測試的修改（沒有放寬斷言）：head 常數改 `e7a0c3d8b567`（`test_round3_live`、`test_credential_lifecycle_live`、`test_m1_runtime_roles_live`、`unit/test_startup_round3` 多一條 down_revision 檢查）；`test_m1_tenant_migration_live` 的 `NEW_REVISIONS` 加本 revision（空庫與 10 萬列庫各 up/down/up）、快照列數 2 → 3 並檢查第三列是涵蓋全部 M0 事件的計數報告；`m1_tenant_fixtures.FIXED_VALUES` 給 `attribution_status` 一個符合 CHECK 的值；`init_db.LEGACY_SCHEMA_MARKERS` 加本 revision 的標記。
+- 反向對照（在 `2be0d4b` 的獨立 worktree 改一處、跑對應測試、還原並確認工作樹乾淨；原始輸出在任務筆記 `m1-raw/s7s8/nc/`）：
+
+| # | 拿掉的修正 | 結果 |
+| --- | --- | --- |
+| NC29 | 改回 `actor_user_id or actor.id`（狀態一律 REPORTED） | 單元 2 個失敗（MS-D30 回歸、匯入路徑檢查） |
+| NC30 | CHECK「UNKNOWN 若且唯若沒有使用者」 | 資料庫限制測試失敗 |
+| NC31 | 記錄者的外鍵改回單欄 `users (id)` | 資料庫限制測試失敗（別的租戶的記錄者被接受） |
+| NC32 | 分類時不設每個租戶的 `app.tenant_id` | 「表擁有者」情境失敗（superuser 情境照常通過，所以兩個情境都要） |
+| NC33 | 有稽核列就標 REPORTED（不比對使用者與記錄者） | 兩個歷史分類情境都失敗 |
+| NC34 | 多筆稽核列取最新而不是最早 | 兩個歷史分類情境都失敗 |
+| NC35 | 不過濾稽核列的 action 與 resource_type | 兩個歷史分類情境都失敗 |
+| NC36 | 用戶端可送 `attribution_status`、`recording_actor_id` | 單元 2 個失敗 |
+| NC37 | CHECK「新列必有記錄者」 | 資料庫限制測試失敗 |
+| NC38 | 報告不列 0 筆的狀態 | migration 自己的守恆檢查拒絕（空庫也拒絕），4 個測試失敗或錯誤 |
+| NC39 | 沒有稽核列的舊列標 REPORTED | 兩個歷史分類情境都失敗（另被 CHECK「REPORTED 必有記錄者」擋下） |
+
 ## 5. M1 結束的證據（exit evidence）
 
 對照 SAI 的驗收項與凍結的閘門規則：
@@ -324,5 +356,8 @@
 | O29 | （N1 區塊，原 O24，合併時改號）誰能讀別人的 Ask FinOps 對話：規格 EP-R1 只寫「本人」，現在所有角色（含 ADMIN、AUDITOR、SECURITY）只看得到自己的（第 4e 節）。若要讓稽核或調查讀，建議另做 MS-BE-019 有原因、有紀錄、本人看得到的讀取，並對審批相關訊息套審批範圍；代價：M1b 多一個端點與存取紀錄。不做的代價：調查時只能看稽核列（不含內容） | 無（較嚴） | M1b 稽核讀取（EP-O1）前 |
 | O30 | 本人自己的舊對話若引用了現在已不在他審批範圍內的申請（例如主管調部門），仍照「本人」規則看得到。另一個選項是讀訊息時對連到申請的對話再套一次目前的審批範圍；代價：使用者自己的歷史會消失一部分。建議維持（是本人當時有權看的內容，180 天後遮罩） | 無 | M1 閘門前 |
 | O31 | 助理稽核列不再存回答文字（`answer_summary` 改 `answer_chars`，MS-D141）。若稽核需要回答內容，建議只在 O29 的有原因讀取中提供；代價：現有稽核列少了回答摘要 | 無（較嚴） | M1b 稽核讀取（EP-O1）前 |
+| O32 | MS-D30 歷史分類（第 4f 節）：規格只寫了「有稽核列」的兩種情況。沒有 RESOURCE_USAGE_EVENT_CREATE 稽核列、或稽核列沒有 actor 的舊列，現在標 LEGACY_UNVERIFIED、記錄者 NULL（較嚴：不會算成申報）。另一個選項是另設狀態或要求人工補記；代價：要改規格的四個狀態 | 歷史分類 | 有正式資料的部署升級前 |
+| O33 | 手動匯入端點永遠不寫 VERIFIED，即使 API key 只屬於一個人（規格舉例「綁定單一使用者的虛擬金鑰」可當 VERIFIED）。理由：匯入的數字與使用者都是記錄者宣告的，系統沒有證實。VERIFIED 會隨 Gateway 量測（M2 `usage_measurements`）出現。若 Owner 要把「單一擁有者的 key」的匯入當 VERIFIED，要先定義怎麼證明那把 key 沒有共用 | 個人實測報表的範圍 | M2 量測前 |
+| O34 | 「新列必有記錄者」用 `CHECK … NOT VALID`：舊列（記錄者不明）不檢查，之後若有人更新這些舊列也會被擋，要先補記錄者。另一個選項是不設這條、只靠程式；代價：沒有資料庫防線 | `resource_usage_events` 寫入 | 審 S7 時 |
 
 不擋 M1、下一個 SAI 修正案處理：K1、K7（第 20.3 節）；K19 不擋閘門。
