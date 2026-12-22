@@ -108,9 +108,11 @@ def test_the_provenance_migration_follows_the_credential_version_migration_and_i
     # migration; the provenance migration still follows the credential_version migration.
     # M1 S3/S4: the tenant migrations e1a4c7d2b901..e5e8a1b6f345 follow b5e7d2c4a961; the M1 follow-up revision
     # e6f9b2c7a456 (MS-D131, W L-1/L-3/L-5) follows them; M1 S7 e7a0c3d8b567 (MS-D30, plan 25.4), then M1 S8
-    # e8b1d4f0a789 (registry and resource contract, plan 25.2/25.3), which is head.
+    # e8b1d4f0a789 (registry and resource contract, plan 25.2/25.3), then audit Z e9c2f5a1b890 (MS-D146, the start
+    # check answers only for the transaction's tenant), which is head.
     script = _script_directory()
-    assert script.get_current_head() == "e8b1d4f0a789"
+    assert script.get_current_head() == "e9c2f5a1b890"
+    assert script.get_revision("e9c2f5a1b890").down_revision == "e8b1d4f0a789"
     assert script.get_revision("e8b1d4f0a789").down_revision == "e7a0c3d8b567"
     assert script.get_revision("e7a0c3d8b567").down_revision == "e6f9b2c7a456"
     assert script.get_revision("e6f9b2c7a456").down_revision == "e5e8a1b6f345"

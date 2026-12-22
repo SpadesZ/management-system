@@ -15,6 +15,15 @@
 # deployment tenant must exist and the database must refuse a second tenant (SI-3, revision e6f9b2c7a456), and the
 # login is checked as above. A login that is a member of any role other than its runtime role is refused too
 # (auditor W L-2: a login in ms_app and ms_platform passed, and RESET ROLE gave it ms_platform's privileges).
+#
+# M1 audit Z (MS-D145, MS-D146, MS-D147): the login, its runtime role and every role it can switch to must have
+# none of the role attributes a runtime role never needs: SUPERUSER, BYPASSRLS, REPLICATION (a replication login
+# could copy the whole cluster, every tenant included, with pg_basebackup), CREATEROLE, CREATEDB; and the login may
+# not hold ADMIN OPTION on any role (it could grant ms_app to another login, or revoke it). The start check reads the
+# revision and the SI-3 guard through ms_runtime_tenant_start_facts(), which answers only for the transaction's
+# tenant (app.tenant_id); ms_runtime_start_facts(uuid), which answered for any tenant id, is no longer granted to
+# the runtime roles (revision e9c2f5a1b890). A login that may not run the function (for example a member of
+# ms_platform only) is refused with its role problems, not as an older schema.
 
 from __future__ import annotations
 
@@ -38,6 +47,19 @@ _FACTS_SQL = text(
         current_user AS current_role_name,
         login.rolsuper AS login_super,
         login.rolbypassrls AS login_bypassrls,
+        (SELECT coalesce(array_agg(r.rolname::text || ' (' || array_to_string(ARRAY_REMOVE(ARRAY[
+                    CASE WHEN r.rolsuper THEN 'SUPERUSER' END, CASE WHEN r.rolbypassrls THEN 'BYPASSRLS' END,
+                    CASE WHEN r.rolreplication THEN 'REPLICATION' END,
+                    CASE WHEN r.rolcreaterole THEN 'CREATEROLE' END, CASE WHEN r.rolcreatedb THEN 'CREATEDB' END
+                  ], NULL), ', ') || ')' ORDER BY r.rolname), ARRAY[]::text[])
+           FROM pg_catalog.pg_roles r
+          WHERE (r.rolname = session_user OR r.rolname = :role
+                 OR pg_catalog.pg_has_role(session_user, r.oid, 'MEMBER'))
+            AND (r.rolsuper OR r.rolbypassrls OR r.rolreplication OR r.rolcreaterole OR r.rolcreatedb))
+            AS unsafe_attributes,
+        (SELECT coalesce(array_agg(r.rolname::text ORDER BY r.rolname), ARRAY[]::text[]) FROM pg_catalog.pg_roles r
+          WHERE r.rolname <> session_user
+            AND pg_catalog.pg_has_role(session_user, r.oid, 'MEMBER WITH ADMIN OPTION')) AS admin_of,
         target.rolsuper OR target.rolbypassrls AS role_unsafe,
         (SELECT count(*) FROM pg_catalog.pg_class c
            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -59,6 +81,10 @@ class RuntimeRoleError(AccountSafetyError):
     """The runtime database login could bypass tenant isolation; the start is refused (exit code 1)."""
 
 
+def _shown(names: list[str]) -> str:
+    return ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+
+
 def runtime_role_problems(connection, role: str, *, separate_url: bool, url_name: str) -> list[str]:
     facts = connection.execute(_FACTS_SQL, {"role": role}).mappings().one()
     problems: list[str] = []
@@ -74,6 +100,18 @@ def runtime_role_problems(connection, role: str, *, separate_url: bool, url_name
         problems.append(f"database role {role} does not exist (run the migrations first)")
     elif facts["role_unsafe"]:
         problems.append(f"database role {role} has SUPERUSER or BYPASSRLS")
+    unsafe = list(facts["unsafe_attributes"] or [])
+    if unsafe:
+        problems.append(
+            "the runtime login or a role it can switch to has role attributes a runtime role must not have: "
+            + _shown(unsafe) + "; a runtime login needs none of SUPERUSER, BYPASSRLS, REPLICATION, CREATEROLE, "
+            "CREATEDB"
+        )
+    admin_of = list(facts["admin_of"] or [])
+    if admin_of:
+        problems.append(
+            f"the runtime login holds ADMIN OPTION on roles ({_shown(admin_of)}); it could grant or revoke them"
+        )
     if facts["usable_owned_relations"] or facts["owns_schema"]:
         problems.append(
             "the runtime login owns tables or schema public, or can use an owner's privileges (RESET ROLE would "
@@ -81,10 +119,9 @@ def runtime_role_problems(connection, role: str, *, separate_url: bool, url_name
         )
     other = list(facts["other_memberships"] or [])
     if other:
-        shown = ", ".join(other[:5]) + (f" and {len(other) - 5} more" if len(other) > 5 else "")
         problems.append(
-            f"the runtime login is a member of roles other than {role} ({shown}); RESET ROLE would give it their "
-            "privileges"
+            f"the runtime login is a member of roles other than {role} ({_shown(other)}); RESET ROLE would give it "
+            "their privileges"
         )
     if facts["current_role_name"] != role:
         problems.append(f"the runtime session runs as {facts['current_role_name']!r}, not {role!r}")
@@ -169,19 +206,32 @@ class SchemaRevisionError(AccountSafetyError):
 
 
 _START_FACTS_SQL = text(
-    "SELECT schema_revision, tenant_exists, single_tenant_guard FROM public.ms_runtime_start_facts(:tenant)"
+    "SELECT schema_revision, tenant_exists, single_tenant_guard FROM public.ms_runtime_tenant_start_facts()"
 )
+_SET_TENANT_SQL = text("SELECT pg_catalog.set_config('app.tenant_id', :tenant, true)")
 
 
-def start_facts(connection, tenant) -> dict | None:
-    """ms_runtime_start_facts(tenant) on a runtime connection; None when the function does not exist yet or the
-    login may not run it (a schema before revision e6f9b2c7a456, or a login outside the runtime roles)."""
+class StartFactsDenied:
+    """The login may run neither ms_runtime_tenant_start_facts nor anything else of the runtime roles (42501)."""
+
+
+START_FACTS_DENIED = StartFactsDenied()
+
+
+def start_facts(connection, tenant) -> dict | StartFactsDenied | None:
+    """ms_runtime_tenant_start_facts() on a runtime connection, in a transaction whose tenant (app.tenant_id) is
+    tenant: the function answers only for that tenant (audit Z-3). None when the function does not exist (a schema
+    before revision e9c2f5a1b890); START_FACTS_DENIED when the login may not run it (it is not running as a runtime
+    role: audit Z-5)."""
     try:
-        row = connection.execute(_START_FACTS_SQL, {"tenant": str(tenant)}).mappings().one()
+        if tenant is not None:
+            connection.execute(_SET_TENANT_SQL, {"tenant": str(tenant)})
+        row = connection.execute(_START_FACTS_SQL).mappings().one()
     except DBAPIError as exc:
-        if getattr(exc.orig, "pgcode", None) in {"42883", "42501"}:
+        code = getattr(exc.orig, "pgcode", None)
+        if code in {"42883", "42501"}:
             connection.rollback()
-            return None
+            return None if code == "42883" else START_FACTS_DENIED
         raise
     return dict(row)
 
@@ -211,15 +261,23 @@ def start_runtime(kind: str) -> None:
         if getattr(settings, field) is None:
             raise RuntimeRoleError(f"Refusing to start: {url_name} is not set; the {kind} must run as {role}.")
     head = code_head_revision()
+    # The maintenance job is cross-tenant and has no tenant of its own: its call answers no tenant (NULL).
+    tenant = deployment_tenant_id() if kind in ("api", "worker") else None
     with _runtime_engine(kind).connect() as connection:
-        facts = start_facts(connection, deployment_tenant_id())
+        facts = start_facts(connection, tenant)
         connection.rollback()
         problems = runtime_role_problems(
             connection, role, separate_url=getattr(settings, field) is not None, url_name=url_name
         )
         connection.rollback()
+    if facts is START_FACTS_DENIED:
+        raise RuntimeRoleError(
+            f"Refusing to start: the {kind} database login may not run public.ms_runtime_tenant_start_facts(), so "
+            f"it is not running as {role} (SAI P6.10). Set {url_name} to a login that is a member of {role} only. "
+            "Problems: " + ("; ".join(problems) if problems else "permission denied for the start check") + "."
+        )
     if facts is None or facts["schema_revision"] != head:
-        found = "an older schema (no ms_runtime_start_facts)" if facts is None else (
+        found = "an older schema (no ms_runtime_tenant_start_facts)" if facts is None else (
             f"revision {facts['schema_revision'] or '(none)'}"
         )
         raise SchemaRevisionError(
@@ -228,8 +286,12 @@ def start_runtime(kind: str) -> None:
             f"{kind} never migrates. If the database is newer, start the release that migrated it."
         )
     tenant_problems: list[str] = []
-    if not facts["tenant_exists"]:
+    if tenant is not None and facts["tenant_exists"] is False:
         tenant_problems.append("the deployment tenant (DEPLOYMENT_TENANT_ID) does not exist in table tenants")
+    elif tenant is not None and facts["tenant_exists"] is None:
+        # the function answers the tenant only to ms_app and ms_worker logins (MS-D146): a role problem, refused
+        # with the others in production-like environments
+        problems.append("the deployment tenant could not be checked: the login is not a member of ms_app or ms_worker")
     if not facts["single_tenant_guard"]:
         tenant_problems.append(
             "the database does not refuse a second tenant (index tenants_si3_single_tenant is missing; SAI 20.2 SI-3)"

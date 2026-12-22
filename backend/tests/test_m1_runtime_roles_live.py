@@ -8,6 +8,10 @@
 # M1 follow-up: the runtime start no longer migrates (MS-D131, auditor W M-2: start_runtime; the migration job is
 # python -m app.migrate), refuses the migrator's credentials and an outdated schema, and refuses a login that is a
 # member of another role (W L-2); the database itself refuses a second tenant (W L-1, revision e6f9b2c7a456).
+# M1 audit Z: role attributes (REPLICATION, CREATEROLE, CREATEDB) and ADMIN OPTION on the login or a role it can
+# switch to (Z-1, MS-D145); a login that owns only one table (Z-2, mutant Z18); the start check answers only for
+# the transaction's own tenant (Z-3, MS-D146, revision e9c2f5a1b890); a login in ms_platform only is refused with
+# its role problems, not as an older schema (Z-5, MS-D147).
 
 import base64
 import os
@@ -102,6 +106,28 @@ def deployment():
         login("appplatform", "IN ROLE ms_app, ms_platform")  # auditor W L-2
         login("appmaintenance", "IN ROLE ms_app, ms_maintenance")
         login("workerplatform", "IN ROLE ms_worker, ms_platform")
+        # audit Z-1: role attributes a runtime login never needs, on the login or on a role it can switch to
+        login("replication", "REPLICATION IN ROLE ms_app")
+        login("createrole", "CREATEROLE IN ROLE ms_app")
+        login("createdb", "CREATEDB IN ROLE ms_app")
+        login("workerreplication", "REPLICATION IN ROLE ms_worker")
+        login("maintcreaterole", "CREATEROLE IN ROLE ms_maintenance")
+        login("adminoption", "")
+        group = f"m1rr_grp_{suffix}"
+        with base.cursor() as cur:
+            cur.execute(sql.SQL("GRANT ms_app TO {} WITH ADMIN OPTION").format(
+                sql.Identifier(logins["adminoption"][0])))
+            cur.execute(sql.SQL("CREATE ROLE {} NOLOGIN REPLICATION IN ROLE ms_app").format(sql.Identifier(group)))
+        created.append(group)
+        login("viagroup", "IN ROLE " + group)
+        # audit Z-5: a login in ms_platform only may not run the start check function
+        login("platform", "IN ROLE ms_platform")
+        # audit Z-2 (mutant Z18): a login that owns one table and neither schema public nor the database
+        login("tableowner", "IN ROLE ms_app")
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute("CREATE TABLE public.m1rr_z2_owned (id integer)")
+            cur.execute(sql.SQL("ALTER TABLE public.m1rr_z2_owned OWNER TO {}").format(
+                sql.Identifier(logins["tableowner"][0])))
         yield {"db": dbname, "owner": (owner, owner_pw), "logins": logins}
     finally:
         with base.cursor() as cur:
@@ -188,6 +214,19 @@ def test_production_migration_job_then_runtime_starts_succeed(deployment):
         (START_API_CHECK, {"app": "appplatform"}, "member of roles other than ms_app (ms_platform)"),
         (START_API_CHECK, {"app": "appmaintenance"}, "member of roles other than ms_app (ms_maintenance)"),
         (START_WORKER_CHECK, {"worker": "workerplatform"}, "member of roles other than ms_worker (ms_platform)"),
+        # audit Z-1 (MS-D145): pg_basebackup with a REPLICATION login copied every tenant's rows; CREATEROLE with
+        # ADMIN OPTION could grant ms_app to another login or drop it
+        (START_API_CHECK, {"app": "replication"}, "(REPLICATION); a runtime login needs none of"),
+        (START_API_CHECK, {"app": "createrole"}, "(CREATEROLE); a runtime login needs none of"),
+        (START_API_CHECK, {"app": "createdb"}, "(CREATEDB); a runtime login needs none of"),
+        (START_WORKER_CHECK, {"worker": "workerreplication"}, "(REPLICATION); a runtime login needs none of"),
+        (START_API_CHECK, {"app": "adminoption"}, "holds ADMIN OPTION on roles (ms_app)"),
+        (START_API_CHECK, {"app": "viagroup"}, "(REPLICATION); a runtime login needs none of"),
+        # audit Z-2 (mutant Z18): owning one table is enough to leave row-level security on it
+        (START_API_CHECK, {"app": "tableowner"}, "owns tables or schema public"),
+        # audit Z-5 (MS-D147): refused for what it is, not as "an older schema"
+        (START_API_CHECK, {"app": "platform"}, "may not run public.ms_runtime_tenant_start_facts(), so it is not "
+                                               "running as ms_app"),
     ],
 )
 def test_production_start_refuses_a_runtime_login_that_could_leave_row_level_security(deployment, script, urls,
@@ -196,8 +235,85 @@ def test_production_start_refuses_a_runtime_login_that_could_leave_row_level_sec
     result = _start(deployment, script, **_urls(deployment, chosen["app"], chosen["worker"]))
     assert result.returncode != 0, result.stdout[-2000:] + result.stderr[-2000:]
     assert "Refusing to start" in result.stderr and expected in result.stderr, result.stderr[-2000:]
+    assert "older schema" not in result.stderr, result.stderr[-2000:]
     for _login, password in deployment["logins"].values():
         assert password not in result.stdout + result.stderr
+
+
+def test_production_maintenance_start_refuses_a_login_with_a_role_attribute(deployment):
+    """Audit Z-1 for the maintenance job (ms_maintenance): a CREATEROLE login is refused like the API's."""
+    result = _start(deployment, START_MAINTENANCE_CHECK,
+                    MAINTENANCE_DATABASE_URL=_url(*deployment["logins"]["maintcreaterole"], deployment["db"]))
+    assert result.returncode == 1, result.stdout[-2000:] + result.stderr[-2000:]
+    assert "(CREATEROLE); a runtime login needs none of" in result.stderr, result.stderr[-2000:]
+
+
+@pytest.mark.parametrize("attribute", ["REPLICATION", "CREATEROLE", "CREATEDB"])
+def test_production_start_refuses_a_runtime_role_with_a_role_attribute(deployment, attribute):
+    """Audit Z-1: the role the login switches to (SET ROLE ms_app) must have none of these attributes either."""
+    base = fx.connect(os.getenv("POSTGRES_DB", "llm_finops"))
+    try:
+        with base.cursor() as cur:
+            cur.execute(sql.SQL("ALTER ROLE ms_app {}").format(sql.SQL(attribute)))
+        try:
+            result = _start(deployment, START_API_CHECK, **_urls(deployment))
+        finally:
+            with base.cursor() as cur:
+                cur.execute(sql.SQL("ALTER ROLE ms_app {}").format(sql.SQL("NO" + attribute)))
+    finally:
+        base.close()
+    assert result.returncode == 1, result.stdout[-2000:] + result.stderr[-2000:]
+    assert f"ms_app ({attribute}); a runtime login needs none of" in result.stderr, result.stderr[-2000:]
+    again = _start(deployment, START_API_CHECK, **_urls(deployment))
+    assert again.returncode == 0, again.stdout[-2000:] + again.stderr[-2000:]
+
+
+def _as_login(deployment, name: str):
+    login, password = deployment["logins"][name]
+    return fx.connect(deployment["db"], autocommit=False, user=login, password=password)
+
+
+def test_the_start_check_answers_only_for_the_transactions_own_tenant(deployment):
+    """Audit Z-3 (MS-D146, revision e9c2f5a1b890): ms_runtime_start_facts(uuid) told any runtime login whether any
+    tenant id exists (tenant A's ms_app asked for tenant B's id and got true). The runtime roles may no longer run
+    it; ms_runtime_tenant_start_facts() takes no tenant and answers for app.tenant_id only, and only to ms_app and
+    ms_worker logins (ms_maintenance gets NULL)."""
+    absent = "6d5f1c0e-3a1b-4c8e-9f00-0000000000f6"
+    for name, role in (("app", "ms_app"), ("worker", "ms_worker"), ("maintenance", "ms_maintenance")):
+        conn = _as_login(deployment, name)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
+                for tenant in (fx.DEFAULT_TENANT_ID, absent):
+                    with pytest.raises(Exception) as caught:
+                        cur.execute("SELECT * FROM public.ms_runtime_start_facts(%s)", (tenant,))
+                    assert getattr(caught.value, "pgcode", None) == "42501", (name, caught.value)
+                    conn.rollback()
+                    cur.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
+                cur.execute("SELECT tenant_exists FROM public.ms_runtime_tenant_start_facts()")
+                assert cur.fetchone()[0] is None, name  # no tenant in this transaction
+                answers = []
+                for tenant in (fx.DEFAULT_TENANT_ID, absent):
+                    cur.execute("SELECT set_config('app.tenant_id', %s, true)", (tenant,))
+                    cur.execute("SELECT schema_revision, tenant_exists, single_tenant_guard "
+                                "FROM public.ms_runtime_tenant_start_facts()")
+                    answers.append(cur.fetchone())
+            conn.rollback()
+        finally:
+            conn.close()
+        head = answers[0][0]
+        assert head == "e9c2f5a1b890" and all(row[0] == head and row[2] is True for row in answers), answers
+        if role == "ms_maintenance":
+            assert [row[1] for row in answers] == [None, None], answers
+        else:
+            assert [row[1] for row in answers] == [True, False], (name, answers)
+    with fx.connect(deployment["db"]).cursor() as cur:
+        cur.execute("SELECT pronargs, prosecdef FROM pg_proc WHERE oid = "
+                    "'public.ms_runtime_tenant_start_facts()'::regprocedure")
+        assert cur.fetchone() == (0, True)
+        cur.execute("SELECT has_function_privilege('public', 'public.ms_runtime_tenant_start_facts()', 'EXECUTE'), "
+                    "has_function_privilege('ms_platform', 'public.ms_runtime_tenant_start_facts()', 'EXECUTE')")
+        assert cur.fetchone() == (False, False)
 
 
 def test_production_start_with_the_owner_as_runtime_login_is_refused(deployment):
@@ -308,7 +424,7 @@ def test_a_runtime_start_refuses_a_schema_that_is_not_at_its_revision_in_every_e
             result = fx.run_python(["-c", START_API_CHECK], env, timeout=300)
             assert result.returncode == 1, result.stdout[-2000:] + result.stderr[-2000:]
             assert "the database schema is at an older schema" in result.stderr, result.stderr[-2000:]
-            assert "this release needs revision e8b1d4f0a789" in result.stderr  # the head (M1 S8)
+            assert "this release needs revision e9c2f5a1b890" in result.stderr  # the head (audit Z)
         with fx.connect(deployment["db"]).cursor() as cur:
             cur.execute("SELECT version_num FROM alembic_version")
             assert cur.fetchone()[0] == "e5e8a1b6f345"  # the runtime start migrated nothing
@@ -322,7 +438,7 @@ def test_a_runtime_start_refuses_a_schema_that_is_not_at_its_revision_in_every_e
         assert result.returncode == 1 and "revision f0000000beef" in result.stderr, result.stderr[-2000:]
     finally:
         with fx.connect(deployment["db"]).cursor() as cur:
-            cur.execute("UPDATE alembic_version SET version_num = 'e8b1d4f0a789'")  # back to the head
+            cur.execute("UPDATE alembic_version SET version_num = 'e9c2f5a1b890'")  # back to the head
 
 
 def test_the_maintenance_job_runs_as_ms_maintenance_and_is_audited(deployment):

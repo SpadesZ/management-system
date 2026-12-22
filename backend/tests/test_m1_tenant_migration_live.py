@@ -26,7 +26,7 @@ pytestmark = pytest.mark.live
 
 TOTAL_ROWS = 100_000
 NEW_REVISIONS = ["e1a4c7d2b901", "e2b5d8e3c012", "e3c6e9f4d123", "e4d7f0a5e234", "e5e8a1b6f345", "e6f9b2c7a456",
-                 "e7a0c3d8b567", "e8b1d4f0a789"]
+                 "e7a0c3d8b567", "e8b1d4f0a789", "e9c2f5a1b890"]
 HEAD = NEW_REVISIONS[-1]
 # sha256 of the M1 S3/S4 migrations as committed in e6ee10f: the follow-up only adds e6f9b2c7a456 (MS-BE-020).
 M1_S3S4_MIGRATIONS = {
@@ -39,6 +39,8 @@ M1_S3S4_MIGRATIONS = {
     "e6f9b2c7a456": "f7c2df7adacf8d4ded2d165935628c991bc6f70d74d0493e321ddcbcda372b26",
     # as pushed with M1 S7 (M1 S8 adds e8b1d4f0a789 and edits none of these)
     "e7a0c3d8b567": "07574baa3d1c13e65080468af33735297cf9dc8c65f6931d4d7b0782caad00f2",
+    # as pushed with M1 S8 in 1ce9c28 (audit Z adds e9c2f5a1b890 and edits none of these)
+    "e8b1d4f0a789": "82a6be498d2d1d68e7329f300804203a8d0b607c286b93401f03f718242316d7",
 }
 # sha256 of every migration file of the M0 SHA 9f7f143 (git show 9f7f143:<file> | sha256sum), by revision id.
 # Historical migrations are never edited (MS-BE-020); this pins the starting schema to the accepted one.
@@ -485,3 +487,33 @@ def test_a_second_tenant_refuses_the_follow_up_and_the_guard_refuses_later_ones(
             definition = cur.fetchone()[0]
             assert "p_retention_months < 1 " in definition and "at least 1 month'" in definition
 
+
+
+# --- M1 audit Z-3: revision e9c2f5a1b890 -----------------------------------------------------------------------------
+_START_FACT_GRANTS = (
+    "SELECT r, has_function_privilege(r, 'public.ms_runtime_start_facts(uuid)', 'EXECUTE'), "
+    "       to_regprocedure('public.ms_runtime_tenant_start_facts()') IS NOT NULL "
+    "       AND has_function_privilege(r, 'public.ms_runtime_tenant_start_facts()', 'EXECUTE') "
+    "FROM unnest(ARRAY['ms_app', 'ms_worker', 'ms_maintenance', 'ms_platform']) AS r ORDER BY r"
+)
+
+
+def test_the_start_check_moves_to_the_own_tenant_function_and_back():
+    """MS-D146: at e9c2f5a1b890 the runtime roles run ms_runtime_tenant_start_facts() and no longer the
+    any-tenant ms_runtime_start_facts(uuid); ms_platform runs neither. Downgrade restores e6f9b2c7a456's grants."""
+    with fx.scratch_database("m1z3") as dbname:
+        fx.alembic(dbname, "upgrade", "e8b1d4f0a789")
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute(_START_FACT_GRANTS)
+            before = cur.fetchall()
+        assert before == [("ms_app", True, False), ("ms_maintenance", True, False), ("ms_platform", False, False),
+                          ("ms_worker", True, False)]
+        fx.alembic(dbname, "upgrade", "e9c2f5a1b890")
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute(_START_FACT_GRANTS)
+            assert cur.fetchall() == [("ms_app", False, True), ("ms_maintenance", False, True),
+                                      ("ms_platform", False, False), ("ms_worker", False, True)]
+        fx.alembic(dbname, "downgrade", "e8b1d4f0a789")
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute(_START_FACT_GRANTS)
+            assert cur.fetchall() == before
