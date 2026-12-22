@@ -107,9 +107,10 @@ def test_the_provenance_migration_follows_the_credential_version_migration_and_i
     # Round 5: the head is now the administrator-rule migration b5e7d2c4a961, which directly follows the provenance
     # migration; the provenance migration still follows the credential_version migration.
     # M1 S3/S4: the tenant migrations e1a4c7d2b901..e5e8a1b6f345 follow b5e7d2c4a961; the M1 follow-up revision
-    # e6f9b2c7a456 (MS-D131, W L-1/L-3/L-5) follows them and is head.
+    # e6f9b2c7a456 (MS-D131, W L-1/L-3/L-5) follows them; M1 S7 e7a0c3d8b567 (MS-D30, plan 25.4) is head.
     script = _script_directory()
-    assert script.get_current_head() == "e6f9b2c7a456"
+    assert script.get_current_head() == "e7a0c3d8b567"
+    assert script.get_revision("e7a0c3d8b567").down_revision == "e6f9b2c7a456"
     assert script.get_revision("e6f9b2c7a456").down_revision == "e5e8a1b6f345"
     assert script.get_revision("e5e8a1b6f345").down_revision == "e4d7f0a5e234"
     assert script.get_revision("e4d7f0a5e234").down_revision == "e3c6e9f4d123"

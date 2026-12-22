@@ -1,6 +1,8 @@
 # File Path: backend/tests/known_defects/test_kd_unit.py
-# Timestamp: 2026-12-20T12:00:00+08:00
-# Version: v0.5
+# Timestamp: 2026-12-22T20:00:00+08:00
+# Version: v0.6
+# MS-D30 was fixed in M1 slice 7: its reproduction moved to tests/unit/test_m1_attribution.py as a regression
+# test (the original is kept in git history at dbfdf55, see docs/Known_Defects.md).
 # Known-defect reproductions that need no running services.
 # Each test passes while the defect exists. See tests/known_defects/README.md.
 
@@ -218,32 +220,6 @@ def test_kd_ms_d10_assistant_calls_paid_provider_without_budget(monkeypatch):
     added_types = {type(call.args[0]).__name__ for call in db.add.call_args_list}
     assert "BudgetReservation" not in added_types
     assert "CostLedger" not in added_types
-
-
-def test_kd_ms_d30_usage_event_without_user_is_attributed_to_the_recorder(monkeypatch):
-    """MS-D30: usage recorded without a user is attributed to whoever recorded it (fabricated attribution)."""
-    from app.api.routers import resource_usage_events as router_module
-    from app.schemas.resource_usage_event import ResourceUsageEventCreate
-
-    monkeypatch.setattr(router_module, "get_scope_context", lambda _actor: None)
-    monkeypatch.setattr(router_module, "allowed_department_ids", lambda _db, _context: None)
-    monkeypatch.setattr(router_module, "ensure_resource_scope", lambda _department_id, _allowed: True)
-    monkeypatch.setattr(router_module, "recompute_limit_state", lambda *_a, **_k: None)
-    monkeypatch.setattr(router_module, "write_audit_log", lambda *_a, **_k: None)
-    monkeypatch.setattr(router_module, "ResourceUsageEventRead", SimpleNamespace(model_validate=lambda event: event))
-
-    db = MagicMock()
-    db.get.return_value = SimpleNamespace(department_id=3)  # the API key the usage belongs to
-    recorder = SimpleNamespace(id=42, role="ADMIN")
-    # An aggregate import: the provider reports usage for a shared key, with no individual user.
-    payload = ResourceUsageEventCreate(api_key_id=5, event_source="PROVIDER_IMPORT", input_tokens=1000, output_tokens=200)
-    assert payload.actor_user_id is None
-
-    event = router_module.create_resource_usage_event(payload, db, recorder)
-
-    # Correct behaviour: actor_user_id stays NULL (attribution unknown) instead of the recorder's id.
-    assert event.actor_user_id == recorder.id
-    assert db.add.call_args.args[0] is event
 
 
 def test_kd_ms_d31_account_login_secrets_can_be_stored_and_the_account_granted_to_many_users():

@@ -1,6 +1,9 @@
 # File Path: backend/app/api/routers/resource_usage_events.py
-# Timestamp: 2026-12-22T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-22T20:00:00+08:00
+# Version: v0.3
+# M1 S7 (MS-D30, plan 25.4 step 1): the recorder is never filled in as the user. Without actor_user_id the
+# attribution is UNKNOWN; a user named by an ADMIN or FINANCE recorder is REPORTED (declared, not verified). This
+# import path never writes the verified state: nothing here proves who used the resource.
 
 from datetime import UTC, datetime
 
@@ -12,7 +15,7 @@ from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query, req
 from app.core.audit import write_audit_log
 from app.core.rbac import role_code_of
 from app.models.entities import AIAccount, ApiKey, Department, Project, ResourceUsageEvent, User
-from app.models.enums import RoleCode
+from app.models.enums import AttributionStatus, RoleCode
 from app.schemas.common import PaginationMeta, PaginationQuery
 from app.schemas.resource_usage_event import ResourceUsageEventCreate, ResourceUsageEventRead
 from app.services.reference_check import require_reference
@@ -115,7 +118,11 @@ def create_resource_usage_event(
         ai_account_id=ai_account_id,
         department_id=resolved_department_id,
         project_id=payload.project_id,
-        actor_user_id=actor_user_id or actor.id,
+        actor_user_id=actor_user_id,
+        recording_actor_id=actor.id,
+        attribution_status=(
+            AttributionStatus.REPORTED.value if actor_user_id is not None else AttributionStatus.UNKNOWN.value
+        ),
         request_id=payload.request_id,
         event_source=payload.event_source,
         external_event_id=payload.external_event_id,
@@ -150,6 +157,9 @@ def create_resource_usage_event(
             "api_key_id": event.api_key_id,
             "ai_account_id": event.ai_account_id,
             "department_id": event.department_id,
+            "actor_user_id": event.actor_user_id,
+            "recording_actor_id": event.recording_actor_id,
+            "attribution_status": event.attribution_status,
             "total_tokens": event.total_tokens,
             "estimated_cost_usd": str(event.estimated_cost_usd),
             "event_source": event.event_source,

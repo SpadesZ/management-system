@@ -3220,6 +3220,10 @@
             ],
             "title": "Api Key Id"
           },
+          "attribution_status": {
+            "title": "Attribution Status",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -3292,6 +3296,17 @@
             ],
             "title": "Project Id"
           },
+          "recording_actor_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Actor Id"
+          },
           "request_id": {
             "anyOf": [
               {
@@ -3315,6 +3330,8 @@
           "department_id",
           "project_id",
           "actor_user_id",
+          "recording_actor_id",
+          "attribution_status",
           "request_id",
           "event_source",
           "external_event_id",

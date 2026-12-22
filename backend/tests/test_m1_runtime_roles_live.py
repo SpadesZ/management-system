@@ -308,7 +308,7 @@ def test_a_runtime_start_refuses_a_schema_that_is_not_at_its_revision_in_every_e
             result = fx.run_python(["-c", START_API_CHECK], env, timeout=300)
             assert result.returncode == 1, result.stdout[-2000:] + result.stderr[-2000:]
             assert "the database schema is at an older schema" in result.stderr, result.stderr[-2000:]
-            assert "this release needs revision e6f9b2c7a456" in result.stderr
+            assert "this release needs revision e7a0c3d8b567" in result.stderr  # the head (M1 S7)
         with fx.connect(deployment["db"]).cursor() as cur:
             cur.execute("SELECT version_num FROM alembic_version")
             assert cur.fetchone()[0] == "e5e8a1b6f345"  # the runtime start migrated nothing
@@ -322,7 +322,7 @@ def test_a_runtime_start_refuses_a_schema_that_is_not_at_its_revision_in_every_e
         assert result.returncode == 1 and "revision f0000000beef" in result.stderr, result.stderr[-2000:]
     finally:
         with fx.connect(deployment["db"]).cursor() as cur:
-            cur.execute("UPDATE alembic_version SET version_num = 'e6f9b2c7a456'")
+            cur.execute("UPDATE alembic_version SET version_num = 'e7a0c3d8b567'")  # back to the head
 
 
 def test_the_maintenance_job_runs_as_ms_maintenance_and_is_audited(deployment):

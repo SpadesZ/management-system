@@ -431,7 +431,11 @@ class ResourceUsageEvent(Base):
     ai_account_id: Mapped[int | None] = mapped_column(ForeignKey("ai_accounts.id"), nullable=True)
     department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id"), nullable=True)
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True)
+    # MS-D30 / plan 25.4 (revision e7a0c3d8b567): actor_user_id is the user of the resource and stays NULL when the
+    # recorder names none (attribution UNKNOWN); the recorder is recording_actor_id.
     actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    recording_actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    attribution_status: Mapped[str] = mapped_column(String(32), nullable=False)
     request_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
     event_source: Mapped[str] = mapped_column(String(64), nullable=False, default="MANUAL")
     external_event_id: Mapped[str | None] = mapped_column(String(128), nullable=True)

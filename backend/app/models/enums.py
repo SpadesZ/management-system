@@ -61,3 +61,15 @@ class JobStatus(str, Enum):
     RUNNING = "RUNNING"
     SUCCESS = "SUCCESS"
     FAILED = "FAILED"
+
+
+class AttributionStatus(str, Enum):
+    """Plan section 25.4 (SAI-MS v1.2.0-rc.3): whether the attribution of a usage row was proven by the system.
+
+    The three fields reliability, granularity and status are independent; resource_usage_events carries only the
+    status (revision e7a0c3d8b567). Only VERIFIED rows count as personal measured usage."""
+
+    VERIFIED = "VERIFIED"  # identity proven by the system (gateway, a key bound to one user, a per-user report)
+    REPORTED = "REPORTED"  # a user named explicitly by an ADMIN or FINANCE recorder; not verified
+    UNKNOWN = "UNKNOWN"  # no attribution information
+    LEGACY_UNVERIFIED = "LEGACY_UNVERIFIED"  # history: named or defaulted to the recorder cannot be told apart

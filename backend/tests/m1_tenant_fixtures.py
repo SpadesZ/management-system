@@ -39,6 +39,8 @@ FIXED_VALUES = {
     ("ai_account_access_grants", "status"): "'ACTIVE'",
     ("ai_account_credentials", "credential_type"): "'TOKEN'",
     ("ai_account_credentials", "status"): "'ACTIVE'",
+    # M1 S7 (e7a0c3d8b567): a row with a user and a recorder may be REPORTED (UNKNOWN needs actor_user_id NULL)
+    ("resource_usage_events", "attribution_status"): "'REPORTED'",
 }
 # Columns left NULL (XOR checks: api_key_id or ai_account_id; fees of a USAGE_BASED contract; end dates).
 NULL_COLUMNS = {

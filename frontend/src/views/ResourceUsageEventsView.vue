@@ -31,7 +31,13 @@
       </el-table-column>
       <el-table-column prop="department_id" label="Dept" width="90" />
       <el-table-column prop="project_id" label="Project" width="90" />
-      <el-table-column prop="actor_user_id" label="Actor" width="90" />
+      <el-table-column prop="actor_user_id" label="Actor" width="90">
+        <template #default="scope">{{ scope.row.actor_user_id ?? "未知" }}</template>
+      </el-table-column>
+      <el-table-column label="歸屬" width="140">
+        <template #default="scope">{{ attributionLabel(scope.row.attribution_status) }}</template>
+      </el-table-column>
+      <el-table-column prop="recording_actor_id" label="記錄者" width="90" />
       <el-table-column prop="total_tokens" label="Tokens" width="120" />
       <el-table-column prop="estimated_cost_usd" label="Cost USD" width="130" />
     </el-table>
@@ -166,6 +172,8 @@ interface ResourceUsageEventItem {
   department_id: number | null;
   project_id: number | null;
   actor_user_id: number | null;
+  recording_actor_id: number | null;
+  attribution_status: string;
   request_id: string | null;
   event_source: string;
   external_event_id: string | null;
@@ -200,6 +208,15 @@ const createForm = reactive({
   occurredAt: "",
   metadataText: "{}",
 });
+
+// Plan 25.4 (M1 S7, MS-D30): only VERIFIED is a measured attribution; REPORTED is declared by the recorder.
+const ATTRIBUTION_LABELS: Record<string, string> = {
+  VERIFIED: "已驗證",
+  REPORTED: "申報",
+  UNKNOWN: "未知",
+  LEGACY_UNVERIFIED: "舊資料（未驗證）",
+};
+const attributionLabel = (status: string): string => ATTRIBUTION_LABELS[status] ?? status;
 
 const assetLabel = (row: ResourceUsageEventItem): string => {
   if (row.api_key_id !== null) {

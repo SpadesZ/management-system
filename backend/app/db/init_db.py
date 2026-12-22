@@ -108,6 +108,8 @@ def _build_alembic_config() -> Config:
 LEGACY_SCHEMA_MARKERS = (
     # M1 S3/S4 (SAI P6.10): "function" = a function of that name in schema public (checked once table exists)
     # M1 follow-up (MS-D131, W L-1/L-3/L-5): the runtime start check function
+    # M1 S7 (MS-D30, plan 25.4): the attribution status of resource usage events
+    ("e7a0c3d8b567", "column", "resource_usage_events", "attribution_status"),
     ("e6f9b2c7a456", "function", "tenants", "ms_runtime_start_facts"),
     ("e5e8a1b6f345", "function", "tenants", "maint_create_partition"),
     ("e4d7f0a5e234", "constraint", "users", "uq_users_tenant_id_id"),

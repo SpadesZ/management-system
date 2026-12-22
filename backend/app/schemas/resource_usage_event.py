@@ -1,6 +1,8 @@
 # File Path: backend/app/schemas/resource_usage_event.py
-# Timestamp: 2026-05-26T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-22T20:00:00+08:00
+# Version: v0.2
+# M1 S7: the read model shows the recorder and the attribution status (plan 25.4); the create model has neither
+# (the server decides them; a client cannot claim VERIFIED).
 
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -24,6 +26,16 @@ class ResourceUsageEventCreate(BaseModel):
     currency: str = Field(default="USD", min_length=3, max_length=16)
     occurred_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     metadata_json: dict = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_server_decided_fields(cls, data):
+        # plan 25.4: the recorder is the caller and the status follows from what the caller declared
+        if isinstance(data, dict):
+            for name in ("recording_actor_id", "attribution_status"):
+                if name in data:
+                    raise ValueError(f"{name} is set by the server")
+        return data
 
     @model_validator(mode="after")
     def validate_payload(self):
@@ -49,6 +61,8 @@ class ResourceUsageEventRead(BaseModel):
     department_id: int | None
     project_id: int | None
     actor_user_id: int | None
+    recording_actor_id: int | None
+    attribution_status: str
     request_id: str | None
     event_source: str
     external_event_id: str | None

@@ -1,6 +1,6 @@
 # File Path: backend/app/cli.py
-# Timestamp: 2026-12-16T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-22T20:00:00+08:00
+# Version: v0.2
 #
 # Operator commands (root-cause fix RC-B, 2026-12-16).
 #
@@ -16,7 +16,16 @@
 # production settings, it is the explicit way to promote an account created by a development run (whose password a
 # production login otherwise refuses); run with APP_ENV=development, the account stays refused in production.
 #
-# Exit codes: 0 done, 1 refused (unsafe settings, policy, unknown or ambiguous email), 2 usage error.
+#   python -m app.cli attribution-report
+#
+# M1 S7 (MS-D30, plan section 25.4 step 4, "交 Owner 檢查"): prints, as JSON, the count report that revision
+# e7a0c3d8b567 stored when it classified the historical resource usage events (rows, total_tokens and exact
+# estimated_cost_usd per currency for VERIFIED, REPORTED, UNKNOWN and LEGACY_UNVERIFIED, per tenant), whether its
+# SHA-256 still matches, and a recount of the deployment tenant now. Read only. Needs DATABASE_URL (the report is in
+# a platform table that no runtime role can read).
+#
+# Exit codes: 0 done, 1 refused (unsafe settings, policy, unknown or ambiguous email; no report or a report whose
+# SHA-256 does not match), 2 usage error.
 
 from app.core.config import load_settings_or_exit
 
@@ -96,6 +105,41 @@ def reset_password(email: str, new_password: str, *, out=sys.stdout, err=sys.std
         session.close()
 
 
+def attribution_report(*, out=sys.stdout, err=sys.stderr) -> int:
+    import json
+
+    from sqlalchemy import text
+
+    from app.db.session import migrator_session
+
+    session = migrator_session()
+    try:
+        stored = session.execute(
+            text(
+                "SELECT id, taken_at, snapshot, sha256, encode(sha256(convert_to(snapshot::text, 'UTF8')), 'hex') "
+                "FROM tenant_migration_snapshots WHERE revision = 'e7a0c3d8b567' ORDER BY id"
+            )
+        ).all()
+        # the migrator's transaction is in the deployment tenant (app/db/tenancy.py)
+        now = session.execute(text("SELECT public.usage_attribution_counts()")).scalar_one()
+        session.rollback()
+    finally:
+        session.close()
+    reports = [
+        {"id": row[0], "taken_at": row[1].isoformat(), "sha256": row[3], "sha256_matches": row[3] == row[4],
+         "report": row[2]}
+        for row in stored
+    ]
+    print(json.dumps({"stored": reports, "deployment_tenant_now": now}, indent=2, sort_keys=True), file=out)
+    if not reports:
+        print("No attribution report: the database is not at revision e7a0c3d8b567 or later.", file=err)
+        return 1
+    if not all(report["sha256_matches"] for report in reports):
+        print("The stored attribution report does not match its SHA-256.", file=err)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Operator commands.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -103,7 +147,13 @@ def main(argv: list[str] | None = None) -> int:
         "reset-password", help="Set a new password for one account; the password is read from standard input."
     )
     reset.add_argument("--email", required=True, help="Email of the account.")
+    commands.add_parser(
+        "attribution-report", help="Print the MS-D30 attribution count report (plan 25.4 step 4) and a recount."
+    )
     args = parser.parse_args(argv)
+
+    if args.command == "attribution-report":
+        return attribution_report()
 
     if args.command == "reset-password":
         try:
