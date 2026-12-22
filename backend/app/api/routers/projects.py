@@ -1,6 +1,13 @@
 # File Path: backend/app/api/routers/projects.py
-# Timestamp: 2026-12-22T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-22T23:00:00+08:00
+# Version: v0.3
+#
+# M1 audit Z-0 (= audit Y N-2, MS-D144): projects are part of the organisation structure that every department scope
+# starts from. SAI-MS v1.2.0-rc.3 S-023B gives project.write to ADMIN and TENANT_OWNER only (FINANCE reads, MANAGER
+# reads its own departments); EP-C4 POST /projects and PATCH /projects/{id} need project.write. This code base has no
+# TENANT_OWNER role yet, so ADMIN only, as for departments (MS-D129). The role check is a dependency, so it runs
+# before the project is read and before any body id is looked up: a MANAGER gets the same 403 for a project or a
+# department or owner_user_id that does not exist, is out of its scope or is in its scope (no existence oracle).
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import asc, desc, func, select
@@ -51,7 +58,7 @@ def list_projects(
 def create_project(
     payload: ProjectCreate,
     db: DBSessionDep,
-    actor: User = Depends(require_roles(RoleCode.ADMIN.value, RoleCode.MANAGER.value)),
+    actor: User = Depends(require_roles(RoleCode.ADMIN.value)),
 ) -> ProjectRead:
     existing = db.scalar(select(Project).where(Project.code == payload.code))
     if existing is not None:
@@ -91,7 +98,7 @@ def patch_project(
     project_id: int,
     payload: ProjectUpdate,
     db: DBSessionDep,
-    actor: User = Depends(require_roles(RoleCode.ADMIN.value, RoleCode.MANAGER.value)),
+    actor: User = Depends(require_roles(RoleCode.ADMIN.value)),
 ) -> ProjectRead:
     entity = db.get(Project, project_id)
     if entity is None:
