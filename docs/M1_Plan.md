@@ -320,6 +320,7 @@
   - 執行期角色（`ms_app`、`ms_worker`、`ms_maintenance`、`ms_platform`）對這張表沒有任何權限（P6.10：沒有執行期角色讀得到的全域表；migration 寫入前檢查，有就拒絕）；`ms_app`、`ms_worker` 只能經 `registry_active_entries(kind)`（SECURITY DEFINER）讀 ACTIVE 項目（「租戶只能選用 ACTIVE 項目，不能自行登記」）。
 - 初始項目：§25.2 的 6 個資源類型 API、SUBSCRIPTION、SEAT_PLAN、CREDIT_PACK、COMPUTE、MEDIA，版本 1、ACTIVE；提出者記「規格 §25.2」、核准者記「Owner 2026-12-12 核准 §25」（O35）。規格沒有列初始的計量維度或計價策略，所以沒有。
 - 擴充既有表：`ai_accounts`：`resource_kind_code`／`resource_kind_version`、`pool_kind`（INDIVIDUAL／SHARED）、`owner_subject`、`payer_subject`、`attribution_capability`（PER_USER／PER_KEY／AGGREGATE_ONLY）；`ai_account_access_grants`：`subject_type`（USER／SERVICE_ACCOUNT）、`is_named_seat`、`valid_from`／`valid_to`（`valid_to > valid_from`）；`api_keys`：`ai_account_id`（租戶複合外鍵到 `ai_accounts`）、`attribution_capability`、`resource_kind_code`／`resource_kind_version`。新的或改過的資源類型引用必須是 ACTIVE 的 RESOURCE_KIND 項目（23503）；項目改成 DEPRECATED 後，已經引用的列保留、改那一列的其他欄位照常，新的引用被拒（「只禁止新引用」）；只給代碼或只給版本被 CHECK 拒絕。
+- 步驟 0 的快照函式：`tenant_migration_snapshot()`（`e1a4c7d2b901`）把 `public` 裡不在**它那份**平台表清單的表都當租戶表數列；本 revision 之後呼叫 `tenant_migration_verify()`（遷移測試會）就把登記表算進去、和存下的步驟 0 快照不符。完整 native 檢查第一次跑（`d93a85b`）兩個遷移測試因此失敗（`m1-raw/s7s8/native-run3-d93a85b-before-snapshot-fix.log`）；本 revision 以自己的平台表清單重新定義這個函式，downgrade 放回 `e1a4c7d2b901` 的定義（歷史檔沒改）。
 - 既有資料：M0 的資料沒有任何東西說明一列是哪種資源、哪種資源池、誰付款、能歸屬到多細，不變式 25.1-12 不准捏造，所以都留 NULL（未知）；只有授權的 `subject_type` 是 USER（每一筆授權都有 NOT NULL 的 `user_id`，是事實）。`owner_subject`、`payer_subject` 的格式規格沒寫，只擋空白（O37）。
 - 沒做（列 Owner 問題或之後的批次）：驗收 1（O36）；登記、核准、選用的端點與畫面（MS-BE-027、HOLD）；計價策略的程式登記（M1 沒有計價策略項目，`implementation_ref` 指到的程式要等第一個策略）；平台核准者的身分（現在是文字，提出者 ≠ 核准者只比字串，O38）。
 - 測試（本機 PostgreSQL 16.15）：`tests/test_m1_registry_live.py`（20 個，真實 PostgreSQL，兩個租戶、以遷移工作建庫）：初始 6 個項目；14 種不合規的新增（含新增就 ACTIVE 且帶核准、雜湊不符、重複、規格外的類型、版本 0、代碼含空白、非計價策略帶 `implementation_ref`、計價策略沒有、計量維度缺單位或用規格外的彙總、數值類型、定義不是物件）對 superuser 也拒絕；核准與生命週期（自己核准、換大小寫自己核准、沒有核准者、未核准就 DEPRECATED、核准卻留 PROPOSED、改定義／雜湊／版本／代碼／類型／提出者／核准者、退回 PROPOSED、刪除、TRUNCATE、DEPRECATED 再 ACTIVE 都拒絕；新版本可以）；四個執行期角色讀寫刪都 42501、只有 `ms_app`、`ms_worker` 能呼叫 `registry_active_entries` 而且看不到 PROPOSED；租戶列的引用規則（不存在的版本、不存在的代碼、PROPOSED、ACTIVE 的計量維度當資源類型都 23503；DEPRECATED 保留舊引用）；新欄位的值（規格外的值 23514、空白主體、反向期間、NULL 主體類型 23502、別的租戶或不存在的資源池 23503）；既有列留 NULL。
@@ -336,6 +337,7 @@
 | NC46 | `api_keys.ai_account_id` 外鍵改成單欄 | 1 個失敗（別的租戶的資源池被接受） |
 | NC47 | 計量維度 CHECK 不加 `coalesce`（缺 key 時 CHECK 是 NULL、會通過） | 1 個失敗。這是第一次跑測試時就找到的錯（缺單位的計量維度被接受），修好後保留成反向對照 |
 | NC48 | trigger 的「只能以 PROPOSED 新增」檢查 | **第一次沒有抓到**（CHECK 已擋「ACTIVE 沒有核准者」，沒有測「ACTIVE 且自己帶核准」）；補一個情境後 1 個失敗（`nc48-first-run-not-caught.txt`、`nc48.txt`） |
+| NC49 | 不重新定義步驟 0 的快照函式（即修正前的 `d93a85b`） | 完整 native 檢查 2 個遷移測試失敗（`test_backfill_interrupted_and_resumed_gives_the_same_result`、`test_steps_2_4_and_6_downgrade_and_upgrade_again_and_step_5_still_holds`：「the data differs from the pre-migration snapshot」） |
 
 ## 5. M1 結束的證據（exit evidence）
 
