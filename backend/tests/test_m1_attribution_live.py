@@ -436,3 +436,24 @@ def test_history_is_classified_as_plan_25_4_and_the_count_report_matches(migrato
             cur.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(dbname)))
             cur.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(owner)))
         base.close()
+
+
+def test_the_count_report_is_never_written_where_a_runtime_role_can_read_it():
+    """The report holds per-tenant counts and amounts; if a runtime role could read tenant_migration_snapshots
+    (a platform table, P6.10), the migration refuses before changing anything."""
+    with fx.scratch_database("m1s7g") as dbname:
+        fx.alembic(dbname, "upgrade", PREVIOUS)
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute("GRANT SELECT ON public.tenant_migration_snapshots TO ms_worker")
+        refused = fx.run_python(["-m", "alembic", "upgrade", REVISION], fx.dev_env(fx.superuser_url(dbname)))
+        assert refused.returncode != 0
+        assert "Refusing to migrate: role ms_worker has a privilege on tenant_migration_snapshots" in (
+            refused.stdout + refused.stderr)
+        with fx.connect(dbname).cursor() as cur:
+            cur.execute("SELECT version_num FROM alembic_version")
+            assert cur.fetchone()[0] == PREVIOUS
+            cur.execute("SELECT count(*) FROM information_schema.columns WHERE table_name = 'resource_usage_events' "
+                        "AND column_name IN ('recording_actor_id', 'attribution_status')")
+            assert cur.fetchone()[0] == 0
+            cur.execute("REVOKE SELECT ON public.tenant_migration_snapshots FROM ms_worker")
+        fx.alembic(dbname, "upgrade", REVISION)

@@ -53,6 +53,27 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 STATUSES_SQL = "ARRAY['VERIFIED', 'REPORTED', 'UNKNOWN', 'LEGACY_UNVERIFIED']"
+# The same platform tables as app/db/tenancy.PLATFORM_TABLES and the earlier M1 revisions. The count report holds
+# per-tenant figures, so it may only go to a platform table that no runtime role can read (checked before writing).
+PLATFORM_TABLES_SQL = (
+    "ARRAY['alembic_version', 'tenants', 'platform_audit_logs', 'tenant_migration_snapshots', "
+    "'tenant_backfill_progress']"
+)
+REPORT_TABLE_GUARD = f"""
+DO $$
+DECLARE r text;
+BEGIN
+    IF NOT ('tenant_migration_snapshots' = ANY ({PLATFORM_TABLES_SQL})) THEN
+        RAISE EXCEPTION 'Refusing to migrate: tenant_migration_snapshots is not a platform table';
+    END IF;
+    FOREACH r IN ARRAY ARRAY['ms_app', 'ms_worker', 'ms_maintenance', 'ms_platform'] LOOP
+        IF has_table_privilege(r, 'public.tenant_migration_snapshots', 'SELECT, INSERT, UPDATE, DELETE') THEN
+            RAISE EXCEPTION 'Refusing to migrate: role % has a privilege on tenant_migration_snapshots, where the '
+                'MS-D30 count report (per-tenant figures) would be written. Nothing was changed.', r;
+        END IF;
+    END LOOP;
+END $$;
+"""
 
 # The new foreign key is validated by a query that a non-superuser table owner runs under FORCE ROW LEVEL SECURITY,
 # where the policy needs app.tenant_id. The column was added NULL in every row a moment before, so there is nothing
@@ -182,6 +203,7 @@ ALTER TABLE public.resource_usage_events ADD CONSTRAINT ck_resource_usage_events
 
 
 def upgrade() -> None:
+    op.execute(REPORT_TABLE_GUARD)
     op.execute(COLUMNS)
     op.execute(COUNTS_FUNCTION)
     op.execute(CLASSIFY)
