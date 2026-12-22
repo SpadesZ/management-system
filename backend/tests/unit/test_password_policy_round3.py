@@ -446,8 +446,16 @@ def test_an_error_inside_a_rule_refuses_the_password_without_logging_it(monkeypa
     def broken(*_args, **_kwargs):
         raise TypeError("boom")
 
+    # MS-D143: the random value must pass every rule before the broken one is put in; an 18-character draw without
+    # enough character classes (or matching another early rule) used to end in "classes" instead (flaky in CI).
+    alphabet = string.ascii_letters + string.digits + "#-!"
+    for _ in range(1000):
+        value = "".join(random.SystemRandom().choice(alphabet) for _ in range(18))
+        if password_policy_issue(value) is None and database_password_issue(value) is None:
+            break
+    else:  # pragma: no cover - the draw passes in almost every try
+        raise AssertionError("no random value passed the password policy in 1000 tries")
     monkeypatch.setattr(config, "_round3_issue", broken)
-    value = "".join(random.SystemRandom().choice(string.ascii_letters + string.digits + "#-!") for _ in range(18))
     with caplog.at_level(logging.ERROR):
         assert password_policy_issue(value) == "check_failed"
         assert database_password_issue(value) == "check_failed"
