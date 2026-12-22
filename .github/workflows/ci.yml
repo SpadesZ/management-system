@@ -1,6 +1,6 @@
 # File Path: .github/workflows/ci.yml
-# Timestamp: 2026-12-11T00:00:00+08:00
-# Version: v0.4
+# Timestamp: 2026-12-22T12:00:00+08:00
+# Version: v0.5
 #
 # M0 CI. Every job is required. Profiles:
 #   unit, contract, known-defects (offline + live), integration (existing live tests),
@@ -25,7 +25,9 @@ jobs:
   native-install:
     name: native install (py ${{ matrix.python }}, pg ${{ matrix.postgres }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # 25 -> 40 (2026-12-22): the M1 follow-up adds the migration job, the maintenance job and 29 live tests; at
+    # ca54a4e the slowest cell (py 3.13, pg 17) printed "native install check passed" at 25:00 and was cancelled.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
