@@ -25,6 +25,7 @@ DEFAULT_TENANT_ID = "6d5f1c0e-3a1b-4c8e-9f00-000000000001"
 M0_HEAD = "b5e7d2c4a961"  # the head of the M0 accepted SHA 9f7f143 (Owner 2026-12-20)
 PLATFORM_TABLES = {
     "alembic_version", "tenants", "platform_audit_logs", "tenant_migration_snapshots", "tenant_backfill_progress",
+    "resource_registry_entries",  # M1 S8, revision e8b1d4f0a789
 }
 
 # CHECK constraints of the schema: a value every row may have.

@@ -26,7 +26,7 @@ pytestmark = pytest.mark.live
 
 TOTAL_ROWS = 100_000
 NEW_REVISIONS = ["e1a4c7d2b901", "e2b5d8e3c012", "e3c6e9f4d123", "e4d7f0a5e234", "e5e8a1b6f345", "e6f9b2c7a456",
-                 "e7a0c3d8b567"]
+                 "e7a0c3d8b567", "e8b1d4f0a789"]
 HEAD = NEW_REVISIONS[-1]
 # sha256 of the M1 S3/S4 migrations as committed in e6ee10f: the follow-up only adds e6f9b2c7a456 (MS-BE-020).
 M1_S3S4_MIGRATIONS = {
@@ -37,6 +37,8 @@ M1_S3S4_MIGRATIONS = {
     "e5e8a1b6f345": "1ea2c18ad0d9773872e0f91897c247af2345f5330430e7fe962fa6b4c22eddac",
     # as committed in dbfdf55 (M1 S7 adds e7a0c3d8b567 and edits none of these)
     "e6f9b2c7a456": "f7c2df7adacf8d4ded2d165935628c991bc6f70d74d0493e321ddcbcda372b26",
+    # as pushed with M1 S7 (M1 S8 adds e8b1d4f0a789 and edits none of these)
+    "e7a0c3d8b567": "07574baa3d1c13e65080468af33735297cf9dc8c65f6931d4d7b0782caad00f2",
 }
 # sha256 of every migration file of the M0 SHA 9f7f143 (git show 9f7f143:<file> | sha256sum), by revision id.
 # Historical migrations are never edited (MS-BE-020); this pins the starting schema to the accepted one.

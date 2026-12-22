@@ -38,8 +38,11 @@ MANAGED_ROLES = (ROLE_APP, ROLE_WORKER, ROLE_MAINTENANCE, ROLE_PLATFORM)
 
 # Platform tables: no tenant_id, no grant to ms_app or ms_worker (P6.10: "no global table an application role can
 # read"). Every other table in schema public is a tenant table with tenant_id and FORCE ROW LEVEL SECURITY.
+# M1 S8 (revision e8b1d4f0a789): the controlled registry of plan 25.3 is a platform table too (tenants only choose
+# ACTIVE entries, through registry_active_entries()).
 PLATFORM_TABLES = frozenset(
-    {"alembic_version", "tenants", "platform_audit_logs", "tenant_migration_snapshots", "tenant_backfill_progress"}
+    {"alembic_version", "tenants", "platform_audit_logs", "tenant_migration_snapshots", "tenant_backfill_progress",
+     "resource_registry_entries"}
 )
 
 # P1.7 tenant states. The worker serves tenants whose data is kept; PURGING and PURGED get no work.

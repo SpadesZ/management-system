@@ -166,14 +166,27 @@ def test_the_export_service_writes_under_the_jobs_tenant():
 
 
 # --- one list of platform tables -------------------------------------------------------------------------------------
+# Platform tables added by a later M1 revision (by the revision that creates them): each revision names the platform
+# tables that exist at that revision, no more and no fewer (historical revisions are never edited).
+PLATFORM_TABLES_ADDED_BY = {"resource_registry_entries": "e8b1d4f0a789"}
+
+
 def test_the_migrations_and_the_code_name_the_same_platform_tables():
-    expected = set(tenancy.PLATFORM_TABLES)
-    for path in sorted(VERSIONS_DIR.glob("e*_m1_*.py")):
+    paths = sorted(VERSIONS_DIR.glob("e*_m1_*.py"))  # the M1 revision ids e1... to e8... sort in chain order
+    order = [path.name.split("_", 1)[0] for path in paths]
+    assert set(PLATFORM_TABLES_ADDED_BY.values()) <= set(order)
+    for path, revision in zip(paths, order):
+        expected = {
+            table for table in tenancy.PLATFORM_TABLES
+            if table not in PLATFORM_TABLES_ADDED_BY or order.index(PLATFORM_TABLES_ADDED_BY[table]) <= order.index(revision)
+        }
         text = path.read_text(encoding="utf-8")
         match = re.search(r'PLATFORM_TABLES_SQL = \(\s*"ARRAY\[(.*?)\]"\s*\)', text, re.S)
         assert match, path.name
         names = set(re.findall(r"'([a-z_]+)'", match.group(1).replace('"', "")))
         assert names == expected, path.name
+    # the newest revision names every platform table of the code
+    assert names == set(tenancy.PLATFORM_TABLES)
 
 
 def test_the_migrations_and_the_code_name_the_same_default_tenant():
