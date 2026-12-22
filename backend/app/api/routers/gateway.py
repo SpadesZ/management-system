@@ -1,6 +1,6 @@
 # File Path: backend/app/api/routers/gateway.py
-# Timestamp: 2026-05-26T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-22T12:00:00+08:00
+# Version: v0.3
 
 import hashlib
 from datetime import UTC, datetime
@@ -20,7 +20,16 @@ from app.core.errors import (
     RATE_LIMIT_EXCEEDED,
 )
 from app.core.security import security_manager
-from app.models.entities import ApiKey, CostLedger, GatewayRequest, Model, Provider, UsageEvent, UsageEventRequestKey
+from app.models.entities import (
+    ApiKey,
+    CostLedger,
+    GatewayRequest,
+    Model,
+    Project,
+    Provider,
+    UsageEvent,
+    UsageEventRequestKey,
+)
 from app.models.enums import GatewayRequestStatus, LedgerType
 from app.schemas.gateway import GatewayChatRequest, GatewayChatResponse, UsageInfo
 from app.services.budget import (
@@ -99,6 +108,19 @@ async def gateway_chat(payload: GatewayChatRequest, db: DBSessionDep, current_us
     )
     if model is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found")
+
+    # MS-D142 (audit Y N-3): project_id is a foreign key of gateway_requests, usage_events and cost_ledger; a missing
+    # or another tenant's project (RLS) is refused before any reservation, provider call or row, not a 500.
+    if payload.project_id is not None and db.scalar(select(Project.id).where(Project.id == payload.project_id)) is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "request_id": payload.request_id,
+                "error_code": "INVALID_PROJECT_ID",
+                "message": "Invalid project_id",
+                "retryable": False,
+            },
+        )
 
     api_key = db.scalar(
         select(ApiKey)

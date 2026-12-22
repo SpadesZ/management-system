@@ -122,6 +122,10 @@
 | MS-D136 分區保留期由呼叫者決定（審核者 W L-3） | Low／否 | P6.10 `ms_maintenance`、P7.2 | **done（審核補修，未審）**（O26） |
 | MS-D137 存活變異 W01、W02、W06、W08（審核者 W L-4） | Low／否 | MS-BE-010 | **done（審核補修，未審）** |
 | MS-D138 `IF NOT EXISTS` 沿用同名非唯一索引（審核者 W L-5） | Low／否 | P6.10 步驟 6、O19 | **done（審核補修，未審）**（只用新 migration） |
+| MS-D139 Ask FinOps 對話與訊息不限本人（審核者 Y N-1；N1 區塊，原 MS-D131，合併時改號） | High／是 | EP-R1「本人」、§25.9 M1 驗收 10、MS-BE-011 F M-1 | **done（S1 補修二，未審）**（第 4e 節） |
+| MS-D140 對話訊息端點 404／403 oracle（審核者 Y N-6） | Low／否 | EP-R1 | **done（S1 補修二，未審）** |
+| MS-D141 助理稽核列存回答前 300 字（審核者 Y N-1 另記） | Low／否 | EP-O1（M1b）前 | **done（S1 補修二，未審）**（O31） |
+| MS-D142 body id 回 500 的剩餘端點（審核者 Y N-3＋本批掃描） | Medium／否 | MS-BE-031 前 | **done（S1 補修二，未審）**；專案歸屬（N-4）M1b |
 
 ## 3. 批次順序（slices）
 
@@ -254,6 +258,21 @@
 
 每個反向對照都在 `0ea2cee` 的獨立 worktree 改一處、跑對應測試、`git checkout` 還原並確認工作樹乾淨（輸出 `restored_clean=yes`）。完整檢查（`scripts/ci/native_install_check.sh`，本機 PG 16.15、Python 3.13、`APP_ENV=development`）：unit／contract 1011 passed、live 192 passed、Redis 4 個鍵都有租戶前綴、`native install check passed`。
 
+## 4e. S1 補修二（審核者 Y 的 N-1、N-6、N-3；MS-D139～D142；N1 區塊）
+
+分支 `m1-assistant-scope`，從 `e6ee10f` 開出，與 `m1-foundation` 上另一位工程師的工作分開；本節、2.3 表的 MS-D139～D142 列與 O29～O31 是同一個區塊。合併進 `m1-foundation` 時（2026-12-22）與對方的第 4d 節、MS-D131～D138、O24～O28 撞號，整段順延：原第 4d 節→4e、MS-D131～D134→MS-D139～D142、O24～O26→O29～O31（commit `4d83a1b` 訊息與任務筆記 `m1-raw/n1/` 仍用舊號）。
+
+- 規格讀法：SAI-MS v1.2.0-rc.3 附錄 P EP-R1 的三個助理端點範圍都是「本人（資料依 scope filter）」；S-022「只看得到自己權限內的資料」；計劃書 §25.9 M1 驗收 10「未授權者看不到個人用量、產出、品質評估」。規格沒有給任何角色讀別人的對話，所以採最嚴讀法：**所有角色（含 ADMIN、AUDITOR、SECURITY）只看得到自己的對話**。若要讓稽核或調查讀別人的對話，列 Owner 問題 O29（建議走 MS-BE-019 有原因、有紀錄、本人看得到的路徑，且讀審批相關訊息前套 `approval_scope_condition`）。
+- N-1／MS-D139：`GET /assistant/conversations` 與 `GET /assistant/conversations/{id}/messages` 都以 `user_id = 目前使用者` 查（`backend/app/api/routers/assistant.py` `_own_conversations`）；拿掉 `privileged_roles = {ADMIN, FINANCE, SECURITY}`。這同時關掉 O23 的「助理對話」那一半（專案那一半未動，見 N-2）。
+- N-6／MS-D140：訊息端點對不存在、別人的、別的租戶的（RLS）、`0`、負數同一個 404 `Conversation not found`。
+- MS-D141：`POST /assistant/chat` 的稽核列不再存回答前 300 字（`answer_summary`），改存 `answer_chars`；不存雜湊，避免從模板化的回答猜回短的 `reason`（O31）。
+- N-3／MS-D142：所有接受 body id 的端點逐一掃描（`m1-raw/n1/probe-e6ee10f.txt`：`e6ee10f` 上 11 個 500）。修正：`app/services/reference_check.py` `require_reference` 在租戶 RLS 下先查，不存在與別的租戶同一個 400 `Invalid {欄位}`：`/projects` 的 `department_id`、`owner_user_id`；`/work-outputs` 的 `project_id`；`/resource-usage-events` 的 `project_id`、`actor_user_id`、`department_id`；`/models` 的 `provider_id`（另：價格的模型不存在 404、重複模型代碼 409）；`/gateway/chat` 的 `project_id` 回 400 `INVALID_PROJECT_ID`，在預留與呼叫供應商之前。部門欄位的檢查放在範圍檢查之後，MANAGER 對範圍外的部門不論存不存在都是 403。防線 `app/core/reference_errors.py`：漏到 API 的 `*_fkey_tenant` 外鍵違反一律 400 `Invalid reference`，其他完整性錯誤仍是 500。
+- 匯出與報表：`export_service.process_export_job` 只匯 `cost_ledger`，不含對話或訊息；沒有其他端點讀 `assistant_conversations`／`assistant_messages`（`grep`）；稽核列見 MS-D141；worker 的 180 天遮罩不讀出內容。
+- 沒改（範圍外）：專案寫入的角色（審核者 Y N-2，O23）、專案歸屬（N-4，M1b）、匯出不看範圍（N-5，M1b）、advisory lock 鍵（N-7）、W01／W02 存活變異（N-8；合併註：`m1-foundation` 的 MS-D137 另加了殺 W01、W02 的測試，本區塊沒改）。
+- 測試：`backend/tests/test_m1_assistant_scope_live.py`（6 個，真實 PostgreSQL；租戶 B 的列以超級使用者寫入、結束時刪除）、`backend/tests/unit/test_m1_reference_errors.py`（3 個）。
+- 反向對照：新 live 測試放到 `e6ee10f` 原樣跑：**5 failed、1 passed**（通過的是 `test_out_of_scope_departments_stay_403_whatever_the_id`，它守的是「新檢查不新增 oracle」，修正前本來就成立）。變異 N1-01～N1-12（每次重啟 API、結束還原並比對）全部被抓到，含審核者 Y 的 Y15。
+- 原始輸出：task notes `m1-raw/n1/`。
+
 ## 5. M1 結束的證據（exit evidence）
 
 對照 SAI 的驗收項與凍結的閘門規則：
@@ -302,5 +321,8 @@
 | O26 | 分區保留下限 12 個月取自附錄 P P7.2（K12 的上下限待 Owner 核准，下限不低於計劃書 §10 的 12 個月）。核准 K12 時確認；上限 36 個月是租戶設定（M5，EP-B7），維運函式不限上限 | MS-NFR-008（M5） | K12 核准時 |
 | O27 | 分區不再於每次啟動建立：要排程 `python -m app.maintenance`（`ms_maintenance` 帳號），否則 3 個月沒有發版或排程時新的用量寫不進去（沒有 default 分區）。是否由 worker 以獨立連線定時呼叫，或接受營運排程 | 營運 | M1 閘門前 |
 | O28 | `python -m app.cli reset-password` 仍以 `DATABASE_URL`（表的擁有者，`SET ROLE ms_app`）連線；P6.10 字面是遷移者只在遷移工作連線。另一個做法是把 CLI 也當執行期程序（只給 `APP_DATABASE_URL`），代價是正式環境的密碼重設要另外發執行期帳號給操作者，且要改多個 live 測試檔（round3～7、credential lifecycle）的正式模式環境 | P6.10 `ms_migrator` | M1 閘門前 |
+| O29 | （N1 區塊，原 O24，合併時改號）誰能讀別人的 Ask FinOps 對話：規格 EP-R1 只寫「本人」，現在所有角色（含 ADMIN、AUDITOR、SECURITY）只看得到自己的（第 4e 節）。若要讓稽核或調查讀，建議另做 MS-BE-019 有原因、有紀錄、本人看得到的讀取，並對審批相關訊息套審批範圍；代價：M1b 多一個端點與存取紀錄。不做的代價：調查時只能看稽核列（不含內容） | 無（較嚴） | M1b 稽核讀取（EP-O1）前 |
+| O30 | 本人自己的舊對話若引用了現在已不在他審批範圍內的申請（例如主管調部門），仍照「本人」規則看得到。另一個選項是讀訊息時對連到申請的對話再套一次目前的審批範圍；代價：使用者自己的歷史會消失一部分。建議維持（是本人當時有權看的內容，180 天後遮罩） | 無 | M1 閘門前 |
+| O31 | 助理稽核列不再存回答文字（`answer_summary` 改 `answer_chars`，MS-D141）。若稽核需要回答內容，建議只在 O29 的有原因讀取中提供；代價：現有稽核列少了回答摘要 | 無（較嚴） | M1b 稽核讀取（EP-O1）前 |
 
 不擋 M1、下一個 SAI 修正案處理：K1、K7（第 20.3 節）；K19 不擋閘門。

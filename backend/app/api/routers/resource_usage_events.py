@@ -1,6 +1,6 @@
 # File Path: backend/app/api/routers/resource_usage_events.py
-# Timestamp: 2026-05-26T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-22T12:00:00+08:00
+# Version: v0.2
 
 from datetime import UTC, datetime
 
@@ -11,10 +11,11 @@ from sqlalchemy import asc, desc, func, select
 from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query, require_roles
 from app.core.audit import write_audit_log
 from app.core.rbac import role_code_of
-from app.models.entities import AIAccount, ApiKey, ResourceUsageEvent, User
+from app.models.entities import AIAccount, ApiKey, Department, Project, ResourceUsageEvent, User
 from app.models.enums import RoleCode
 from app.schemas.common import PaginationMeta, PaginationQuery
 from app.schemas.resource_usage_event import ResourceUsageEventCreate, ResourceUsageEventRead
+from app.services.reference_check import require_reference
 from app.services.resource_limits import recompute_limit_state
 from app.services.scope_filter import (
     allowed_department_ids,
@@ -102,6 +103,10 @@ def create_resource_usage_event(
     actor_user_id = payload.actor_user_id
     if actor_user_id is not None and role_code_of(actor) not in {RoleCode.ADMIN.value, RoleCode.FINANCE.value}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only ADMIN/FINANCE can override actor_user_id")
+    # After the scope and role checks, so a department outside the caller's scope stays a 403 whether it exists.
+    require_reference(db, Department, resolved_department_id, "department_id")
+    require_reference(db, Project, payload.project_id, "project_id")
+    require_reference(db, User, actor_user_id, "actor_user_id")
 
     total_tokens = payload.total_tokens if payload.total_tokens is not None else payload.input_tokens + payload.output_tokens
 

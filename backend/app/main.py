@@ -21,6 +21,7 @@ from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from starlette.responses import Response  # noqa: E402
 
+from app.core.reference_errors import register_reference_error_handler  # noqa: E402
 from app.api.routers.asset_contracts import router as asset_contracts_router  # noqa: E402
 from app.api.routers.assistant import router as assistant_router  # noqa: E402
 from app.api.routers.ai_accounts import router as ai_accounts_router  # noqa: E402
@@ -100,6 +101,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+register_reference_error_handler(app)  # MS-D142: tenant foreign key violations are 400, not 500
 
 
 @app.exception_handler(RequestValidationError)

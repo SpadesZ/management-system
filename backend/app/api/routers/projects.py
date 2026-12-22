@@ -1,16 +1,17 @@
 # File Path: backend/app/api/routers/projects.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-22T12:00:00+08:00
+# Version: v0.2
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import asc, desc, func, select
 
 from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query, require_roles
 from app.core.audit import write_audit_log
-from app.models.entities import Project, User
+from app.models.entities import Department, Project, User
 from app.models.enums import RoleCode
 from app.schemas.common import PaginationMeta, PaginationQuery
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
+from app.services.reference_check import require_reference
 from app.services.scope_filter import allowed_department_ids, get_scope_context
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -55,6 +56,8 @@ def create_project(
     existing = db.scalar(select(Project).where(Project.code == payload.code))
     if existing is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Project code already exists")
+    require_reference(db, Department, payload.department_id, "department_id")
+    require_reference(db, User, payload.owner_user_id, "owner_user_id")
 
     entity = Project(
         code=payload.code,
@@ -93,6 +96,8 @@ def patch_project(
     entity = db.get(Project, project_id)
     if entity is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+    require_reference(db, Department, payload.department_id, "department_id")
+    require_reference(db, User, payload.owner_user_id, "owner_user_id")
 
     if payload.name is not None:
         entity.name = payload.name
