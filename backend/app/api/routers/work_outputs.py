@@ -1,6 +1,6 @@
 # File Path: backend/app/api/routers/work_outputs.py
-# Timestamp: 2026-05-26T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-22T12:00:00+08:00
+# Version: v0.2
 
 from datetime import UTC, datetime
 
@@ -10,10 +10,11 @@ from sqlalchemy import asc, desc, func, select
 from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query, require_roles
 from app.core.audit import write_audit_log
 from app.core.rbac import role_code_of
-from app.models.entities import AIAccount, ApiKey, CostLedger, UsagePurpose, User, WorkOutput
+from app.models.entities import AIAccount, ApiKey, CostLedger, Department, Project, UsagePurpose, User, WorkOutput
 from app.models.enums import RoleCode
 from app.schemas.common import PaginationMeta, PaginationQuery
 from app.schemas.work_output import WorkOutputCreate, WorkOutputDecisionRequest, WorkOutputRead
+from app.services.reference_check import require_reference
 from app.services.scope_filter import (
     allowed_department_ids,
     apply_department_scope,
@@ -140,6 +141,9 @@ def create_work_output(
 
     department_id = _resolve_department_id(db, payload, current_user)
     _assert_scope_or_403(db, current_user, department_id)
+    # After the scope check, so a department outside the caller's scope stays a 403 whether it exists or not.
+    require_reference(db, Department, department_id, "department_id")
+    require_reference(db, Project, payload.project_id, "project_id")
 
     request_id = payload.request_id
     if payload.cost_ledger_id is not None:

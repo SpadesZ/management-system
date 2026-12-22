@@ -1,15 +1,13 @@
 # File Path: backend/app/api/routers/assistant.py
-# Timestamp: 2026-05-26T12:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-22T12:00:00+08:00
+# Version: v0.3
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import asc, desc, func, select
 
 from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query
 from app.core.audit import write_audit_log
-from app.core.rbac import role_code_of
 from app.models.entities import AssistantConversation, AssistantMessage, User
-from app.models.enums import RoleCode
 from app.schemas.assistant import (
     AssistantChatRequest,
     AssistantChatResponse,
@@ -34,7 +32,6 @@ from app.services.assistant import (
     hash_message,
     normalize_session_id,
     route_tasks,
-    summarize_answer,
 )
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -175,7 +172,10 @@ async def assistant_chat(payload: AssistantChatRequest, db: DBSessionDep, curren
             "risk_level": response.risk_level,
             "suggested_actions": [item.model_dump(mode="json") for item in response.suggested_actions],
             "message_hash": hash_message(payload.message),
-            "answer_summary": summarize_answer(response.answer),
+            # The answer itself stays in the owner's conversation only; the audit row keeps its length, because an
+            # answer can quote approval content (reason) that audit readers are not scoped to (MS-D133). No hash
+            # either: a templated answer around a short reason could be guessed back from it.
+            "answer_chars": len(response.answer),
             "llm_error": llm_error or "",
         },
     )
@@ -183,17 +183,16 @@ async def assistant_chat(payload: AssistantChatRequest, db: DBSessionDep, curren
     return response
 
 
-def _assert_conversation_access(current_user: User, conversation: AssistantConversation) -> None:
-    if int(conversation.user_id) == int(current_user.id):
-        return
+# Ask FinOps conversations are personal (SAI-MS v1.2.0-rc.3 EP-R1: scope "本人"; acceptance item 10 of plan
+# section 25.9 M1). Every role, ADMIN included, lists and reads only its own conversations: a conversation can hold
+# approval content asked by someone in that request's approval scope (MS-D128), which another user's role does not
+# give them (audit Y N-1, MS-D131). A missing conversation, another user's and another tenant's (RLS) get the same
+# 404, so the id gives no oracle (audit Y N-6, MS-D132).
+CONVERSATION_NOT_FOUND = "Conversation not found"
 
-    privileged_roles = {
-        RoleCode.ADMIN.value,
-        RoleCode.FINANCE.value,
-        RoleCode.SECURITY.value,
-    }
-    if role_code_of(current_user) not in privileged_roles:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No permission to access this conversation")
+
+def _own_conversations(current_user: User):
+    return select(AssistantConversation).where(AssistantConversation.user_id == current_user.id)
 
 
 @router.get("/conversations", response_model=dict)
@@ -202,15 +201,7 @@ def list_assistant_conversations(
     current_user: CurrentUserDep,
     pagination: PaginationQuery = Depends(get_pagination_query),
 ) -> dict:
-    stmt = select(AssistantConversation)
-
-    privileged_roles = {
-        RoleCode.ADMIN.value,
-        RoleCode.FINANCE.value,
-        RoleCode.SECURITY.value,
-    }
-    if role_code_of(current_user) not in privileged_roles:
-        stmt = stmt.where(AssistantConversation.user_id == current_user.id)
+    stmt = _own_conversations(current_user)
 
     if pagination.start_at is not None:
         stmt = stmt.where(AssistantConversation.last_message_at >= pagination.start_at)
@@ -245,13 +236,11 @@ def list_assistant_messages(
     current_user: CurrentUserDep,
     pagination: PaginationQuery = Depends(get_pagination_query),
 ) -> dict:
-    conversation = db.get(AssistantConversation, conversation_id)
+    conversation = db.scalar(_own_conversations(current_user).where(AssistantConversation.id == conversation_id))
     if conversation is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=CONVERSATION_NOT_FOUND)
 
-    _assert_conversation_access(current_user, conversation)
-
-    stmt = select(AssistantMessage).where(AssistantMessage.conversation_id == conversation_id)
+    stmt = select(AssistantMessage).where(AssistantMessage.conversation_id == conversation.id)
     if pagination.start_at is not None:
         stmt = stmt.where(AssistantMessage.created_at >= pagination.start_at)
     if pagination.end_at is not None:

@@ -1,13 +1,13 @@
 # File Path: backend/app/api/routers/models.py
-# Timestamp: 2026-05-25T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-22T12:00:00+08:00
+# Version: v0.2
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import asc, desc, func, select
 
 from app.api.deps import CurrentUserDep, DBSessionDep, get_pagination_query, require_roles
 from app.core.audit import write_audit_log
-from app.models.entities import Model, ModelPrice, User
+from app.models.entities import Model, ModelPrice, Provider, User
 from app.models.enums import RoleCode
 from app.schemas.common import PaginationMeta, PaginationQuery
 from app.schemas.provider_model import (
@@ -18,6 +18,7 @@ from app.schemas.provider_model import (
     ModelUpdate,
 )
 from app.services.pricing import validate_model_price_no_overlap
+from app.services.reference_check import require_reference
 
 router = APIRouter(prefix="/models", tags=["models"])
 
@@ -51,6 +52,12 @@ def create_model(
     db: DBSessionDep,
     actor: User = Depends(require_roles(RoleCode.ADMIN.value)),
 ) -> ModelRead:
+    require_reference(db, Provider, payload.provider_id, "provider_id")
+    duplicate = db.scalar(
+        select(Model.id).where(Model.provider_id == payload.provider_id, Model.model_code == payload.model_code)
+    )
+    if duplicate is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Model code already exists for this provider")
     entity = Model(
         provider_id=payload.provider_id,
         model_code=payload.model_code,
@@ -130,6 +137,8 @@ def create_model_price(
 ) -> ModelPriceRead:
     if model_id != payload.model_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="model_id mismatch")
+    if db.get(Model, model_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found")
 
     is_valid = validate_model_price_no_overlap(
         db,
