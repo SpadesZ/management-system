@@ -207,6 +207,7 @@ API（`uvicorn app.main:app`）、worker（`python -m app.worker`）、遷移工
   - 分區：API 與 worker 以前每次啟動會建好往後 3 個月的分區；現在由遷移工作與 `python -m app.maintenance` 做。後者要排程（至少每月一次，例如每天由 cron 或 systemd timer 跑），否則 3 個月後新的用量寫不進去。保留期是 12 個月，資料庫拒絕低於 12 個月（附錄 P P7.2，MS-D136）。
   - 正式類環境的 API、worker 啟動時仍以自己的帳號重做 seed 的拒絕檢查（只寫拒絕稽核）：角色 CHECK constraint、`credential_version` trigger、角色權限、公開範例密碼的帳號；遷移工作被拒、或在這個環境沒跑過時，API 也不會啟動。
 - Redis 鍵一律 `t:{tenant_id}:` 開頭；匯出檔寫在 `EXPORT_DIR/tenants/{tenant_id}/`。
+- 受控登記（M1 S8，計劃書 §25.3）：資源類型、計量維度、計價策略在平台表 `resource_registry_entries`，執行期帳號讀不到也寫不了；租戶只能經 `registry_active_entries()` 看 ACTIVE 項目。項目只能以 PROPOSED 新增，由另一個人核准成 ACTIVE，之後只能 DEPRECATED，內容不改、不刪（資料庫強制）。平台身分（MS-BE-027）之前沒有登記或核准的端點，新增項目只經 migration。初始的資源類型是 API、SUBSCRIPTION、SEAT_PLAN、CREDIT_PACK、COMPUTE、MEDIA（版本 1）。
 
 ### 測試與 CI
 支援環境矩陣：Python 3.11／3.12／3.13 × PostgreSQL 15／16／17（原生安裝），Docker Compose 全套，前端 Node 20／22。CI 設定在 `.github/workflows/ci.yml`。

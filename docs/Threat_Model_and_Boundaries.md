@@ -77,6 +77,7 @@
 - 用量歸屬（M1）：供應商只給彙總用量時，個人歸屬必須保持「未知」，不得用記錄者或帳號擁有人代替（MS-D30）。
   M1 S7（migration `e7a0c3d8b567`）：`resource_usage_events.attribution_status` 是 VERIFIED／REPORTED／UNKNOWN／LEGACY_UNVERIFIED（計劃書 §25.4）。手動匯入端點永遠不寫 VERIFIED（它證明不了是誰用的）；ADMIN／FINANCE 指定的使用者是 REPORTED（申報）。之後任何依人彙總用量的報表或分攤，只能把 VERIFIED 當實測；REPORTED 另列「申報」；LEGACY_UNVERIFIED、UNKNOWN 不進個人實測、分攤時視為 UNATTRIBUTED（`tests/unit/test_m1_attribution.py::test_no_report_attributes_resource_usage_events_to_a_person` 在新的讀取者出現時失敗，提醒一起審）。殘留：`ms_app` 對這張表有 UPDATE（P6.10 權限表），API 沒有改歸屬的路徑，但資料庫只擋不一致的組合，不擋「REPORTED 改成 VERIFIED」這類一致的竄改；歸屬欄位不可改寫要等 M2 的只增不改量測表（`usage_measurements`）。
 - 成本幣別（M2）：加總前必須依幣別分組或用有日期的匯率換算（MS-D32）。
+- 受控登記（M1 S8，migration `e8b1d4f0a789`）：資源類型、計量維度、計價策略是平台表 `resource_registry_entries`，執行期角色沒有任何權限，只能經 `registry_active_entries()` 讀 ACTIVE 項目；只能 PROPOSED → ACTIVE（核准者 ≠ 提出者）→ DEPRECATED，項目不改不刪（資料庫 trigger，對擁有者與 superuser 也成立）。殘留：核准者身分現在是文字（O38），能用兩個名字繞過「不可自己核准」；在平台身分（MS-BE-027）之前登記只經 migration。租戶列對資源類型的新引用必須是 ACTIVE 項目；`api_keys.ai_account_id` 是租戶複合外鍵。
 - M0 沒有引入新框架或新基礎設施；只加測試、鎖定檔、CI 與設定檢查。
 
 ## 6. 租戶邊界（M1 S3／S4，MS-PRD-001、MS-BE-010）

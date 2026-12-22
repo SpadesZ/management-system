@@ -70,8 +70,8 @@
 | --- | --- | --- | --- | --- |
 | C1 | 憑證治理 §25.7 第 1～5 步（MS-D31，Owner 2026-12-12 選項 A） | §25.7；MS-UX-054／S-054 | — | ready（第 3 步逐帳號 Owner 核准是執行時的核准，不是規格決定） |
 | C2 | 歸屬修正：MS-D30 程式修正＋§25.4 歷史分類與計數報告 | §25.4「MS-D30 修正與歷史資料遷移」1～4 | S3（`resource_usage_events` 加欄位屬依賴租戶的 schema，Owner 決定 2） | **done（S7，未審）**（第 4f 節）；第 3 步「分攤時視為 UNATTRIBUTED」隨 M2 分攤 |
-| C3 | 最小穩定資源契約：受控登記、`ai_accounts`／grants／`api_keys` 擴充 | §25.2、§25.3「受控登記」「擴充既有表」 | S3 | ready |
-| 驗收 1 | 新增計量維度與單位價格規則不改通用帳務程式 | §25.9 M1；`docs/SAI.md` 第 16.2 節 | C3 | ready |
+| C3 | 最小穩定資源契約：受控登記、`ai_accounts`／grants／`api_keys` 擴充 | §25.2、§25.3「受控登記」「擴充既有表」 | S3 | 資料庫契約 **done（S8，未審）**（第 4g 節）；登記與核准的平台端點、租戶選用的端點：等 MS-BE-027 平台身分與 SAI 重評 HOLD（H-1） |
+| 驗收 1 | 新增計量維度與單位價格規則不改通用帳務程式 | §25.9 M1；`docs/SAI.md` 第 16.2 節 | C3 | blocked-by-Owner-decision（O36：單位價格規則放哪裡；計量維度的登記已可用） |
 | 驗收 10 | 未授權者看不到個人用量、產出、品質評估 | §25.9 M1；`docs/SAI.md` 第 16.2 節 | MS-BE-010、MS-BE-019 | ready（M1 只能驗已存在的資料：個人用量、`work_outputs`；品質評估表 M4 才建） |
 | 先修 3 項 | 審批跨部門可讀 → MS-BE-011；compose → MS-BE-045；`?password=` 屬 M0 S1，M1 閘門只重跑回歸 | `docs/SAI.md` 第 16.6 節、K1 | — | 前兩項 done（S1，未審）；第三項在 M1 閘門重跑 M0 S1 回歸 |
 | MS-PRD-005 | 對外文件與介面沒有無證據的市場、節省說法 | review 抽查 | — | ready（閘門 review） |
@@ -140,7 +140,7 @@
 | S5 | 身分的非相依部分：MS-BE-012 24 組重驗、staging／證明與環境綁定、沒有主管時不得自我核准 | MS-BE-012、MS-D103、D117、D09 | ready |
 | S6 | 憑證治理 §25.7 第 1～5 步：凍結 PASSWORD／COOKIE、盤點報告、遷移紀錄、DEACTIVATED、輪替建議；S-054 | C1、MS-UX-054、MS-D31 | ready（依 S3） |
 | S7 | 歸屬修正：MS-D30、`recording_actor_id`、`attribution_status`、歷史分類與計數報告 | C2、MS-D30 | **done（未審）**，第 4f 節 |
-| S8 | 最小資源契約：受控登記、`ai_accounts`／grants／`api_keys` 擴充 | C3、驗收 1 | ready（依 S3） |
+| S8 | 最小資源契約：受控登記、`ai_accounts`／grants／`api_keys` 擴充 | C3、驗收 1 | 資料庫契約 **done（未審）**，第 4g 節；驗收 1 等 O36 |
 | S9 | 個人資料存取紀錄與驗收 10 | MS-BE-019、驗收 10 | ready（依 S4） |
 | S10 | 出站：受控元件、登記檔、URL／位址／DNS／重新導向／協定規則、憑證隔離、稽核與告警；LAVA 端點權限 | MS-BE-034～039、041～044、MS-D11 | ready（租戶 id 依 S3） |
 | S11 | 出口代理（預備環境） | MS-BE-040 | ready（依 S10） |
@@ -306,6 +306,36 @@
 | NC39 | 沒有稽核列的舊列標 REPORTED | 兩個歷史分類情境都失敗（另被 CHECK「REPORTED 必有記錄者」擋下） |
 | NC40 | 寫報告前「報告表沒有執行期角色的權限」檢查 | 「報告不寫到執行期角色讀得到的地方」測試失敗 |
 
+## 4g. S8 的內容（受控登記與最小資源契約，資料庫層；2026-12-22）
+
+依 SAI-MS v1.2.0-rc.3 計劃書 §25.2（契約 → 承載位置）、§25.3「受控登記」「擴充既有表」（`ai_accounts`、`ai_account_access_grants`、`api_keys`）、§25.9 M1「最小且穩定的資源契約」。新 migration `e8b1d4f0a789`（歷史 migration 未改；`e7a0c3d8b567` 已加進逐檔 SHA-256 比對）。
+
+- 規格 HOLD 的檢查：本批**只做資料庫契約**，沒有任何端點讀寫新欄位或登記項目。原因兩個：(1) 提出與核准登記項目的是「平台層的管理角色」與「Owner 或 Owner 指定的平台審核者」，平台身分（MS-BE-027 的 `/platform/v1`、平台 IdP）還沒建；(2) 舊的 `ai-accounts`（憑證與授權）、`api-keys` 寫入端點在 SAI 重評的 H-1 修法裡要關閉（未啟用的候選版第 P6.9.5 節），HOLD 期間不在這些端點加欄位。因 HOLD 略過：租戶在 `POST`／`PATCH /ai-accounts`、`/api-keys`、授權端點選用資源類型、資源池、歸屬能力、授權主體與期間的 API 與畫面。M-1（同一把 key 的 Gateway 外用量）會用到 `api_keys.ai_account_id`、`attribution_capability`，本批只建欄位，不改去重行為。
+- 登記表 `resource_registry_entries`（平台表；§25.3 讓建表的 phase 決定一張共用表或各自一張，這裡用一張）：欄位照 §25.3（`registry_kind`、`code`、`version_no`、`status`、`definition_json`、`definition_hash`、`implementation_ref`、`proposed_by`、`approved_by`、`approved_at`；UNIQUE(`registry_kind`,`code`,`version_no`)）；計量維度的 `unit`、`value_kind`、`aggregation` 放在 `definition_json`，以 CHECK 限定規格的值。規則以 CHECK 與 trigger 在資料庫強制，對所有角色（含擁有者與 superuser）：
+  - 只能以 PROPOSED 新增、新增時不能帶核准；`definition_hash` 必須是 `definition_json` 的 SHA-256（沒給就算、給錯拒絕）。
+  - PROPOSED → ACTIVE 要有核准者，核准者不能是提出者（忽略大小寫與前後空白）；ACTIVE → DEPRECATED；其他轉換都拒絕。
+  - 類型、代碼、版本、定義、雜湊、`implementation_ref`、提出者、核准紀錄一旦寫入就不改（「語意改變就發新 `version_no`」）；不能刪、不能 TRUNCATE（用 DEPRECATED）。
+  - `implementation_ref` 只有計價策略有，而且計價策略一定要有（「程式實作加登記項目才能使用」）。
+  - 執行期角色（`ms_app`、`ms_worker`、`ms_maintenance`、`ms_platform`）對這張表沒有任何權限（P6.10：沒有執行期角色讀得到的全域表；migration 寫入前檢查，有就拒絕）；`ms_app`、`ms_worker` 只能經 `registry_active_entries(kind)`（SECURITY DEFINER）讀 ACTIVE 項目（「租戶只能選用 ACTIVE 項目，不能自行登記」）。
+- 初始項目：§25.2 的 6 個資源類型 API、SUBSCRIPTION、SEAT_PLAN、CREDIT_PACK、COMPUTE、MEDIA，版本 1、ACTIVE；提出者記「規格 §25.2」、核准者記「Owner 2026-12-12 核准 §25」（O35）。規格沒有列初始的計量維度或計價策略，所以沒有。
+- 擴充既有表：`ai_accounts`：`resource_kind_code`／`resource_kind_version`、`pool_kind`（INDIVIDUAL／SHARED）、`owner_subject`、`payer_subject`、`attribution_capability`（PER_USER／PER_KEY／AGGREGATE_ONLY）；`ai_account_access_grants`：`subject_type`（USER／SERVICE_ACCOUNT）、`is_named_seat`、`valid_from`／`valid_to`（`valid_to > valid_from`）；`api_keys`：`ai_account_id`（租戶複合外鍵到 `ai_accounts`）、`attribution_capability`、`resource_kind_code`／`resource_kind_version`。新的或改過的資源類型引用必須是 ACTIVE 的 RESOURCE_KIND 項目（23503）；項目改成 DEPRECATED 後，已經引用的列保留、改那一列的其他欄位照常，新的引用被拒（「只禁止新引用」）；只給代碼或只給版本被 CHECK 拒絕。
+- 既有資料：M0 的資料沒有任何東西說明一列是哪種資源、哪種資源池、誰付款、能歸屬到多細，不變式 25.1-12 不准捏造，所以都留 NULL（未知）；只有授權的 `subject_type` 是 USER（每一筆授權都有 NOT NULL 的 `user_id`，是事實）。`owner_subject`、`payer_subject` 的格式規格沒寫，只擋空白（O37）。
+- 沒做（列 Owner 問題或之後的批次）：驗收 1（O36）；登記、核准、選用的端點與畫面（MS-BE-027、HOLD）；計價策略的程式登記（M1 沒有計價策略項目，`implementation_ref` 指到的程式要等第一個策略）；平台核准者的身分（現在是文字，提出者 ≠ 核准者只比字串，O38）。
+- 測試（本機 PostgreSQL 16.15）：`tests/test_m1_registry_live.py`（20 個，真實 PostgreSQL，兩個租戶、以遷移工作建庫）：初始 6 個項目；14 種不合規的新增（含新增就 ACTIVE 且帶核准、雜湊不符、重複、規格外的類型、版本 0、代碼含空白、非計價策略帶 `implementation_ref`、計價策略沒有、計量維度缺單位或用規格外的彙總、數值類型、定義不是物件）對 superuser 也拒絕；核准與生命週期（自己核准、換大小寫自己核准、沒有核准者、未核准就 DEPRECATED、核准卻留 PROPOSED、改定義／雜湊／版本／代碼／類型／提出者／核准者、退回 PROPOSED、刪除、TRUNCATE、DEPRECATED 再 ACTIVE 都拒絕；新版本可以）；四個執行期角色讀寫刪都 42501、只有 `ms_app`、`ms_worker` 能呼叫 `registry_active_entries` 而且看不到 PROPOSED；租戶列的引用規則（不存在的版本、不存在的代碼、PROPOSED、ACTIVE 的計量維度當資源類型都 23503；DEPRECATED 保留舊引用）；新欄位的值（規格外的值 23514、空白主體、反向期間、NULL 主體類型 23502、別的租戶或不存在的資源池 23503）；既有列留 NULL。
+  - 既有測試的修改（沒有放寬斷言）：head 常數改 `e8b1d4f0a789`；`NEW_REVISIONS` 加本 revision；平台表清單加 `resource_registry_entries`（`app/db/tenancy.py`、`tests/m1_tenant_fixtures.py`）；`unit/test_m1_tenancy.py` 的「同一份平台表清單」改成「每個 M1 revision 列的是**那個 revision 當下**存在的平台表，最新的 revision 列的等於程式的清單」（歷史 migration 不能改，所以舊 revision 的清單不會有新表；仍是逐字完全相等的比對）；`init_db.LEGACY_SCHEMA_MARKERS` 加本 revision 的標記。
+- 反向對照（在本批 commit 的獨立 worktree 改一處、跑 `tests/test_m1_registry_live.py`、還原並確認工作樹乾淨；原始輸出在任務筆記 `m1-raw/s7s8/nc/`）：
+
+| # | 拿掉的修正 | 結果 |
+| --- | --- | --- |
+| NC41 | trigger 的「項目不改」檢查 | 1 個失敗（生命週期） |
+| NC42 | CHECK「核准者不是提出者」 | 1 個失敗 |
+| NC43 | `registry_active_entries` 也回 PROPOSED／DEPRECATED | 1 個失敗 |
+| NC44 | 寫入前的執行期角色權限檢查，並給 `ms_app` SELECT | 1 個失敗（執行期角色讀得到） |
+| NC45 | 引用檢查不看 ACTIVE | 1 個失敗 |
+| NC46 | `api_keys.ai_account_id` 外鍵改成單欄 | 1 個失敗（別的租戶的資源池被接受） |
+| NC47 | 計量維度 CHECK 不加 `coalesce`（缺 key 時 CHECK 是 NULL、會通過） | 1 個失敗。這是第一次跑測試時就找到的錯（缺單位的計量維度被接受），修好後保留成反向對照 |
+| NC48 | trigger 的「只能以 PROPOSED 新增」檢查 | **第一次沒有抓到**（CHECK 已擋「ACTIVE 沒有核准者」，沒有測「ACTIVE 且自己帶核准」）；補一個情境後 1 個失敗（`nc48-first-run-not-caught.txt`、`nc48.txt`） |
+
 ## 5. M1 結束的證據（exit evidence）
 
 對照 SAI 的驗收項與凍結的閘門規則：
@@ -360,5 +390,9 @@
 | O32 | MS-D30 歷史分類（第 4f 節）：規格只寫了「有稽核列」的兩種情況。沒有 RESOURCE_USAGE_EVENT_CREATE 稽核列、或稽核列沒有 actor 的舊列，現在標 LEGACY_UNVERIFIED、記錄者 NULL（較嚴：不會算成申報）。另一個選項是另設狀態或要求人工補記；代價：要改規格的四個狀態 | 歷史分類 | 有正式資料的部署升級前 |
 | O33 | 手動匯入端點永遠不寫 VERIFIED，即使 API key 只屬於一個人（規格舉例「綁定單一使用者的虛擬金鑰」可當 VERIFIED）。理由：匯入的數字與使用者都是記錄者宣告的，系統沒有證實。VERIFIED 會隨 Gateway 量測（M2 `usage_measurements`）出現。若 Owner 要把「單一擁有者的 key」的匯入當 VERIFIED，要先定義怎麼證明那把 key 沒有共用 | 個人實測報表的範圍 | M2 量測前 |
 | O34 | 「新列必有記錄者」用 `CHECK … NOT VALID`：舊列（記錄者不明）不檢查，之後若有人更新這些舊列也會被擋，要先補記錄者。另一個選項是不設這條、只靠程式；代價：沒有資料庫防線 | `resource_usage_events` 寫入 | 審 S7 時 |
+| O35 | S8 的 6 個初始資源類型（§25.2）在 migration 裡直接成為 ACTIVE：提出者記「規格 §25.2」，核准者記「Owner 2026-12-12 核准 §25」。另一個做法是先只建 PROPOSED，等平台審核者（MS-BE-027）上線後由 Owner 指定的人逐一核准；代價：在那之前任何租戶列都不能引用資源類型 | 初始登記 | 審 S8 時 |
+| O36 | 驗收 1「新增計量維度與單位價格規則不改通用帳務程式」在 M1，但單位價格規則的承載 `policy_versions`（§25.2「定價與財務交易」）與計價策略的程式都沒有排在 M1 的建表清單（§25.9 M1 只列受控登記與三張表的擴充；`policy_versions` 的取代與選取規則列在 M2）。選項：A（建議）下一批做最小的 `policy_versions`（只有 PRICING）＋一個 UNIT_PRICE 計價策略與通用計算，驗收 1 以「只新增登記項目與政策版本列」證明；代價：M1 多一張表與一個策略，M2 的財務權威要沿用它。B 把驗收 1 移到 M2；代價：要改 §25.9 的 phase（規格修正案） | 驗收 1、M1 閘門 | M1 閘門前 |
+| O37 | `owner_subject`、`payer_subject` 的格式規格沒寫（使用者？部門？租戶？外部付款人？），現在只擋空白字串。之後要定格式（例如 `USER:<id>`、`DEPARTMENT:<id>`、`TENANT`）並在資料庫檢查；`subject_type` = SERVICE_ACCOUNT 也還沒有對應的主體欄位（授權表只有 `user_id`） | 資源池的擁有者與付款者 | 寫入這些欄位的端點之前 |
+| O38 | 登記的「提出者不可核准自己的項目」現在只比對文字身分（平台身分 MS-BE-027 還沒建），同一個人用兩個名字就能繞過；這與重評 M-5（自己造第二位覆核者）同類。建議：平台身分上線時改成平台帳號 id，並套用 M-5 修法的「關係限制」；在那之前登記只經 migration（DBA） | 登記核准 | MS-BE-027 前 |
 
 不擋 M1、下一個 SAI 修正案處理：K1、K7（第 20.3 節）；K19 不擋閘門。
