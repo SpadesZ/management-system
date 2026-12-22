@@ -127,6 +127,11 @@
 | MS-D141 助理稽核列存回答前 300 字（審核者 Y N-1 另記） | Low／否 | EP-O1（M1b）前 | **done（S1 補修二，未審）**（O31） |
 | MS-D142 body id 回 500 的剩餘端點（審核者 Y N-3＋本批掃描） | Medium／否 | MS-BE-031 前 | **done（S1 補修二，未審）**；專案歸屬（N-4）M1b |
 | MS-D143 既有單元測試的隨機密碼約 1.6% 被前面的規則擋下（CI 不穩定，S7 推送時 run 51139030789 一格紅） | Low／否 | MS-QA-002 | **done（S8 的 commit，未審）** |
+| MS-D144 MANAGER 能改別部門的專案、在任何部門建專案（審核者 Z Z-0 = 審核者 Y N-2） | Medium／否 | S-023B `project.write`、EP-C4 | **done（審核 Z 補修，未審）**（第 4h 節；O23） |
+| MS-D145 執行期帳號的 REPLICATION／CREATEROLE／CREATEDB 屬性與 ADMIN OPTION（審核者 Z Z-1） | Low／否 | P6.10 角色 | **done（審核 Z 補修，未審）** |
+| MS-D146 啟動檢查函式回答任何租戶 id 是否存在（審核者 Z Z-3） | Info／否 | P6.10、MS-BE-031 前 | **done（審核 Z 補修，未審）**（新 migration `e9c2f5a1b890`；殘留同 RLS 對 `app.tenant_id` 的信任） |
+| MS-D147 `ms_platform` 帳號被拒時訊息說 schema 太舊（審核者 Z Z-5） | Info／否 | — | **done（審核 Z 補修，未審）** |
+| MS-D148 存活變異 Z18、Z05（審核者 Z Z-2、Z-4） | Low／否 | MS-BE-010、MS-D142 | **done（審核 Z 補修，未審）** |
 
 ## 3. 批次順序（slices）
 
@@ -218,7 +223,7 @@
 - H-1／MS-D129：`PATCH /departments` 只給 ADMIN。依據：SAI-MS v1.2.0-rc.3 S-023B「給誰」（`department.write` 是 ADMIN、TENANT_OWNER；MANAGER 唯讀）與 EP-C3。本系統沒有 TENANT_OWNER 角色（O22）。
 - MS-D127 寫入端：搬到自己或子部門底下回 422 `DEPARTMENT_CYCLE`（S-023B 文案）；檢查前取交易層 advisory lock，避免兩個同時的搬移一起成環。
 - M-1／MS-D130：`POST`／`PATCH /departments` 的 `parent_id`、`manager_user_id` 在租戶 RLS 下先查，不存在或別的租戶回 400；助理同上。其他接受 body id 的端點未逐一檢查（MS-BE-031 前）。
-- 同類但沒改：`POST`／`PATCH /projects` 仍給 MANAGER（S-023B 的 `project.write` 也只給 ADMIN、TENANT_OWNER）。專案不決定部門範圍，不會擴大可見範圍，但與規格不符（O23）。助理對話列表 FINANCE、SECURITY 看得到所有人的對話（含對話裡的回答），屬既有行為，未改（O23 一起看）。
+- 同類但沒改：`POST`／`PATCH /projects` 仍給 MANAGER（S-023B 的 `project.write` 也只給 ADMIN、TENANT_OWNER）。專案不決定部門範圍，不會擴大可見範圍，但與規格不符（O23）。[2026-12-22 補記：審核者 Z 重現 MANAGER 把別部門的專案搬到自己部門後看得到它，「不擴大可見範圍」對專案不成立；已改成只給 ADMIN，MS-D144、第 4h 節]助理對話列表 FINANCE、SECURITY 看得到所有人的對話（含對話裡的回答），屬既有行為，未改（O23 一起看）。
 - 測試：`backend/tests/test_m1_scope_followup_live.py`（7 個，真實 PostgreSQL），重現審核者 W 的 `department-reparent-probe.txt`、`assistant-approval-probe.txt`、`body-id-probe.txt`。`test_m1_approval_scope_live.py` 的成環測試改成直接寫資料庫造環（API 已拒絕成環），斷言不變。
 - 反向對照（negative control）：把新測試放到修正前的 `54e7bed` 原樣跑（本機 PostgreSQL 16.15，原生安裝流程）：**5 failed、9 passed**。失敗的 5 個就是這次的缺陷：MANAGER 改別的部門 `parent_id` 200（應 403）；ADMIN 成環 200（應 422）；`POST /departments` 未知 `parent_id` 500（應 400）；Ask FinOps 範圍外 200、不存在 500（兩種 context_type）。通過的 9 個：第 4 節原有 7 個（含改寫後的成環測試）與 2 個對照（FINANCE 等角色本來就不能改部門；範圍內 MANAGER 照常取得上下文）。原始輸出在任務筆記 `m1-raw/h1h2/`。
 
@@ -339,6 +344,35 @@
 | NC48 | trigger 的「只能以 PROPOSED 新增」檢查 | **第一次沒有抓到**（CHECK 已擋「ACTIVE 沒有核准者」，沒有測「ACTIVE 且自己帶核准」）；補一個情境後 1 個失敗（`nc48-first-run-not-caught.txt`、`nc48.txt`） |
 | NC49 | 不重新定義步驟 0 的快照函式（即修正前的 `d93a85b`） | 完整 native 檢查 2 個遷移測試失敗（`test_backfill_interrupted_and_resumed_gives_the_same_result`、`test_steps_2_4_and_6_downgrade_and_upgrade_again_and_step_5_still_holds`：「the data differs from the pre-migration snapshot」） |
 
+## 4h. 審核 Z 補修（審核者 Z 審 `dbfdf55` 的 Z-0～Z-5；MS-D144～D148；2026-12-22）
+
+依 SAI-MS v1.2.0-rc.3 P4 S-023B（`department.write`、`project.write` 只給 ADMIN、TENANT_OWNER）、附錄 P EP-C4、MS-BE-011、P6.10（資料庫角色、認證前函式不收租戶參數）。從 `1ce9c28` 接著加 commit；只加一個新 migration `e9c2f5a1b890`（歷史 migration 沒改；`e8b1d4f0a789` 加進逐檔 SHA-256 比對）。規格 HOLD 的功能（登入／MFA／舊 API、邀請、復原、寄信、撤銷、雙人覆核、SSO）沒碰。
+
+- Z-0／MS-D144（Medium，= 審核者 Y N-2）：`POST`／`PATCH /projects` 改 `require_roles(ADMIN)`，與部門（MS-D129）相同。角色檢查在讀專案與查 body id 之前，MANAGER 對任何 id 都是同一個 403，`owner_user_id` 的存在 oracle 隨之消失。O23 更新。
+- Z-1／MS-D145（Low）：執行期登入帳號、目標角色與它能切換到的每個角色不得有 SUPERUSER、BYPASSRLS、REPLICATION、CREATEROLE、CREATEDB；帳號對任何角色不得有 ADMIN OPTION。README、runbook 第 6 節、威脅模型同步。
+- Z-2／MS-D148（測試）：只擁有一張表的 `ms_app` 成員的啟動測試（殺 Z18）。
+- Z-3／MS-D146（Info）：新 migration `e9c2f5a1b890`：`ms_runtime_tenant_start_facts()` 不收參數，只回答目前交易的租戶（`app.tenant_id`），而且只對 `ms_app`、`ms_worker` 的帳號；舊的 `ms_runtime_start_facts(uuid)` 收回執行期角色的 EXECUTE（保留當 `e6f9b2c7a456` 的 schema 標記）。`init_db.LEGACY_SCHEMA_MARKERS` 加新標記。殘留見 MS-D146（與 RLS 同樣信任 `app.tenant_id`，MS-BE-031 前）。
+- Z-4／MS-D148（測試）：外鍵兜底 handler 在真正的 `app.main.app` 上的單元與 live 測試（殺 Z05）。
+- Z-5／MS-D147（Info）：不能執行啟動檢查函式（42501）的帳號以角色問題拒絕，不再說 schema 太舊。
+- 照指示沒改：Z-6（CLI 擁有者帳密 O28、compose 單一 `.env` O24，已補記）、Z-7（`approval_requests.target_id` 不是外鍵，審核者 Y N-4，M1b）。
+- 既有測試的修改（沒有放寬斷言）：head 常數改 `e9c2f5a1b890`（`test_startup_round3`、`test_round3_live`、`test_credential_lifecycle_live`、`test_m1_runtime_roles_live` 兩處）；`NEW_REVISIONS` 加本 revision；`test_m1_runtime_roles_live.py` 的參數化表加 8 組、每組多斷言訊息不含「older schema」。
+- 反向對照（本機 PostgreSQL 16.15、Python 3.13；原始輸出在任務筆記 `m1-raw/z/`）：
+
+| # | 拿掉的修正 | 結果 |
+| --- | --- | --- |
+| NC50 | 專案寫入改回 ADMIN＋MANAGER（＝ `1ce9c28`） | `test_m1_project_write_live.py` 2 個失敗（MANAGER 改名 200；11 種答案而不是 1 種） |
+| NC51 | 角色屬性檢查 | 9 個失敗（REPLICATION、CREATEROLE、CREATEDB、worker REPLICATION、經中間群組、維運帳號 CREATEROLE、`ms_app` 本身 3 種） |
+| NC52 | ADMIN OPTION 檢查 | 1 個失敗 |
+| NC53 | 新函式不限 `ms_app`／`ms_worker` 帳號 | 1 個失敗（維運帳號得到租戶答案） |
+| NC54 | 不收回舊函式的 EXECUTE | 1 個失敗（執行期帳號仍能問任意 id） |
+| NC55 | 新函式不看 `app.tenant_id`（有任何租戶就 true） | 1 個失敗（不存在的租戶得 true） |
+| NC56 | 啟動檢查不設交易租戶 | 1 個失敗（部署租戶不存在時沒有拒絕） |
+| NC57 | 42501 與 42883 同樣處理（Z-5 修正前） | 1 個失敗（`ms_platform` 帳號訊息） |
+| NC58 | 變異 Z18（拿掉「擁有資料表」檢查） | 1 個失敗（`tableowner` 組） |
+| NC59 | 變異 Z05（`app/main.py` 不註冊外鍵兜底 handler） | 2 個失敗（單元、live） |
+
+另以 `1ce9c28` 原樣跑新的測試檔：`test_m1_project_write_live.py` 2 failed／1 passed；`test_m1_runtime_roles_live.py` 13 failed／27 passed（Z-1 的 10 組、Z-3、Z-5 各 1，另 1 個是 head 常數；`tableowner` 組在 `1ce9c28` 本來就通過，它保護的是 Z18 這種回歸）。
+
 ## 5. M1 結束的證據（exit evidence）
 
 對照 SAI 的驗收項與凍結的閘門規則：
@@ -381,12 +415,12 @@
 | O20 | 規格要求每一步單獨 release、步驟 3 的「交易未設 `app.tenant_id`」指標連續 7 天為 0 才進步驟 6、先在預備環境跑完 e2e 才開 RLS；現在 5 個 migration 一次套用，指標沒有做（沒有指標系統，MS-BE-023 在 M1b） | 現有部署的升級流程 | 任何有正式資料的部署升級前 |
 | O21 | API 與 CLI 在 MS-BE-031 之前一律用部署租戶（`DEPLOYMENT_TENANT_ID`）；SI-3 讓這等於唯一的租戶 | MS-BE-031 前的行為 | 審 S4 時 |
 | O22 | `department.write` 依規格是 ADMIN、TENANT_OWNER；本系統還沒有 TENANT_OWNER，所以部門寫入只給 ADMIN（第 4c 節）。有 TENANT_OWNER 角色時是否補上 | 無（較嚴） | 新增 TENANT_OWNER 角色時 |
-| O23 | `POST`／`PATCH /projects` 仍給 MANAGER（規格 `project.write` 只給 ADMIN、TENANT_OWNER）；助理對話列表 FINANCE、SECURITY 看得到所有人的對話。是否在 M1 收緊 | 與規格不符，但不擴大部門範圍 | M1 閘門前 |
-| O24 | P6.10「遷移結束後連線帳號停用到下次遷移」：程式不能停用自己的登入，現在寫成 DBA 步驟（`ALTER ROLE … NOLOGIN／LOGIN`，runbook 第 6 節 6a）；版本庫的 compose 是開發用的單一 `.env`，正式部署要自己分開遷移者與執行期的 env 檔。是否要附正式用的 compose override 或在 CI 驗證 NOLOGIN 流程 | 正式部署方式 | M1 閘門前 |
+| O23 | ~~`POST`／`PATCH /projects` 仍給 MANAGER（規格 `project.write` 只給 ADMIN、TENANT_OWNER）；助理對話列表 FINANCE、SECURITY 看得到所有人的對話。是否在 M1 收緊~~ [2026-12-22：助理對話那一半已改（MS-D139，第 4e 節）。2026-12-22：專案那一半照規格改成只給 ADMIN（MS-D144，第 4h 節）：審核者 Z 證明 MANAGER 能把別部門的專案搬進自己部門後看到它，說明裡「不擴大可見範圍」不成立。剩下要 Owner 確認的只有：TENANT_OWNER 角色建立前 `project.write` 只有 ADMIN（同 O22）；若要讓 MANAGER 管自己部門的專案，要改 S-023B（規格修正案）] | 無（已照規格） | 審本批時 |
+| O24 | [2026-12-22 補記：審核者 Z Z-6：compose 所有服務共用一個 `.env`，正式模式下 backend／worker 會被拒絕（fail closed），所以目前沒有可用的正式 compose 寫法；未改，待本題決定] P6.10「遷移結束後連線帳號停用到下次遷移」：程式不能停用自己的登入，現在寫成 DBA 步驟（`ALTER ROLE … NOLOGIN／LOGIN`，runbook 第 6 節 6a）；版本庫的 compose 是開發用的單一 `.env`，正式部署要自己分開遷移者與執行期的 env 檔。是否要附正式用的 compose override 或在 CI 驗證 NOLOGIN 流程 | 正式部署方式 | M1 閘門前 |
 | O25 | SI-3 在資料庫以常數唯一索引強制，MS-BE-031 的 migration 才移除；跨租戶隔離測試在暫存資料庫自己移除它。確認這個讀法（另一個做法是收回 `ms_platform` 的 `tenants` INSERT，但平台 API 之後要用） | SI-3、MS-BE-027 | 審本批時 |
 | O26 | 分區保留下限 12 個月取自附錄 P P7.2（K12 的上下限待 Owner 核准，下限不低於計劃書 §10 的 12 個月）。核准 K12 時確認；上限 36 個月是租戶設定（M5，EP-B7），維運函式不限上限 | MS-NFR-008（M5） | K12 核准時 |
 | O27 | 分區不再於每次啟動建立：要排程 `python -m app.maintenance`（`ms_maintenance` 帳號），否則 3 個月沒有發版或排程時新的用量寫不進去（沒有 default 分區）。是否由 worker 以獨立連線定時呼叫，或接受營運排程 | 營運 | M1 閘門前 |
-| O28 | `python -m app.cli reset-password` 仍以 `DATABASE_URL`（表的擁有者，`SET ROLE ms_app`）連線；P6.10 字面是遷移者只在遷移工作連線。另一個做法是把 CLI 也當執行期程序（只給 `APP_DATABASE_URL`），代價是正式環境的密碼重設要另外發執行期帳號給操作者，且要改多個 live 測試檔（round3～7、credential lifecycle）的正式模式環境 | P6.10 `ms_migrator` | M1 閘門前 |
+| O28 | [2026-12-22 補記：審核者 Z Z-6 確認同一件事，並補充擁有者密碼若放在 libpq 的 `PGPASSWORD`／`.pgpass`，執行期檢查看不到（Info，未改）] `python -m app.cli reset-password` 仍以 `DATABASE_URL`（表的擁有者，`SET ROLE ms_app`）連線；P6.10 字面是遷移者只在遷移工作連線。另一個做法是把 CLI 也當執行期程序（只給 `APP_DATABASE_URL`），代價是正式環境的密碼重設要另外發執行期帳號給操作者，且要改多個 live 測試檔（round3～7、credential lifecycle）的正式模式環境 | P6.10 `ms_migrator` | M1 閘門前 |
 | O29 | （N1 區塊，原 O24，合併時改號）誰能讀別人的 Ask FinOps 對話：規格 EP-R1 只寫「本人」，現在所有角色（含 ADMIN、AUDITOR、SECURITY）只看得到自己的（第 4e 節）。若要讓稽核或調查讀，建議另做 MS-BE-019 有原因、有紀錄、本人看得到的讀取，並對審批相關訊息套審批範圍；代價：M1b 多一個端點與存取紀錄。不做的代價：調查時只能看稽核列（不含內容） | 無（較嚴） | M1b 稽核讀取（EP-O1）前 |
 | O30 | 本人自己的舊對話若引用了現在已不在他審批範圍內的申請（例如主管調部門），仍照「本人」規則看得到。另一個選項是讀訊息時對連到申請的對話再套一次目前的審批範圍；代價：使用者自己的歷史會消失一部分。建議維持（是本人當時有權看的內容，180 天後遮罩） | 無 | M1 閘門前 |
 | O31 | 助理稽核列不再存回答文字（`answer_summary` 改 `answer_chars`，MS-D141）。若稽核需要回答內容，建議只在 O29 的有原因讀取中提供；代價：現有稽核列少了回答摘要 | 無（較嚴） | M1b 稽核讀取（EP-O1）前 |

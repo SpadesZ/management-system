@@ -109,6 +109,8 @@
 | 參照別的租戶的列（外鍵） | 複合外鍵 | 23503 |
 | 背景工作跑錯租戶 | 交易租戶＝工作租戶，否則死信 | worker 取樣 100% 有租戶 |
 | 執行期帳號被設成 superuser、BYPASSRLS 或擁有者 | 正式啟動拒絕 | `test_m1_runtime_roles_live.py` |
+| 執行期帳號或它能切換到的角色有 REPLICATION（`pg_basebackup` 複製所有租戶）、CREATEROLE、CREATEDB，或對角色有 ADMIN OPTION（MS-D145） | 正式啟動拒絕 | `test_m1_runtime_roles_live.py` |
+| 執行期角色以啟動檢查函式探測任意租戶 id 是否存在（MS-D146） | `ms_runtime_tenant_start_facts()` 只回答交易自己的租戶（`app.tenant_id`），且只對 `ms_app`／`ms_worker` 的帳號；舊的 `ms_runtime_start_facts(uuid)` 不再授權給執行期角色。殘留：`app.tenant_id` 由應用程式設定，與 RLS 相同（MS-BE-031 前） | `test_m1_runtime_roles_live.py`、`test_m1_tenant_migration_live.py` |
 | 經分區直接讀 | 分區沒有角色權限、也開 RLS | 權限測試 |
 | 第二個租戶在認證前解析完成前出現 | SI-3 啟動檢查 | 同上 |
 
