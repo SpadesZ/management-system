@@ -179,7 +179,8 @@ refuse_database_url "strong DATABASE_URL, example REDIS_URL (MS-D36)" "${DB_URL_
 
 # M1 follow-up (MS-D131, SAI P6.10): with every setting strong, a production backend or worker that is given the
 # migrator's credentials (DATABASE_URL, POSTGRES_PASSWORD) is refused before it connects; it names them, never their
-# values. A production backend without them but with a runtime login passes the settings check.
+# values. (That a production runtime process with only its runtime login passes is covered by the native check's live
+# tests, tests/test_m1_runtime_roles_live.py, which create those logins; this stack has none.)
 for SERVICE in backend worker; do
   echo "== production ${SERVICE} must refuse the migrator's credentials"
   set +e

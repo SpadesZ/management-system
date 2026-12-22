@@ -114,6 +114,14 @@
 | MS-D128 Ask FinOps 審批上下文不看範圍、id oracle（審核者 W H-2） | High／是 | MS-BE-011 F M-1 | **done（S1 補修，未審）** |
 | MS-D129 MANAGER 能改任何部門的上層、主管、預算（審核者 W H-1） | High／是 | MS-BE-011 資料範圍、S-023B `department.write` | **done（S1 補修，未審）** |
 | MS-D130 body 裡未知／別的租戶的 id 回 500（審核者 W M-1） | Medium／否 | MS-BE-031 前 | 部門與助理 **done（S1 補修，未審）**；其他端點 ready |
+| MS-D131 遷移者帳密在 API／worker 程序（審核者 W M-2、O16） | Medium／否 | P6.10 `ms_migrator`、MS-BE-010 | **done（審核補修，未審）**（第 4d 節）；遷移帳號停用由 DBA 做（O24） |
+| MS-D132 `ssl_check_hostname=false` 被接受（審核者 X N1） | Low／否 | MS-D36 延伸 | **done（審核補修，未審）** |
+| MS-D133 LAVA 金鑰加密失敗存明文（審核者 X N4） | Low／否 | MS-BE-039 | **done（審核補修，未審）** |
+| MS-D134 SI-3 只在啟動時檢查（審核者 W L-1） | Low／否 | SI-3、MS-BE-031 前 | **done（審核補修，未審）**（O25） |
+| MS-D135 執行期帳號的其他角色成員資格（審核者 W L-2） | Low／否 | P6.10 角色 | **done（審核補修，未審）** |
+| MS-D136 分區保留期由呼叫者決定（審核者 W L-3） | Low／否 | P6.10 `ms_maintenance`、P7.2 | **done（審核補修，未審）**（O26） |
+| MS-D137 存活變異 W01、W02、W06、W08（審核者 W L-4） | Low／否 | MS-BE-010 | **done（審核補修，未審）** |
+| MS-D138 `IF NOT EXISTS` 沿用同名非唯一索引（審核者 W L-5） | Low／否 | P6.10 步驟 6、O19 | **done（審核補修，未審）**（只用新 migration） |
 
 ## 3. 批次順序（slices）
 
@@ -209,6 +217,43 @@
 - 測試：`backend/tests/test_m1_scope_followup_live.py`（7 個，真實 PostgreSQL），重現審核者 W 的 `department-reparent-probe.txt`、`assistant-approval-probe.txt`、`body-id-probe.txt`。`test_m1_approval_scope_live.py` 的成環測試改成直接寫資料庫造環（API 已拒絕成環），斷言不變。
 - 反向對照（negative control）：把新測試放到修正前的 `54e7bed` 原樣跑（本機 PostgreSQL 16.15，原生安裝流程）：**5 failed、9 passed**。失敗的 5 個就是這次的缺陷：MANAGER 改別的部門 `parent_id` 200（應 403）；ADMIN 成環 200（應 422）；`POST /departments` 未知 `parent_id` 500（應 400）；Ask FinOps 範圍外 200、不存在 500（兩種 context_type）。通過的 9 個：第 4 節原有 7 個（含改寫後的成環測試）與 2 個對照（FINANCE 等角色本來就不能改部門；範圍內 MANAGER 照常取得上下文）。原始輸出在任務筆記 `m1-raw/h1h2/`。
 
+## 4d. 審核補修（審核者 W 的 M-2、L-1～L-5，審核者 X 的 N1、N4；MS-D131～D138）
+
+依 SAI-MS v1.2.0-rc.3 附錄 P P6.10（資料庫角色、`ms_migrator` 只在遷移工作）、P7.2（保留下限）、SAI 20.2 SI-3。只加一個新 migration `e6f9b2c7a456`，歷史 migration 沒改（測試比對 `e6ee10f` 的 SHA-256）。
+
+- M-2／MS-D131（O16 的建議做法）：
+  - 遷移工作 `python -m app.migrate`（`init_db.run_migration_job`）：migration、SI-3 人數檢查、分區（往後 3 個月）與 12 個月保留、seed，advisory lock 下一次一個。Docker Compose 一次性服務 `migrate`，`backend`、`worker` 用 `service_completed_successfully` 等它。
+  - 執行期程序（API、worker、新的 `python -m app.maintenance`）：入口先宣告程序種類（`config.declare_process`），正式類環境的設定檢查對執行期程序改成「不能有 `DATABASE_URL`、`POSTGRES_PASSWORD`，要有自己的 `APP_DATABASE_URL`／`WORKER_DATABASE_URL`／`MAINTENANCE_DATABASE_URL`」，在任何連線之前拒絕；遷移工作、Alembic、CLI 的 `DATABASE_URL` 檢查照舊。遷移者 engine 改成用到才建，執行期程序要就拋錯。`runtime_roles.start_runtime`：以執行期帳號呼叫 `ms_runtime_start_facts(部署租戶)`（`SECURITY DEFINER`，只回 `alembic_version` 的 revision、部署租戶是否存在、SI-3 索引是否在），revision 不是本版 head 就拒絕（任何環境）；部署租戶不存在或沒有 SI-3 索引，正式類環境拒絕；再做原本的角色檢查與 L-2；API、worker 在正式類環境再以自己的帳號做 seed 的拒絕檢查（`seed.verify_account_safety`：角色 CHECK constraint、`credential_version` trigger、角色權限、公開範例密碼；只寫拒絕稽核），所以遷移工作被拒時直接啟動 API 也會被拒。
+  - 開發環境：執行期程序也不跑 migration；只保留「沒設執行期 URL 時沿用 `DATABASE_URL`＋`SET ROLE`」（記 warning）。
+  - 分區維護原本在每次啟動時做，現在由遷移工作與 `python -m app.maintenance`（`ms_maintenance`，經兩個已稽核的維運函式）做，要排程（README、runbook 第 6 節 6a）。
+  - CI：`native_install_check.sh` 跑遷移工作兩次，以 `ms_maintenance` 帳號跑分區維護，API 以 `env -u DATABASE_URL -u POSTGRES_PASSWORD` 啟動並檢查 log 沒有 migration；`compose_check.sh` 檢查 `migrate` 結束碼 0、backend 沒跑 migration，正式模式的 `DATABASE_URL` 拒絕測試改在 `migrate` 服務跑，backend、worker 帶遷移者帳密被拒。
+  - 既有測試的修改：啟動系統的共用 helper（`tests/test_admin_seed_production_live.py::_start_api`）改成「遷移工作 → API（正式類環境去掉 `DATABASE_URL`、`POSTGRES_PASSWORD`）」，遷移工作被拒時以它的結束碼與輸出當這次啟動的結果；原本呼叫 `init_db()` 建庫的地方改呼叫遷移工作；head 常數改成 `e6f9b2c7a456`；`test_init_db_lock.py` 的步驟清單去掉「執行期檢查」（它已不在遷移工作裡，由 `start_runtime` 的 live 測試涵蓋）；`test_m1_runtime_roles_live.py` 的啟動檢查改成執行期入口的啟動。斷言沒有放寬或刪除。
+- L-1／MS-D134：`tenants_si3_single_tenant`（`tenants ((true))` 唯一索引），任何角色新增第二個租戶都失敗；已有兩個租戶時 migration 拒絕。`test_m1_tenant_isolation_live.py` 是 SI-3 要求的跨租戶測試，它在自己的暫存資料庫先移除索引再建租戶 B。
+- L-2／MS-D135：登入帳號是自己與目標角色以外任何角色的成員（含間接）→ 問題。
+- L-3／MS-D136：`maint_drop_expired_partitions` 下限 12 個月（P7.2）。
+- L-4／MS-D137：見下表變異。
+- L-5／MS-D138：新 migration 的唯一鍵自我檢查。
+- X N1／MS-D132：`ssl_check_hostname` 只接受 `true`。X N4／MS-D133：加密失敗不存、回 500。
+- 照指示沒改：X N2（遠端明文 `redis://`，Owner）、python-jose 替換（Owner）、O15、O20。
+- 反向對照（拿掉修正，對應測試必須失敗；本機 PostgreSQL 16、Python 3.13；原始輸出在任務筆記 `m1-raw/mediums/`）：見下表（NC17 起接續第 4b 節的編號）。
+
+| # | 拿掉的修正 | 結果（修正在時全部通過：基準 119 passed） |
+| --- | --- | --- |
+| NC17 | 執行期程序的設定檢查（`find_insecure_settings` 對 API、worker、維運工作改回只做遷移者的 `DATABASE_URL` 檢查） | 單元 16 個失敗（9 組帶遷移者帳密被接受、空白 `DATABASE_URL`、3 個入口在連線前不拒絕等） |
+| NC18 | `start_runtime` 的 schema revision 比對（只看函式在不在） | `test_a_runtime_start_refuses_a_schema_that_is_not_at_its_revision_in_every_environment` 失敗 |
+| NC19 | `get_migrator_engine` 對執行期程序的拒絕 | `test_a_runtime_process_never_opens_the_migrators_connection` 失敗 |
+| NC20 | `ssl_check_hostname` 檢查（含 redis-py 解析結果的檢查） | 單元 26 個失敗（13 種寫法 × `redis`、`rediss`） |
+| NC21 | LAVA 加密失敗改回存明文 | 單元 2 個失敗（拋錯、更新不保存） |
+| NC22 | SI-3 常數唯一索引（migration 不建） | 3 個失敗（任何角色能新增第二個租戶、正式啟動不拒絕、升級測試） |
+| NC23 | 執行期帳號的其他角色成員資格檢查 | 3 個失敗（`ms_app`＋`ms_platform`、`ms_app`＋`ms_maintenance`、`ms_worker`＋`ms_platform` 被接受） |
+| NC24 | 保留下限 12 → 1（即 W08 對新 migration） | 2 個失敗（下限測試、升級測試的函式定義） |
+| NC25 | W01：`set_config(…, true)` → `false`（session 層級） | 1 個失敗：下一個沒有租戶的 worker 交易仍帶租戶 B |
+| NC26 | W02：worker engine 沒有工作租戶時用部署租戶 | 1 個失敗 |
+| NC27 | W06：`worker_active_tenants()` 也回 PURGING／PURGED | 2 個失敗（PURGING、PURGED） |
+| NC28 | 唯一鍵自我檢查（migration 不跑） | 6 個失敗（非唯一、其他欄位、順序不同、部分索引、運算式、第 6 步後換掉的索引） |
+
+每個反向對照都在 `0ea2cee` 的獨立 worktree 改一處、跑對應測試、`git checkout` 還原並確認工作樹乾淨（輸出 `restored_clean=yes`）。完整檢查（`scripts/ci/native_install_check.sh`，本機 PG 16.15、Python 3.13、`APP_ENV=development`）：unit／contract 1011 passed、live 192 passed、Redis 4 個鍵都有租戶前綴、`native install check passed`。
+
 ## 5. M1 結束的證據（exit evidence）
 
 對照 SAI 的驗收項與凍結的閘門規則：
@@ -244,7 +289,7 @@
 | O13 | MS-QA-001 的「測試位置」「證據」欄放在哪：改 `docs/sai-p/P9_Traceability.md`（要 SAI 修正案）或留在本檔 | MS-QA-001 | M1 閘門前 |
 | O14 | 角色、權限、供應商、模型、價格等目錄表現在是**租戶表**（每個租戶自己一份、RLS），不是平台共用目錄。較嚴；代價是每個新租戶要自己的 seed，平台不能統一更新官方模型目錄。另一個選項是平台目錄表（`ms_app` 只讀、不含租戶資料），要規格寫明哪些表 | 新租戶的建立（MS-PRD-012）、PLATFORM_OFFICIAL 目錄 | 第二個租戶出現前（MS-BE-031） |
 | O15 | 規格的 `ms_app`／`ms_worker` 權限是 SELECT、INSERT、UPDATE；M0 程式會 DELETE `lava_task_bindings`、`lava_connections`（API）與 `usage_daily_summary`（worker 重建）。現在只對這 3 張表給 DELETE（保持 M0 行為的最小權限）。另一個選項是改成軟刪除、完全不給 DELETE | 權限表 | M1 閘門前 |
-| O16 | 規格說 `ms_migrator` 只在遷移工作中連線、之後停用；現在 API 與 worker 啟動時自己跑 migration（MS-D34 的啟動鎖），所以遷移者的帳密也在 API、worker 程序裡。建議：另開「遷移工作」（compose 的一次性服務或 CLI），API、worker 只拿執行期帳號；會改部署方式 | 部署、`docs/Runbook_Backup_Restore.md` | M1 閘門前 |
+| O16 | ~~規格說 `ms_migrator` 只在遷移工作中連線、之後停用；現在 API 與 worker 啟動時自己跑 migration（MS-D34 的啟動鎖），所以遷移者的帳密也在 API、worker 程序裡。建議：另開「遷移工作」（compose 的一次性服務或 CLI），API、worker 只拿執行期帳號；會改部署方式~~ [2026-12-21：已照建議做，MS-D131、第 4d 節；剩下的營運部分見 O24] | 部署、`docs/Runbook_Backup_Restore.md` | M1 閘門前 |
 | O17 | 規格說維運函式「第一行寫一筆平台稽核」；現在稽核寫在函式最後（同一個交易，才能記影響列數），函式失敗時稽核與動作一起回滾，沒有「做了沒記」的情況 | P6.10 維運函式 | 審 S4 時 |
 | O18 | 「沒有 `tenant_id` 的工作拒絕執行並進死信」：現在這種工作根本寫不進去（NOT NULL＋RLS），所以執行 0 次、也沒有死信列；死信只發生在工作的租戶與交易不符時 | P6.10 驗收「每種背景工作投遞 1 個沒有 `tenant_id` 的工作」 | 審 S4 時 |
 | O19 | 索引不用 CONCURRENTLY（第 4b 節） | 大表升級時的鎖 | 第一個有大量資料的正式升級前 |
@@ -252,5 +297,10 @@
 | O21 | API 與 CLI 在 MS-BE-031 之前一律用部署租戶（`DEPLOYMENT_TENANT_ID`）；SI-3 讓這等於唯一的租戶 | MS-BE-031 前的行為 | 審 S4 時 |
 | O22 | `department.write` 依規格是 ADMIN、TENANT_OWNER；本系統還沒有 TENANT_OWNER，所以部門寫入只給 ADMIN（第 4c 節）。有 TENANT_OWNER 角色時是否補上 | 無（較嚴） | 新增 TENANT_OWNER 角色時 |
 | O23 | `POST`／`PATCH /projects` 仍給 MANAGER（規格 `project.write` 只給 ADMIN、TENANT_OWNER）；助理對話列表 FINANCE、SECURITY 看得到所有人的對話。是否在 M1 收緊 | 與規格不符，但不擴大部門範圍 | M1 閘門前 |
+| O24 | P6.10「遷移結束後連線帳號停用到下次遷移」：程式不能停用自己的登入，現在寫成 DBA 步驟（`ALTER ROLE … NOLOGIN／LOGIN`，runbook 第 6 節 6a）；版本庫的 compose 是開發用的單一 `.env`，正式部署要自己分開遷移者與執行期的 env 檔。是否要附正式用的 compose override 或在 CI 驗證 NOLOGIN 流程 | 正式部署方式 | M1 閘門前 |
+| O25 | SI-3 在資料庫以常數唯一索引強制，MS-BE-031 的 migration 才移除；跨租戶隔離測試在暫存資料庫自己移除它。確認這個讀法（另一個做法是收回 `ms_platform` 的 `tenants` INSERT，但平台 API 之後要用） | SI-3、MS-BE-027 | 審本批時 |
+| O26 | 分區保留下限 12 個月取自附錄 P P7.2（K12 的上下限待 Owner 核准，下限不低於計劃書 §10 的 12 個月）。核准 K12 時確認；上限 36 個月是租戶設定（M5，EP-B7），維運函式不限上限 | MS-NFR-008（M5） | K12 核准時 |
+| O27 | 分區不再於每次啟動建立：要排程 `python -m app.maintenance`（`ms_maintenance` 帳號），否則 3 個月沒有發版或排程時新的用量寫不進去（沒有 default 分區）。是否由 worker 以獨立連線定時呼叫，或接受營運排程 | 營運 | M1 閘門前 |
+| O28 | `python -m app.cli reset-password` 仍以 `DATABASE_URL`（表的擁有者，`SET ROLE ms_app`）連線；P6.10 字面是遷移者只在遷移工作連線。另一個做法是把 CLI 也當執行期程序（只給 `APP_DATABASE_URL`），代價是正式環境的密碼重設要另外發執行期帳號給操作者，且要改多個 live 測試檔（round3～7、credential lifecycle）的正式模式環境 | P6.10 `ms_migrator` | M1 閘門前 |
 
 不擋 M1、下一個 SAI 修正案處理：K1、K7（第 20.3 節）；K19 不擋閘門。
