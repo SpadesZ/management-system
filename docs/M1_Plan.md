@@ -284,12 +284,12 @@
   - 逐租戶分類（表擁有者在 FORCE RLS 下，所以每個租戶在自己的 `app.tenant_id` 下分類，結束後還原原本的設定）：記錄者 = 該事件 RESOURCE_USAGE_EVENT_CREATE 稽核列（`resource_type` = `resource_usage_events`、`resource_id` = 事件 id，多筆取最早）的 actor；使用者 NULL → UNKNOWN；使用者 ≠ 記錄者 → REPORTED；相同 → LEGACY_UNVERIFIED。規格只寫了有稽核列的兩種情況；**沒有稽核列、或稽核列沒有 actor → LEGACY_UNVERIFIED、記錄者 NULL**（較嚴讀法，O32）。
   - 加外鍵時，非 superuser 的表擁有者驗證外鍵的查詢也受 FORCE RLS 管，沒有 `app.tenant_id` 會報錯（測試第一次跑就在「表擁有者」情境失敗才發現）；新欄位當下每列都是 NULL，所以那一句以 nil UUID 執行再還原，沒有要驗證的值。
 - 第 3 步：不刪任何列，`actor_user_id` 原值保留。資料庫 CHECK：狀態只能是四個值；UNKNOWN 若且唯若沒有使用者；REPORTED 必有記錄者；新寫入與更新的列必有記錄者（`CHECK … NOT VALID`：PostgreSQL 對新列與被更新的列檢查、不回頭檢查第 2 步分類的舊列，O34）。「分攤時視為 UNATTRIBUTED」要等 M2 的分攤；M1 沒有任何依人彙總 `resource_usage_events` 的報表或分攤（靜態測試 `test_no_report_attributes_resource_usage_events_to_a_person` 在新讀取者出現時失敗）。
-- 第 4 步（計數報告）：`public.usage_attribution_counts()`（只有擁有者能執行）算交易租戶每個狀態的筆數、`total_tokens`、各幣別 `estimated_cost_usd` 精確合計（0 也列）。分類前後每個租戶的筆數與各幣別總額必須相等、每個狀態加總等於全表，否則「Refusing to migrate」、整批不 commit。每個租戶的報告連同 SHA-256 存進 `tenant_migration_snapshots`（revision `e7a0c3d8b567`，平台表，執行期角色讀不到）。`python -m app.cli attribution-report` 印出報告、雜湊是否相符、部署租戶現在的重算（README）。實際數字要在有資料的部署跑完 migration 後由 Owner 檢查；本分支的測試資料不是正式資料。
+- 第 4 步（計數報告）：報告含每個租戶的筆數與金額，所以 migration 先檢查報告表 `tenant_migration_snapshots` 在平台表清單裡、且四個執行期角色對它沒有任何權限，否則拒絕、什麼都不改。`public.usage_attribution_counts()`（只有擁有者能執行）算交易租戶每個狀態的筆數、`total_tokens`、各幣別 `estimated_cost_usd` 精確合計（0 也列）。分類前後每個租戶的筆數與各幣別總額必須相等、每個狀態加總等於全表，否則「Refusing to migrate」、整批不 commit。每個租戶的報告連同 SHA-256 存進 `tenant_migration_snapshots`（revision `e7a0c3d8b567`，平台表，執行期角色讀不到）。`python -m app.cli attribution-report` 印出報告、雜湊是否相符、部署租戶現在的重算（README）。實際數字要在有資料的部署跑完 migration 後由 Owner 檢查；本分支的測試資料不是正式資料。
 - 測試（本機 PostgreSQL 16.15、Python 3.13）：
   - `tests/unit/test_m1_attribution.py`（9 個）：MS-D30 原 known-defect 測試反轉斷言（原測試在 `dbfdf55` 通過＝重現證據，本分支從 `tests/known_defects/test_kd_unit.py` 移除）；ADMIN、FINANCE 指定 → REPORTED；指定自己也只是 REPORTED；用戶端不能設記錄者或狀態；匯入路徑沒有 VERIFIED；四個狀態；沒有依人讀取的程式。
-  - `tests/test_m1_attribution_live.py`（9 個，真實 PostgreSQL）：API：ADMIN、FINANCE、MANAGER 不給使用者 → NULL、UNKNOWN、記錄者是自己，資料庫列與稽核列一致；ADMIN、FINANCE 指定 → REPORTED；MANAGER 指定 → 403 且沒有寫入；送狀態或記錄者 → 422 且沒有寫入。資料庫（`ms_app`）：有使用者卻 UNKNOWN、沒有使用者卻 REPORTED／VERIFIED／LEGACY、規格外的狀態、沒有記錄者、REPORTED 沒有記錄者都 23514；NULL 狀態 23502；別的租戶或不存在的記錄者 23503；既有列改成不一致也被擋；計數函式與報告表執行期角色 42501。歷史分類：在 `e6f9b2c7a456` 寫 10 種情境（含兩筆稽核取最早、別的 action、別的 resource_type、同 id 文字的無關稽核列、USD 與 TWD、6 位小數），分別以 superuser 與非 superuser 表擁有者遷移：每種情境的狀態與記錄者正確；原有欄位逐列 md5 不變；報告與測試自己的計數完全相等、SHA-256 相符；downgrade 後整張表 md5 與遷移前相同、報告列刪除；再 upgrade 報告相同；CLI 印出同一份報告、竄改報告後結束碼 1。
+  - `tests/test_m1_attribution_live.py`（10 個，真實 PostgreSQL）：API：ADMIN、FINANCE、MANAGER 不給使用者 → NULL、UNKNOWN、記錄者是自己，資料庫列與稽核列一致；ADMIN、FINANCE 指定 → REPORTED；MANAGER 指定 → 403 且沒有寫入；送狀態或記錄者 → 422 且沒有寫入。資料庫（`ms_app`）：有使用者卻 UNKNOWN、沒有使用者卻 REPORTED／VERIFIED／LEGACY、規格外的狀態、沒有記錄者、REPORTED 沒有記錄者都 23514；NULL 狀態 23502；別的租戶或不存在的記錄者 23503；既有列改成不一致也被擋；計數函式與報告表執行期角色 42501。歷史分類：在 `e6f9b2c7a456` 寫 10 種情境（含兩筆稽核取最早、別的 action、別的 resource_type、同 id 文字的無關稽核列、USD 與 TWD、6 位小數），分別以 superuser 與非 superuser 表擁有者遷移：每種情境的狀態與記錄者正確；原有欄位逐列 md5 不變；報告與測試自己的計數完全相等、SHA-256 相符；downgrade 後整張表 md5 與遷移前相同、報告列刪除；再 upgrade 報告相同；CLI 印出同一份報告、竄改報告後結束碼 1；執行期角色對報告表有權限時 migration 拒絕且沒有改任何東西。
   - 既有測試的修改（沒有放寬斷言）：head 常數改 `e7a0c3d8b567`（`test_round3_live`、`test_credential_lifecycle_live`、`test_m1_runtime_roles_live`、`unit/test_startup_round3` 多一條 down_revision 檢查）；`test_m1_tenant_migration_live` 的 `NEW_REVISIONS` 加本 revision（空庫與 10 萬列庫各 up/down/up）、快照列數 2 → 3 並檢查第三列是涵蓋全部 M0 事件的計數報告；`m1_tenant_fixtures.FIXED_VALUES` 給 `attribution_status` 一個符合 CHECK 的值；`init_db.LEGACY_SCHEMA_MARKERS` 加本 revision 的標記。
-- 反向對照（在 `2be0d4b` 的獨立 worktree 改一處、跑對應測試、還原並確認工作樹乾淨；原始輸出在任務筆記 `m1-raw/s7s8/nc/`）：
+- 反向對照（NC29～NC39 在 `2be0d4b`、NC40 在加上報告表檢查的 commit 的獨立 worktree 改一處、跑對應測試、還原並確認工作樹乾淨；原始輸出在任務筆記 `m1-raw/s7s8/nc/`）：
 
 | # | 拿掉的修正 | 結果 |
 | --- | --- | --- |
@@ -304,6 +304,7 @@
 | NC37 | CHECK「新列必有記錄者」 | 資料庫限制測試失敗 |
 | NC38 | 報告不列 0 筆的狀態 | migration 自己的守恆檢查拒絕（空庫也拒絕），4 個測試失敗或錯誤 |
 | NC39 | 沒有稽核列的舊列標 REPORTED | 兩個歷史分類情境都失敗（另被 CHECK「REPORTED 必有記錄者」擋下） |
+| NC40 | 寫報告前「報告表沒有執行期角色的權限」檢查 | 「報告不寫到執行期角色讀得到的地方」測試失敗 |
 
 ## 5. M1 結束的證據（exit evidence）
 
