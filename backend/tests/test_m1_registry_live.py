@@ -118,6 +118,9 @@ def test_the_initial_resource_kinds(world):
 @pytest.mark.parametrize("label,statement,params,code", [
     ("inserted active", "INSERT INTO resource_registry_entries (registry_kind, code, version_no, status, definition_json, "
      "proposed_by) VALUES ('RESOURCE_KIND', 'X1', 1, 'ACTIVE', '{}', 'platform:alice')", (), "23514"),
+    ("inserted active with an approval of its own", "INSERT INTO resource_registry_entries (registry_kind, code, "
+     "version_no, status, definition_json, proposed_by, approved_by, approved_at) VALUES ('RESOURCE_KIND', 'X13', 1, "
+     "'ACTIVE', '{}', 'platform:alice', 'platform:bob', now())", (), "23514"),
     ("inserted approved", "INSERT INTO resource_registry_entries (registry_kind, code, version_no, status, definition_json, "
      "proposed_by, approved_by, approved_at) VALUES ('RESOURCE_KIND', 'X2', 1, 'PROPOSED', '{}', 'platform:alice', "
      "'platform:bob', now())", (), "23514"),
