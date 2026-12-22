@@ -265,6 +265,56 @@ END $$;
 """
 
 
+# tenant_migration_snapshot() (revision e1a4c7d2b901, P6.10 step 0) counts every table of schema public that is not a
+# platform table, by the list of its revision; called after this revision (tenant_migration_verify(), the migration
+# tests) it would count the registry as a tenant table and differ from the stored step-0 snapshot. The same function
+# with this revision's list of platform tables; the downgrade puts back the definition of e1a4c7d2b901.
+PREVIOUS_PLATFORM_TABLES_SQL = (
+    "ARRAY['alembic_version', 'tenants', 'platform_audit_logs', 'tenant_migration_snapshots', "
+    "'tenant_backfill_progress']"
+)
+SNAPSHOT_FUNCTION_TEMPLATE = """
+CREATE OR REPLACE FUNCTION public.tenant_migration_snapshot() RETURNS jsonb
+LANGUAGE plpgsql STABLE
+SET search_path = pg_catalog, public
+AS $fn$
+DECLARE
+    t record;
+    n bigint;
+    tables jsonb := '{}'::jsonb;
+    ledger jsonb := '{}'::jsonb;
+    months jsonb := '{}'::jsonb;
+BEGIN
+    -- every tenant table: base and partitioned tables of schema public, without partitions (their rows are counted
+    -- through the parent) and without the platform tables
+    FOR t IN
+        SELECT c.relname FROM pg_class c JOIN pg_namespace ns ON ns.oid = c.relnamespace
+        WHERE ns.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+          AND c.relname <> ALL (__PLATFORM_TABLES__)
+        ORDER BY c.relname
+    LOOP
+        EXECUTE format('SELECT count(*) FROM public.%I', t.relname) INTO n;
+        tables := tables || jsonb_build_object(t.relname, n);
+    END LOOP;
+    IF to_regclass('public.cost_ledger') IS NOT NULL THEN
+        SELECT coalesce(jsonb_object_agg(cur, totals), '{}'::jsonb) INTO ledger FROM (
+            SELECT coalesce(currency, '') AS cur,
+                   jsonb_build_object('rows', count(*), 'estimated_cost', coalesce(sum(estimated_cost), 0)::text,
+                                      'settled_cost', coalesce(sum(settled_cost), 0)::text) AS totals
+            FROM public.cost_ledger GROUP BY 1
+        ) s;
+    END IF;
+    IF to_regclass('public.usage_events') IS NOT NULL THEN
+        SELECT coalesce(jsonb_object_agg(m, cnt), '{}'::jsonb) INTO months FROM (
+            SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM') AS m, count(*) AS cnt
+            FROM public.usage_events GROUP BY 1
+        ) s;
+    END IF;
+    RETURN jsonb_build_object('tables', tables, 'cost_ledger_by_currency', ledger, 'usage_events_by_month', months);
+END
+$fn$;
+"""
+
 def _seed_sql() -> str:
     rows = []
     for code, description in INITIAL_RESOURCE_KINDS:
@@ -282,6 +332,7 @@ def _seed_sql() -> str:
 
 
 def upgrade() -> None:
+    op.execute(SNAPSHOT_FUNCTION_TEMPLATE.replace("__PLATFORM_TABLES__", PLATFORM_TABLES_SQL))
     op.execute(REGISTRY)
     op.execute(PRIVILEGE_GUARD)
     op.execute(_seed_sql())
@@ -311,3 +362,4 @@ def downgrade() -> None:
     # the guard refuses TRUNCATE and DELETE; dropping the table is the downgrade's own step
     op.execute("DROP TABLE public.resource_registry_entries")
     op.execute("DROP FUNCTION public.resource_registry_guard()")
+    op.execute(SNAPSHOT_FUNCTION_TEMPLATE.replace("__PLATFORM_TABLES__", PREVIOUS_PLATFORM_TABLES_SQL))
