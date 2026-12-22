@@ -64,3 +64,28 @@ def test_other_integrity_errors_keep_their_500():
                  _violation(pg_errors.ForeignKeyViolation, "assistant_messages_conversation_id_fkey")):
         client = TestClient(_app(orig), raise_server_exceptions=False)
         assert client.post("/write").status_code == 500
+
+
+# --- audit Z-4 (mutant Z05): the backstop is registered on the application itself ---------------------------------
+def test_the_application_registers_the_backstop():
+    """Mutant Z05 (register_reference_error_handler(app) removed from app/main.py) passed every test: each body id
+    the routers know is checked before the write, so the backstop never ran. A route of the real application that
+    lets a tenant foreign key violation through must still answer the fixed 400, and other integrity errors 500."""
+    from app.main import app
+
+    path = "/__m1_z4_unchecked_write"
+    raised = {"orig": None}
+
+    def unchecked_write() -> dict:
+        raise IntegrityError("INSERT ...", {}, raised["orig"])
+
+    app.add_api_route(path, unchecked_write, methods=["POST"], include_in_schema=False)
+    try:
+        client = TestClient(app, raise_server_exceptions=False)
+        raised["orig"] = _violation(pg_errors.ForeignKeyViolation, "projects_department_id_fkey_tenant")
+        response = client.post(path)
+        assert (response.status_code, response.json()) == (400, INVALID_REFERENCE)
+        raised["orig"] = _violation(pg_errors.UniqueViolation, "uq_provider_model_code")
+        assert client.post(path).status_code == 500
+    finally:
+        app.router.routes[:] = [route for route in app.router.routes if getattr(route, "path", None) != path]
