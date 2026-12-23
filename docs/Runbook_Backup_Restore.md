@@ -66,4 +66,20 @@ SAI-MS v1.2.0-rc.3 附錄 P P6.10。下次遷移工作（`python -m app.migrate`
    - 唯一鍵自我檢查：`e6f9b2c7a456` 會檢查每個 `…_per_tenant` 索引真的是唯一、有效、欄位與條件正確；事先用同名建過不同定義的索引時拒絕升級，訊息列出要重建的 `CREATE UNIQUE INDEX`（可加 `CONCURRENTLY`）。
 7. **回退**：步驟 7（RLS）緊急回退是 `alembic downgrade e4d7f0a5e234`（寫稽核並通知 Owner）；再往前 `e3c6e9f4d123`、`e2b5d8e3c012`、`e1a4c7d2b901` 都可以 downgrade，資料不變（M1 測試逐次驗證）。
 
+## 7. 升級到 M1 S7 與審核 AA 補修（migration `e7a0c3d8b567`、`ea1d4b7c2f01`、`eb2e5c8d3a12`）
+
+計劃書 §25.4「MS-D30 修正與歷史資料遷移」。`python -m app.migrate` 會在同一個交易裡依序套用 `e7a0c3d8b567`（S7：歷史分類與計數報告）、`e8b1d4f0a789`（S8）、`e9c2f5a1b890`、`ea1d4b7c2f01`（逐租戶重新驗證報告，MS-D149；歸屬欄位不可改寫，MS-D150）、`eb2e5c8d3a12`（登記檢查、Unicode 檢查、主體，MS-D151～D154）。
+
+1. **停機估計（MS-D155）**：`e7a0c3d8b567` 對 `resource_usage_events` 整表 UPDATE 兩次，從第一個 `ALTER TABLE` 起到 commit 都持有 ACCESS EXCLUSIVE（這段期間 API 不能讀寫這張表，所以遷移工作本來就在 API 停止時跑），`ADD CONSTRAINT` 的 CHECK 在同一個交易裡全表驗證。實測（PostgreSQL 16.15、非 superuser 擁有者、單一租戶、100 萬列，本機 tmpfs；任務筆記 `m1-raw/aa/bigtable-1M-owner.txt`）：`e6f9b2c7a456 → e9c2f5a1b890` 83.6 秒（審核者 AA 同一資料量 66 秒），`ea1d4b7c2f01` 8.1 秒，`eb2e5c8d3a12` 0.8 秒。估計用每 100 萬列約 1.5 分鐘，正式磁碟上再乘 2～3 預留，並先在還原的副本上量一次。
+2. **磁碟**：整表 UPDATE 讓每一列都有新版本：100 萬列時表從 352 MB 變 784 MB（資料庫 527 → 959 MB），另有同量的 WAL。升級前確認可用空間至少是 `pg_total_relation_size('resource_usage_events')` 的 1.5 倍再加同樣大小的 WAL 空間；`ea1d4b7c2f01`、`eb2e5c8d3a12` 不增加大小。
+3. **遷移後 VACUUM**：遷移工作成功後執行 `VACUUM (ANALYZE) public.resource_usage_events;`（100 萬列 1.6 秒；讓舊版本可重用、更新統計，不縮小檔案）。要把空間還給作業系統，在維護時段執行 `VACUUM (FULL, ANALYZE) public.resource_usage_events;`（100 萬列 5.0 秒後 330 MB；全程 ACCESS EXCLUSIVE、需要另一份表大小的空間）。用表的擁有者或 superuser 執行。
+4. **遷移者是 superuser 時（MS-D149、O39）**：
+   - superuser 不受 RLS 限制，`e7a0c3d8b567` 在多租戶時不分租戶；SI-3 讓現有部署只有一個租戶，這時結果正確。
+   - `ea1d4b7c2f01` 逐租戶明寫條件重算：舊報告若是「全部租戶的合計」，記為 `COUNTED_ALL_TENANTS`、寫一份正確的逐租戶報告，並改正 superuser 分錯的列（新報告的 `reclassified` 列出每一列的原值與新值）；與兩種重算都不符（之後有人改了列、金額或報告）就「Refusing to migrate」，整個遷移不 commit，資料庫停在原本的 revision。這時不要重試：用 `python -m app.cli attribution-report` 看 `stored`（`e7a0c3d8b567` 的報告）與 `deployment_tenant_now`，查清楚哪一列變了；確定是誤改就從第 6 節步驟 0 的備份還原，或把那列改回去後再跑遷移工作。
+   - superuser 跑 `e7a0c3d8b567` 時，若某個稽核列屬於別的租戶、有 actor、`resource_id` 又剛好是這個租戶的事件 id，`e7a0c3d8b567` 會在記錄者的租戶外鍵報 23503 中止（什麼都沒改）。這時改用非 superuser 的表擁有者跑遷移工作（第 6 節第 2～3 步與 6a；非 superuser 擁有者受 FORCE RLS 管，`e7a0c3d8b567` 逐租戶正確）。正式部署建議一律如此。
+   - 已經用 superuser 升到 `e9c2f5a1b890` 的資料庫：照常升級即可，`ea1d4b7c2f01` 會驗證並改正；之後由應用程式寫的列（`created_at` 晚於舊報告的 `taken_at`）只出現在新報告的 `now`。
+5. **確認**：`python -m app.cli attribution-report`：`stored` 與 `verified` 的 `sha256_matches` 都是 true；`verified` 每個租戶的 `e7a0c3d8b567_report` 是 `MATCHES_THE_TENANT`（擁有者或單一租戶）或 `COUNTED_ALL_TENANTS`（superuser、多租戶），`reclassified` 是改正的列（通常是空的）。把 `verified` 的 SHA-256 抄進遷移紀錄，交 Owner 檢查（§25.4 第 4 步）。
+6. **登記檢查（MS-D151）**：之後每次 `python -m app.maintenance` 會在分區維護後執行 `resource_registry_verify()`：重算每個登記項目的 `definition_hash`、檢查核准規則與 6 個初始資源類型。結束碼 1、stderr 有 `registry check failed` 時，表示有人在 trigger 關閉時（superuser 的 `session_replication_role = replica`，或擁有者 `DISABLE TRIGGER`）改了登記表：從備份比對該表，查資料庫的連線與稽核紀錄，Owner 決定怎麼還原。
+7. **回退**：`alembic downgrade e9c2f5a1b890` 把 `ea1d4b7c2f01` 改正的列放回原值（之後被改過就拒絕）、刪掉新報告、還原權限與函式；再往前 `e7a0c3d8b567` 的 downgrade 會丟掉歸屬欄位（之後寫入的歸屬一併消失），只在 Owner 決定時做。
+
 還原後的資料庫已含 RLS：用表的擁有者直接查資料前要在交易內 `SELECT set_config('app.tenant_id', '<租戶 id>', true)`，否則查詢報錯（這是刻意的 fail closed）。`pg_dump` 預設關閉 row security：沒有 superuser 或 BYPASSRLS 的帳號（包括表的擁有者）備份會直接報錯，不會只備份一部分；備份請用 superuser 或有 BYPASSRLS 的專用備份帳號（不要把 BYPASSRLS 給 API、worker 的帳號）。

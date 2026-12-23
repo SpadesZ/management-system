@@ -132,6 +132,13 @@
 | MS-D146 啟動檢查函式回答任何租戶 id 是否存在（審核者 Z Z-3） | Info／否 | P6.10、MS-BE-031 前 | **done（審核 Z 補修，未審）**（新 migration `e9c2f5a1b890`；殘留同 RLS 對 `app.tenant_id` 的信任） |
 | MS-D147 `ms_platform` 帳號被拒時訊息說 schema 太舊（審核者 Z Z-5） | Info／否 | — | **done（審核 Z 補修，未審）** |
 | MS-D148 存活變異 Z18、Z05（審核者 Z Z-2、Z-4） | Low／否 | MS-BE-010、MS-D142 | **done（審核 Z 補修，未審）** |
+| MS-D149 superuser 遷移時 S7 分類與計數報告不分租戶（審核者 AA F2） | Medium／否 | §25.4 第 2、4 步、P6.10 | **done（審核 AA 補修，未審）**（新 migration `ea1d4b7c2f01`；第 4i 節） |
+| MS-D150 執行期角色能改寫或偽造歸屬（審核者 AA F1） | Medium／否 | 不變式 25.1-4、§25.4 | **done（審核 AA 補修，未審）**（`ea1d4b7c2f01`） |
+| MS-D151 登記表不改不刪只靠 trigger、沒有雜湊重算（審核者 AA F3） | Low／否 | §25.3 受控登記 | **done（文件更正與偵測，未審）**（`eb2e5c8d3a12`；預防屬 MS-BE-027） |
+| MS-D152 空白檢查只去 ASCII 空白（審核者 AA F4） | Low／否 | §25.3 受控登記、擴充既有表 | **done（審核 AA 補修，未審）**（`eb2e5c8d3a12`；O38 仍待 Owner） |
+| MS-D153 存活變異 MA、MB、ME、MC、MI、MK（審核者 AA F5） | Low／否 | MS-D30、§25.3 | **done（審核 AA 補修，未審）** |
+| MS-D154 資源池主體指向別租戶、SERVICE_ACCOUNT 授權帶使用者（審核者 AA F7） | Low／否 | §25.2、§25.3、P6.10 | **done 到規格允許的範圍（未審）**（`eb2e5c8d3a12`；格式仍是 O37） |
+| MS-D155 大表遷移的停機、磁碟、VACUUM 沒寫（審核者 AA F6） | Low／否 | 營運 | **done（文件，未審）**（runbook 第 7 節） |
 
 ## 3. 批次順序（slices）
 
@@ -317,7 +324,7 @@
 依 SAI-MS v1.2.0-rc.3 計劃書 §25.2（契約 → 承載位置）、§25.3「受控登記」「擴充既有表」（`ai_accounts`、`ai_account_access_grants`、`api_keys`）、§25.9 M1「最小且穩定的資源契約」。新 migration `e8b1d4f0a789`（歷史 migration 未改；`e7a0c3d8b567` 已加進逐檔 SHA-256 比對）。
 
 - 規格 HOLD 的檢查：本批**只做資料庫契約**，沒有任何端點讀寫新欄位或登記項目。原因兩個：(1) 提出與核准登記項目的是「平台層的管理角色」與「Owner 或 Owner 指定的平台審核者」，平台身分（MS-BE-027 的 `/platform/v1`、平台 IdP）還沒建；(2) 舊的 `ai-accounts`（憑證與授權）、`api-keys` 寫入端點在 SAI 重評的 H-1 修法裡要關閉（未啟用的候選版第 P6.9.5 節），HOLD 期間不在這些端點加欄位。因 HOLD 略過：租戶在 `POST`／`PATCH /ai-accounts`、`/api-keys`、授權端點選用資源類型、資源池、歸屬能力、授權主體與期間的 API 與畫面。M-1（同一把 key 的 Gateway 外用量）會用到 `api_keys.ai_account_id`、`attribution_capability`，本批只建欄位，不改去重行為。
-- 登記表 `resource_registry_entries`（平台表；§25.3 讓建表的 phase 決定一張共用表或各自一張，這裡用一張）：欄位照 §25.3（`registry_kind`、`code`、`version_no`、`status`、`definition_json`、`definition_hash`、`implementation_ref`、`proposed_by`、`approved_by`、`approved_at`；UNIQUE(`registry_kind`,`code`,`version_no`)）；計量維度的 `unit`、`value_kind`、`aggregation` 放在 `definition_json`，以 CHECK 限定規格的值。規則以 CHECK 與 trigger 在資料庫強制，對所有角色（含擁有者與 superuser）：
+- 登記表 `resource_registry_entries`（平台表；§25.3 讓建表的 phase 決定一張共用表或各自一張，這裡用一張）：欄位照 §25.3（`registry_kind`、`code`、`version_no`、`status`、`definition_json`、`definition_hash`、`implementation_ref`、`proposed_by`、`approved_by`、`approved_at`；UNIQUE(`registry_kind`,`code`,`version_no`)）；計量維度的 `unit`、`value_kind`、`aggregation` 放在 `definition_json`，以 CHECK 限定規格的值。規則以 CHECK 與 trigger 在資料庫強制，對所有角色的一般 SQL（含擁有者與 superuser）［2026-12-23 更正（審核者 AA F3，MS-D151）：原文「對所有角色（含擁有者與 superuser）」寫過頭了：trigger 的規則（不改、不刪、只能 PROPOSED 新增、狀態轉換）superuser 以 `session_replication_role = replica`、擁有者以 `DISABLE TRIGGER` 可以關掉；CHECK 的規則不受影響。`eb2e5c8d3a12` 加 `resource_registry_verify()` 由維運工作偵測，見第 4i 節］：
   - 只能以 PROPOSED 新增、新增時不能帶核准；`definition_hash` 必須是 `definition_json` 的 SHA-256（沒給就算、給錯拒絕）。
   - PROPOSED → ACTIVE 要有核准者，核准者不能是提出者（忽略大小寫與前後空白）；ACTIVE → DEPRECATED；其他轉換都拒絕。
   - 類型、代碼、版本、定義、雜湊、`implementation_ref`、提出者、核准紀錄一旦寫入就不改（「語意改變就發新 `version_no`」）；不能刪、不能 TRUNCATE（用 DEPRECATED）。
@@ -372,6 +379,46 @@
 | NC59 | 變異 Z05（`app/main.py` 不註冊外鍵兜底 handler） | 2 個失敗（單元、live） |
 
 另以 `1ce9c28` 原樣跑新的測試檔：`test_m1_project_write_live.py` 2 failed／1 passed；`test_m1_runtime_roles_live.py` 13 failed／27 passed（Z-1 的 10 組、Z-3、Z-5 各 1，另 1 個是 head 常數；`tableowner` 組在 `1ce9c28` 本來就通過，它保護的是 Z18 這種回歸）。
+
+## 4i. 審核 AA 補修（審核者 AA 審 `1ce9c28` 的 F1～F7；MS-D149～D155；2026-12-23）
+
+依 SAI-MS v1.2.0-rc.3 計劃書 §25.1（不變式 4、12）、§25.2、§25.3「受控登記」「擴充既有表」、§25.4「MS-D30 修正與歷史資料遷移」第 2、4 步、附錄 P P6.10。從 `e6377c0` 接著加 commit；兩個新 migration `ea1d4b7c2f01`、`eb2e5c8d3a12`，歷史 migration 一個都沒改（`e7a0c3d8b567`、`e8b1d4f0a789`、`e9c2f5a1b890` 照舊；`e9c2f5a1b890` 加進逐檔 SHA-256 比對）。規格 HOLD 的功能（`sai-rescore-2026-12-22`：舊 API、登入／MFA、復原、邀請、寄信、撤銷、雙人覆核、SSO、Gateway 去重）沒碰，也沒有加任何端點。
+
+- F2／MS-D149（Medium）：`ea1d4b7c2f01`。
+  - 計數函式明寫租戶：`usage_attribution_counts(p_tenant uuid)`（必給租戶；為了非 superuser 擁有者，查詢時把 `app.tenant_id` 設成同一個租戶）、`usage_attribution_counts_scope(p_tenant, p_as_of)`（`tenant_id = p_tenant` 與 `created_at <= p_as_of`；NULL 租戶只用來辨認 superuser 的舊報告）；`e7a0c3d8b567` 的無參數函式保留名稱與權限，改成明確只算交易的租戶、沒有租戶就 22004。三個都只有擁有者能執行。
+  - 重新驗證 `e7a0c3d8b567`（每一句都明寫租戶）：舊報告必須恰好一列且 SHA-256 相符；每個租戶重算 `e7a0c3d8b567` 分類過的列（`created_at <=` 舊報告的 `taken_at`），存下的值必須等於「該租戶的重算」（擁有者或單一租戶跑的，`MATCHES_THE_TENANT`）或「全部租戶的重算」（superuser 的缺陷，`COUNTED_ALL_TENANTS`），都不是就拒絕；舊報告沒有的租戶不能有那時的列。
+  - 以租戶自己的稽核列（寫於 `taken_at` 之前）重新套用 §25.4 第 2 步：superuser 缺陷唯一會默默留下的錯（最早的配對稽核列是別租戶、沒有 actor 的列，所以沒有記錄者）改正；其他不一致（例如記錄者被換成別人）拒絕。superuser 遇到別租戶「有 actor」的稽核列時，`e7a0c3d8b567` 本身在外鍵中止、什麼都沒改（那一版不能改，路徑見 runbook 第 7 節）。
+  - 守恆：改正前後每個租戶的列數與各幣別精確合計直接從表算，必須彼此相等、也等於新報告各狀態的加總（這個檢查能失敗：測試用 trigger 移動金額時拒絕）。
+  - 新報告（revision `ea1d4b7c2f01`，含 SHA-256，寫入前同樣檢查四個執行期角色對報告表沒有權限）每個租戶記 `at_e7a0c3d8b567`（改正後）、`now`（含之後寫入的列）、舊報告是哪一種、改正的列（id、原值、新值）；`e7a0c3d8b567` 的報告原樣保留當證據。downgrade 依新報告把改正的列放回原值（之後被改過就拒絕）、刪新報告、還原 `e5e8a1b6f345` 的權限與 `e7a0c3d8b567` 的函式。
+  - CLI `attribution-report`：重算改成自己的 SQL、每個 FROM 明寫部署租戶（`e7a0c3d8b567` 的資料庫上也能跑），多印 `verified`（新報告與雜湊是否相符）。
+- F1／MS-D150（Medium）：`ea1d4b7c2f01`：收回 `ms_app`、`ms_worker` 的表 UPDATE，再對三個歸屬欄位以外的欄位授 UPDATE；trigger 讓擁有者與 superuser 以外的角色只能新增 UNKNOWN、REPORTED，不能改三欄（42501）。兩道各自有測試（暫時把欄位權限加回時 trigger 仍擋）。
+- F3／MS-D151（Low）：文件更正（上面 4g、威脅模型、測試檔開頭）；`eb2e5c8d3a12` 的 `resource_registry_verify()`（只讀、`ms_maintenance`）由 `python -m app.maintenance` 在分區維護後執行，有發現就結束碼 1。這是偵測：能關 trigger 的人也能改函式；非初始項目被退回 PROPOSED 查不出來（核准一併清掉時 CHECK 允許）。預防（登記表擁有者與遷移者分開、核准進平台稽核）屬 MS-BE-027。
+- F4／MS-D152（Low）：`eb2e5c8d3a12`：`ms_text_normalized()`、`ms_text_is_blank()`（Unicode White_Space 與 Default_Ignorable_Code_Point；IMMUTABLE；資料庫必須是 UTF8，否則拒絕升級）；提出者、核准者、`implementation_ref`、計量維度 `unit`、`owner_subject`、`payer_subject` 的空白檢查與「正規化後核准者 ≠ 提出者」都是新 CHECK（驗證既有列）。O38 不變（同一人兩個名字、全形或相似字）。
+- F5／MS-D153（Low）：`eb2e5c8d3a12` 加 CHECK `approved_at >= proposed_at`；新測試殺 AA 的 6 個存活變異（MA、MB、ME、MC、MI、MK），變異重跑紀錄在任務筆記 `m1-raw/aa/mutation/`。ME 在新列上與「必有記錄者」重複，測試改從「已分類的舊列」證明它不是多餘的。
+- F7／MS-D154（Low）：`eb2e5c8d3a12`：`TENANT[:<uuid>]`、`USER:<id>`、`DEPARTMENT:<id>` 形式的主體必須屬於這一列的租戶（23503）；SERVICE_ACCOUNT 授權不能帶 `user_id`，而 `user_id` 是 NOT NULL，所以在 O37 之前寫不出 SERVICE_ACCOUNT 授權（O37 更新）。
+- F6／MS-D155（Low）：runbook 第 7 節（停機估計、磁碟、遷移後 VACUUM；本批 100 萬列重跑的數字）。
+- 既有測試的修改（沒有放寬斷言）：head 常數改 `eb2e5c8d3a12`（`test_startup_round3` 多兩條 down_revision 檢查、`test_round3_live`、`test_credential_lifecycle_live`、`test_m1_runtime_roles_live` 三處）；`NEW_REVISIONS` 加兩個新 revision；`M1_S3S4_MIGRATIONS` 加 `e9c2f5a1b890`；`test_m1_tenant_migration_live` 快照 3 → 4 列並檢查新報告；`test_m1_attribution_live.py::test_the_database_refuses_fabricated_or_hidden_attribution`：`ms_app` 寫 VERIFIED、LEGACY 與改三欄改成 42501（更嚴），原本以 `ms_app` 證明的 CHECK 改以 superuser 證明（仍 23514）；`test_m1_registry_live.py::test_the_new_columns_keep_the_spec_values_and_the_pool_reference_stays_in_the_tenant`：`DEPARTMENT:1` 改成本租戶真的部門 id、SERVICE_ACCOUNT 授權移到拒絕清單（更嚴）；`init_db.LEGACY_SCHEMA_MARKERS` 加兩個標記。
+- 在 `e6377c0` 的重現：`m1-raw/aa/repro-e6377c0-vs-new.txt`（F1、F2、F3、F4、F5、F7 的每一種攻擊在 `e6377c0` 成功、修正後被拒）；三個新測試檔放到 `e6377c0` 上跑：25 failed、4 errors、10 passed（通過的 10 個是測歷史 migration、殺變異用的測試，它們在 `e6377c0` 本來就該通過，證據是變異重跑）。
+- 反向對照（在本批 commit 的獨立 worktree 改一處、跑對應測試、還原並確認工作樹乾淨；原始輸出在任務筆記 `m1-raw/aa/nc/`）：
+
+| # | 拿掉的修正 | 結果 |
+| --- | --- | --- |
+| NC60 | 重新分類也配對別租戶的稽核列 | 兩個租戶的測試失敗（superuser 情境） |
+| NC61 | 計數函式不帶租戶條件 | 1 個失敗、1 個錯誤 |
+| NC62 | 不改正 superuser 分錯的列 | 1 個失敗 |
+| NC63 | 接受任何舊報告 | 1 個失敗（金額被改後仍升級） |
+| NC64 | 逐幣別守恆檢查不拒絕 | 1 個失敗。第一次的改法（`IF false AND …`）測試照常通過：那是改錯了（SQL 優先順序讓其他條件照算），不是檢查失效；改成把 RAISE 換成 NOTICE 後失敗（`nc/NC64.txt` 有記） |
+| NC65 | downgrade 不放回改正的列 | 1 個失敗（表的 md5 不同） |
+| NC66 | 不收回三欄的 UPDATE | 3 個失敗（欄位權限測試；攻擊測試仍被 trigger 擋住的部分照常） |
+| NC67 | 不建歸屬 trigger | 3 個失敗 |
+| NC68 | CLI 重算不帶租戶 | 1 個失敗 |
+| NC69 | 正規化不去 Default_Ignorable | 6 個失敗 |
+| NC70 | White_Space 只有 ASCII | 8 個失敗 |
+| NC71 | 拿掉 `approved_at >= proposed_at` | 2 個失敗 |
+| NC72 | 不建主體 trigger | 2 個失敗 |
+| NC73 | 拿掉 SERVICE_ACCOUNT 的 CHECK | 2 個失敗 |
+| NC74 | 登記檢查不重算雜湊 | 1 個失敗 |
+| NC75 | 維運工作不跑登記檢查 | 1 個失敗 |
 
 ## 5. M1 結束的證據（exit evidence）
 
@@ -429,7 +476,8 @@
 | O34 | 「新列必有記錄者」用 `CHECK … NOT VALID`：舊列（記錄者不明）不檢查，之後若有人更新這些舊列也會被擋，要先補記錄者。另一個選項是不設這條、只靠程式；代價：沒有資料庫防線 | `resource_usage_events` 寫入 | 審 S7 時 |
 | O35 | S8 的 6 個初始資源類型（§25.2）在 migration 裡直接成為 ACTIVE：提出者記「規格 §25.2」，核准者記「Owner 2026-12-12 核准 §25」。另一個做法是先只建 PROPOSED，等平台審核者（MS-BE-027）上線後由 Owner 指定的人逐一核准；代價：在那之前任何租戶列都不能引用資源類型 | 初始登記 | 審 S8 時 |
 | O36 | 驗收 1「新增計量維度與單位價格規則不改通用帳務程式」在 M1，但單位價格規則的承載 `policy_versions`（§25.2「定價與財務交易」）與計價策略的程式都沒有排在 M1 的建表清單（§25.9 M1 只列受控登記與三張表的擴充；`policy_versions` 的取代與選取規則列在 M2）。選項：A（建議）下一批做最小的 `policy_versions`（只有 PRICING）＋一個 UNIT_PRICE 計價策略與通用計算，驗收 1 以「只新增登記項目與政策版本列」證明；代價：M1 多一張表與一個策略，M2 的財務權威要沿用它。B 把驗收 1 移到 M2；代價：要改 §25.9 的 phase（規格修正案） | 驗收 1、M1 閘門 | M1 閘門前 |
-| O37 | `owner_subject`、`payer_subject` 的格式規格沒寫（使用者？部門？租戶？外部付款人？），現在只擋空白字串。之後要定格式（例如 `USER:<id>`、`DEPARTMENT:<id>`、`TENANT`）並在資料庫檢查；`subject_type` = SERVICE_ACCOUNT 也還沒有對應的主體欄位（授權表只有 `user_id`） | 資源池的擁有者與付款者 | 寫入這些欄位的端點之前 |
-| O38 | 登記的「提出者不可核准自己的項目」現在只比對文字身分（平台身分 MS-BE-027 還沒建），同一個人用兩個名字就能繞過；這與重評 M-5（自己造第二位覆核者）同類。建議：平台身分上線時改成平台帳號 id，並套用 M-5 修法的「關係限制」；在那之前登記只經 migration（DBA） | 登記核准 | MS-BE-027 前 |
+| O37 | [2026-12-23 補記：審核者 AA F7（MS-D154）：在定格式前先擋規格允許的部分：`TENANT[:<uuid>]`、`USER:<id>`、`DEPARTMENT:<id>` 必須屬於這一列的租戶；空白改用 Unicode 規則；SERVICE_ACCOUNT 授權不能帶 `user_id`，而 `user_id` 是 NOT NULL，所以定好服務帳號的主體欄位前寫不出 SERVICE_ACCOUNT 授權] `owner_subject`、`payer_subject` 的格式規格沒寫（使用者？部門？租戶？外部付款人？），現在只擋空白字串。之後要定格式（例如 `USER:<id>`、`DEPARTMENT:<id>`、`TENANT`）並在資料庫檢查；`subject_type` = SERVICE_ACCOUNT 也還沒有對應的主體欄位（授權表只有 `user_id`） | 資源池的擁有者與付款者 | 寫入這些欄位的端點之前 |
+| O38 | [2026-12-23 補記：審核者 AA F4（MS-D152）：比對改成兩邊做同樣的正規化（去 Unicode Default_Ignorable、White_Space 視為空白、小寫），tab、NBSP、零寬空白不再能繞過；同一人兩個名字、全形或相似字仍能繞過，仍待本題] 登記的「提出者不可核准自己的項目」現在只比對文字身分（平台身分 MS-BE-027 還沒建），同一個人用兩個名字就能繞過；這與重評 M-5（自己造第二位覆核者）同類。建議：平台身分上線時改成平台帳號 id，並套用 M-5 修法的「關係限制」；在那之前登記只經 migration（DBA） | 登記核准 | MS-BE-027 前 |
+| O39 | （審核者 AA F2，MS-D149）遷移者是 superuser（compose 預設 `POSTGRES_USER`、native CI）時不受 RLS 限制：任何只靠 RLS 分租戶的 migration 都會跨租戶。`ea1d4b7c2f01` 把 MS-D30 的部分改成明寫租戶並驗證；但 superuser 跑 `e7a0c3d8b567` 時若有別租戶、有 actor、`resource_id` 撞號的稽核列，那一版仍會中止（安全、什麼都沒改）。建議：正式的遷移工作一律用非 superuser 的表擁有者（P6.10 的 `ms_migrator`），compose 的開發預設照舊；之後每個新 migration 都明寫租戶、並在兩種遷移者下測兩個租戶。代價：正式部署要多建一個帳號（runbook 第 6 節已有步驟），compose 正式寫法仍待 O24 | 正式遷移者、SI-3 解除後的升級 | SI-3 解除（MS-BE-031）前 |
 
 不擋 M1、下一個 SAI 修正案處理：K1、K7（第 20.3 節）；K19 不擋閘門。
