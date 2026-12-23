@@ -1,6 +1,6 @@
 # File Path: backend/tests/test_m1_attribution_live.py
-# Timestamp: 2026-12-22T20:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-23T12:00:00+08:00
+# Version: v0.2
 # M1 S7 on a real PostgreSQL: usage attribution (MS-D30), SAI-MS v1.2.0-rc.3 plan section 25.3 (resource_usage_events:
 # recording_actor_id, attribution_status) and 25.4 "MS-D30 修正與歷史資料遷移" steps 1-4, invariant 25.1-4.
 # - API (running stack, like the other tests/test_*_live.py): no user named -> actor_user_id NULL, UNKNOWN, recorder
@@ -193,12 +193,32 @@ INSERT = ("INSERT INTO resource_usage_events (api_key_id, actor_user_id, recordi
           "VALUES (%s, %s, %s, %s, 'M1S7', 0, 0, 0, 0, 'USD', '{}')")
 
 
+def _as_superuser(world, statement: str, params=()) -> str | None:
+    """Run statement as the superuser in tenant A (rolled back); the SQLSTATE of the refusal, or None."""
+    conn = fx.connect(world["db"], autocommit=False)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT set_config('app.tenant_id', %s, true)", (fx.DEFAULT_TENANT_ID,))
+            try:
+                cur.execute(statement, params)
+            except psycopg2.Error as exc:
+                return exc.pgcode
+        return None
+    finally:
+        conn.rollback()
+        conn.close()
+
+
 def test_the_database_refuses_fabricated_or_hidden_attribution(migrated):
+    """Audit AA F1 (MS-D150, revision ea1d4b7c2f01) changed two things in this test: ms_app may no longer insert
+    VERIFIED (or LEGACY_UNVERIFIED) rows (42501, trigger), and may not update the three attribution columns at all
+    (42501, column privilege), so the CHECK constraints those statements used to reach are checked as the
+    superuser, which neither restriction applies to."""
     key, user, other = migrated["key_a"], migrated["user_a"], migrated["user_b"]
     # the valid combinations go through
     assert _as_app(migrated, INSERT, (key, None, user, "UNKNOWN")) is None
     assert _as_app(migrated, INSERT, (key, user, user, "REPORTED")) is None
-    assert _as_app(migrated, INSERT, (key, user, user, "VERIFIED")) is None
+    assert _as_superuser(migrated, INSERT, (key, user, user, "VERIFIED")) is None
     refused = {
         "a user hidden as unknown": (key, user, user, "UNKNOWN"),
         "reported without a user": (key, None, user, "REPORTED"),
@@ -208,19 +228,21 @@ def test_the_database_refuses_fabricated_or_hidden_attribution(migrated):
         "no recorder": (key, None, None, "UNKNOWN"),
         "reported without a recorder": (key, user, None, "REPORTED"),
     }
+    runtime_may_not_claim = {"verified without a user", "legacy for a new row without a user"}
     for label, params in refused.items():
-        assert _as_app(migrated, INSERT, params) == "23514", label
+        assert _as_superuser(migrated, INSERT, params) == "23514", label
+        assert _as_app(migrated, INSERT, params) == ("42501" if label in runtime_may_not_claim else "23514"), label
     assert _as_app(migrated, INSERT, (key, user, user, None)) == "23502"  # NOT NULL
     # a recorder of tenant B: the tenant-scoped foreign key refuses it (and does not tell whether the id exists)
     assert _as_app(migrated, INSERT, (key, user, other, "REPORTED")) == "23503"
     assert _as_app(migrated, INSERT, (key, user, 2_000_000_000, "REPORTED")) == "23503"
     # an existing row cannot be turned into an unattributed REPORTED / an attributed UNKNOWN either
     event = migrated["event_a"]
-    assert _as_app(migrated, "UPDATE resource_usage_events SET actor_user_id = NULL WHERE id = %s", (event,)) == "23514"
-    assert _as_app(migrated, "UPDATE resource_usage_events SET attribution_status = 'UNKNOWN' WHERE id = %s",
-                   (event,)) == "23514"
-    assert _as_app(migrated, "UPDATE resource_usage_events SET recording_actor_id = NULL WHERE id = %s",
-                   (event,)) == "23514"
+    for statement in ("UPDATE resource_usage_events SET actor_user_id = NULL WHERE id = %s",
+                      "UPDATE resource_usage_events SET attribution_status = 'UNKNOWN' WHERE id = %s",
+                      "UPDATE resource_usage_events SET recording_actor_id = NULL WHERE id = %s"):
+        assert _as_superuser(migrated, statement, (event,)) == "23514", statement
+        assert _as_app(migrated, statement, (event,)) == "42501", statement
 
 
 def test_the_count_function_and_the_report_are_not_for_runtime_roles(migrated):

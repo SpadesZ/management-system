@@ -26,7 +26,7 @@ pytestmark = pytest.mark.live
 
 TOTAL_ROWS = 100_000
 NEW_REVISIONS = ["e1a4c7d2b901", "e2b5d8e3c012", "e3c6e9f4d123", "e4d7f0a5e234", "e5e8a1b6f345", "e6f9b2c7a456",
-                 "e7a0c3d8b567", "e8b1d4f0a789", "e9c2f5a1b890"]
+                 "e7a0c3d8b567", "e8b1d4f0a789", "e9c2f5a1b890", "ea1d4b7c2f01"]
 HEAD = NEW_REVISIONS[-1]
 # sha256 of the M1 S3/S4 migrations as committed in e6ee10f: the follow-up only adds e6f9b2c7a456 (MS-BE-020).
 M1_S3S4_MIGRATIONS = {
@@ -41,6 +41,8 @@ M1_S3S4_MIGRATIONS = {
     "e7a0c3d8b567": "07574baa3d1c13e65080468af33735297cf9dc8c65f6931d4d7b0782caad00f2",
     # as pushed with M1 S8 in 1ce9c28 (audit Z adds e9c2f5a1b890 and edits none of these)
     "e8b1d4f0a789": "82a6be498d2d1d68e7329f300804203a8d0b607c286b93401f03f718242316d7",
+    # as pushed with audit Z in e6377c0 (audit AA adds ea1d4b7c2f01 and edits none of these)
+    "e9c2f5a1b890": "f44178c3f61c85d8de0659f1e4ed58428475231c43ca889ed6f63ab0cbdac3bf",
 }
 # sha256 of every migration file of the M0 SHA 9f7f143 (git show 9f7f143:<file> | sha256sum), by revision id.
 # Historical migrations are never edited (MS-BE-020); this pins the starting schema to the accepted one.
@@ -223,10 +225,16 @@ def test_upgrade_from_the_m0_schema_keeps_every_row_in_the_default_tenant(m0_tem
                         "FROM tenant_migration_snapshots ORDER BY id")
             snapshots = cur.fetchall()
         conn.close()
-        # step 0 (e1a4c7d2b901), step 5 (e3c6e9f4d123) and the MS-D30 count report of M1 S7 (e7a0c3d8b567)
-        assert len(snapshots) == 3
-        (step0, sha0, real0), (step5, sha5, real5), (report, sha7, real7) = snapshots
-        assert sha0 == real0 and sha5 == real5 and sha7 == real7
+        # step 0 (e1a4c7d2b901), step 5 (e3c6e9f4d123), the MS-D30 count report of M1 S7 (e7a0c3d8b567) and its
+        # per-tenant verification (audit AA, ea1d4b7c2f01)
+        assert len(snapshots) == 4
+        (step0, sha0, real0), (step5, sha5, real5), (report, sha7, real7), (verified, sha_aa, real_aa) = snapshots
+        assert sha0 == real0 and sha5 == real5 and sha7 == real7 and sha_aa == real_aa
+        # one tenant: the stored entry is that tenant's figures, nothing was reclassified
+        entry = verified["tenants"][fx.DEFAULT_TENANT_ID]
+        assert list(verified["tenants"]) == [fx.DEFAULT_TENANT_ID]
+        assert (entry["e7a0c3d8b567_report"], entry["reclassified"]) == ("MATCHES_THE_TENANT", [])
+        assert entry["at_e7a0c3d8b567"] == report["tenants"][fx.DEFAULT_TENANT_ID]
         # the count report covers every resource usage event of the M0 data, each in exactly one state
         counted = report["tenants"][fx.DEFAULT_TENANT_ID]
         assert counted["rows"] == before["rows"]["resource_usage_events"] > 0

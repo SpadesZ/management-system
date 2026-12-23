@@ -302,7 +302,7 @@ def test_the_start_check_answers_only_for_the_transactions_own_tenant(deployment
         finally:
             conn.close()
         head = answers[0][0]
-        assert head == "e9c2f5a1b890" and all(row[0] == head and row[2] is True for row in answers), answers
+        assert head == "ea1d4b7c2f01" and all(row[0] == head and row[2] is True for row in answers), answers
         if role == "ms_maintenance":
             assert [row[1] for row in answers] == [None, None], answers
         else:
@@ -424,7 +424,7 @@ def test_a_runtime_start_refuses_a_schema_that_is_not_at_its_revision_in_every_e
             result = fx.run_python(["-c", START_API_CHECK], env, timeout=300)
             assert result.returncode == 1, result.stdout[-2000:] + result.stderr[-2000:]
             assert "the database schema is at an older schema" in result.stderr, result.stderr[-2000:]
-            assert "this release needs revision e9c2f5a1b890" in result.stderr  # the head (audit Z)
+            assert "this release needs revision ea1d4b7c2f01" in result.stderr  # the head (audit AA)
         with fx.connect(deployment["db"]).cursor() as cur:
             cur.execute("SELECT version_num FROM alembic_version")
             assert cur.fetchone()[0] == "e5e8a1b6f345"  # the runtime start migrated nothing
@@ -438,7 +438,7 @@ def test_a_runtime_start_refuses_a_schema_that_is_not_at_its_revision_in_every_e
         assert result.returncode == 1 and "revision f0000000beef" in result.stderr, result.stderr[-2000:]
     finally:
         with fx.connect(deployment["db"]).cursor() as cur:
-            cur.execute("UPDATE alembic_version SET version_num = 'e9c2f5a1b890'")  # back to the head
+            cur.execute("UPDATE alembic_version SET version_num = 'ea1d4b7c2f01'")  # back to the head
 
 
 def test_the_maintenance_job_runs_as_ms_maintenance_and_is_audited(deployment):

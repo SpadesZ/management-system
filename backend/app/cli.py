@@ -1,6 +1,6 @@
 # File Path: backend/app/cli.py
-# Timestamp: 2026-12-22T20:00:00+08:00
-# Version: v0.2
+# Timestamp: 2026-12-23T12:00:00+08:00
+# Version: v0.3
 #
 # Operator commands (root-cause fix RC-B, 2026-12-16).
 #
@@ -23,6 +23,9 @@
 # estimated_cost_usd per currency for VERIFIED, REPORTED, UNKNOWN and LEGACY_UNVERIFIED, per tenant), whether its
 # SHA-256 still matches, and a recount of the deployment tenant now. Read only. Needs DATABASE_URL (the report is in
 # a platform table that no runtime role can read).
+# M1 audit AA F2 (MS-D149): the recount names the deployment tenant in its WHERE clause (a superuser bypasses
+# row-level security, so it used to count every tenant); "verified" lists the per-tenant report of revision
+# ea1d4b7c2f01, which says for each tenant whether the e7a0c3d8b567 entry matched it or counted all tenants.
 #
 # Exit codes: 0 done, 1 refused (unsafe settings, policy, unknown or ambiguous email; no report or a report whose
 # SHA-256 does not match), 2 usage error.
@@ -111,33 +114,73 @@ def attribution_report(*, out=sys.stdout, err=sys.stderr) -> int:
     from sqlalchemy import text
 
     from app.db.session import migrator_session
+    from app.db.tenancy import deployment_tenant_id
+
+    def _reports(session, revision: str) -> list[dict]:
+        rows = session.execute(
+            text(
+                "SELECT id, taken_at, snapshot, sha256, encode(sha256(convert_to(snapshot::text, 'UTF8')), 'hex') "
+                "FROM tenant_migration_snapshots WHERE revision = :revision ORDER BY id"
+            ),
+            {"revision": revision},
+        ).all()
+        return [
+            {"id": row[0], "taken_at": row[1].isoformat(), "sha256": row[3], "sha256_matches": row[3] == row[4],
+             "report": row[2]}
+            for row in rows
+        ]
 
     session = migrator_session()
     try:
-        stored = session.execute(
-            text(
-                "SELECT id, taken_at, snapshot, sha256, encode(sha256(convert_to(snapshot::text, 'UTF8')), 'hex') "
-                "FROM tenant_migration_snapshots WHERE revision = 'e7a0c3d8b567' ORDER BY id"
-            )
-        ).all()
-        # the migrator's transaction is in the deployment tenant (app/db/tenancy.py)
-        now = session.execute(text("SELECT public.usage_attribution_counts()")).scalar_one()
+        reports = _reports(session, "e7a0c3d8b567")
+        verified = _reports(session, "ea1d4b7c2f01")
+        # the migrator's transaction is in the deployment tenant (app/db/tenancy.py); the WHERE clause names it too
+        now = session.execute(text(ATTRIBUTION_RECOUNT_SQL), {"tenant": str(deployment_tenant_id())}).scalar_one()
         session.rollback()
     finally:
         session.close()
-    reports = [
-        {"id": row[0], "taken_at": row[1].isoformat(), "sha256": row[3], "sha256_matches": row[3] == row[4],
-         "report": row[2]}
-        for row in stored
-    ]
-    print(json.dumps({"stored": reports, "deployment_tenant_now": now}, indent=2, sort_keys=True), file=out)
+    print(json.dumps({"stored": reports, "verified": verified, "deployment_tenant_now": now}, indent=2,
+                     sort_keys=True), file=out)
     if not reports:
         print("No attribution report: the database is not at revision e7a0c3d8b567 or later.", file=err)
         return 1
-    if not all(report["sha256_matches"] for report in reports):
+    if not all(report["sha256_matches"] for report in reports + verified):
         print("The stored attribution report does not match its SHA-256.", file=err)
         return 1
     return 0
+
+
+# The figures of usage_attribution_counts() (revisions e7a0c3d8b567, ea1d4b7c2f01) for one tenant, named in every
+# FROM (M1 audit AA F2); plain SQL, so the command also works on a database at e7a0c3d8b567.
+ATTRIBUTION_RECOUNT_SQL = """
+WITH ev AS (
+    SELECT attribution_status, currency, total_tokens, estimated_cost_usd, recording_actor_id
+    FROM public.resource_usage_events WHERE tenant_id = CAST(:tenant AS uuid)
+), per AS (
+    SELECT attribution_status AS status, currency, count(*) AS n, sum(total_tokens) AS tokens,
+           sum(estimated_cost_usd) AS amount
+    FROM ev GROUP BY 1, 2
+), by_status AS (
+    SELECT status, sum(n) AS n, sum(tokens) AS tokens,
+           jsonb_object_agg(currency, amount::text ORDER BY currency) AS amounts
+    FROM per GROUP BY 1
+), totals AS (
+    SELECT currency, sum(amount) AS amount FROM per GROUP BY 1
+)
+SELECT jsonb_build_object(
+    'rows', (SELECT count(*) FROM ev),
+    'estimated_cost_by_currency',
+        (SELECT coalesce(jsonb_object_agg(currency, amount::text ORDER BY currency), '{}'::jsonb) FROM totals),
+    'recorder_known', (SELECT count(*) FROM ev WHERE recording_actor_id IS NOT NULL),
+    'unclassified', (SELECT count(*) FROM ev WHERE attribution_status IS NULL),
+    'by_status', (
+        SELECT jsonb_object_agg(s.status, jsonb_build_object(
+                   'rows', coalesce(b.n, 0), 'total_tokens', coalesce(b.tokens, 0),
+                   'estimated_cost_by_currency', coalesce(b.amounts, '{}'::jsonb)) ORDER BY s.status)
+        FROM unnest(ARRAY['VERIFIED', 'REPORTED', 'UNKNOWN', 'LEGACY_UNVERIFIED']) s(status)
+        LEFT JOIN by_status b ON b.status = s.status)
+)
+"""
 
 
 def main(argv: list[str] | None = None) -> int:
