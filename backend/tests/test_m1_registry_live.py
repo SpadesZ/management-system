@@ -1,10 +1,12 @@
 # File Path: backend/tests/test_m1_registry_live.py
-# Timestamp: 2026-12-22T22:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-23T14:00:00+08:00
+# Version: v0.2
 # M1 S8 on a real PostgreSQL: the controlled registry and the minimal stable resource contract (revision
 # e8b1d4f0a789), SAI-MS v1.2.0-rc.3 plan section 25.2 and 25.3 "受控登記", "擴充既有表" (ai_accounts,
 # ai_account_access_grants, api_keys), section 25.9 M1.
-# - Registry rules hold for every role, the owner and the superuser included: inserted PROPOSED only; approved by
+# - Registry rules hold for every role in ordinary statements, the owner and the superuser included (a superuser with
+#   session_replication_role = replica, or the owner after DISABLE TRIGGER, can switch the trigger off: audit AA F3,
+#   detected by resource_registry_verify(), tests/test_m1_audit_aa_registry_live.py): inserted PROPOSED only; approved by
 #   someone other than the proposer; PROPOSED -> ACTIVE -> DEPRECATED only; an entry never changes and is never
 #   removed; the hash is the definition's; meter dimensions carry unit, value_kind and aggregation of the spec;
 #   implementation_ref exactly for pricing strategies; one entry per (kind, code, version).
@@ -268,12 +270,17 @@ def test_the_new_columns_keep_the_spec_values_and_the_pool_reference_stays_in_th
     other_account = _one(world, "SELECT min(id) FROM ai_accounts WHERE tenant_id = %s", (TENANT_B,))[0][0]
     key = _one(world, "SELECT min(id) FROM api_keys WHERE tenant_id = %s", (fx.DEFAULT_TENANT_ID,))[0][0]
     grant = _one(world, "SELECT min(id) FROM ai_account_access_grants WHERE tenant_id = %s", (fx.DEFAULT_TENANT_ID,))[0][0]
+    # audit AA F7 (MS-D154, eb2e5c8d3a12): a DEPARTMENT subject must be a department of the row's tenant (was the
+    # literal 'DEPARTMENT:1'), and a SERVICE_ACCOUNT grant may not name a user (user_id is NOT NULL, so the grant
+    # stays USER here; the SERVICE_ACCOUNT case moved to the refused list)
+    department = _one(world, "SELECT min(id) FROM departments WHERE tenant_id = %s", (fx.DEFAULT_TENANT_ID,))[0][0]
     ok = {
         "pool kind": ("UPDATE ai_accounts SET pool_kind = 'SHARED', attribution_capability = 'AGGREGATE_ONLY', "
-                      "owner_subject = 'DEPARTMENT:1', payer_subject = 'TENANT' WHERE id = %s", account),
+                      "owner_subject = %s, payer_subject = 'TENANT' WHERE id = %s", (f"DEPARTMENT:{department}",
+                                                                                   account)),
         "key pool": ("UPDATE api_keys SET ai_account_id = %s, attribution_capability = 'PER_KEY' WHERE id = %s",
                      (account, key)),
-        "grant": ("UPDATE ai_account_access_grants SET subject_type = 'SERVICE_ACCOUNT', is_named_seat = true, "
+        "grant": ("UPDATE ai_account_access_grants SET subject_type = 'USER', is_named_seat = true, "
                   "valid_from = now(), valid_to = now() + interval '30 days' WHERE id = %s", grant),
     }
     for label, (statement, params) in ok.items():
@@ -286,6 +293,8 @@ def test_the_new_columns_keep_the_spec_values_and_the_pool_reference_stays_in_th
         "blank owner": ("UPDATE ai_accounts SET owner_subject = ' ' WHERE id = %s", (account,), "23514"),
         "key capability": ("UPDATE api_keys SET attribution_capability = 'GUESSED' WHERE id = %s", (key,), "23514"),
         "grant subject": ("UPDATE ai_account_access_grants SET subject_type = 'GROUP' WHERE id = %s", (grant,), "23514"),
+        "a service account grant naming a user": ("UPDATE ai_account_access_grants SET subject_type = 'SERVICE_ACCOUNT' "
+                                                  "WHERE id = %s", (grant,), "23514"),
         "grant window": ("UPDATE ai_account_access_grants SET valid_from = now(), valid_to = now() - interval '1 day' "
                          "WHERE id = %s", (grant,), "23514"),
         "grant subject NULL": ("UPDATE ai_account_access_grants SET subject_type = NULL WHERE id = %s", (grant,),

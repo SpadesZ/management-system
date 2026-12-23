@@ -1,6 +1,6 @@
 # File Path: backend/app/maintenance.py
-# Timestamp: 2026-12-21T12:00:00+08:00
-# Version: v0.1
+# Timestamp: 2026-12-23T14:00:00+08:00
+# Version: v0.2
 #
 # The partition maintenance job (M1 follow-up, MS-D131; SAI-MS v1.2.0-rc.3 appendix P P6.10, role ms_maintenance:
 # "creating and dropping partitions, purging by retention" through whitelisted SECURITY DEFINER functions only).
@@ -15,14 +15,21 @@
 # Outside development it refuses to start with the migrator's credentials (DATABASE_URL, POSTGRES_PASSWORD), without
 # MAINTENANCE_DATABASE_URL, with a login that could leave its role, or when the schema is not at this release's
 # revision.
+# M1 audit AA F3 (MS-D151): afterwards it runs resource_registry_verify() (revision eb2e5c8d3a12): every registry
+# entry's definition_hash recomputed, the approval rules, the six initial resource kinds as seeded. The registry's
+# "never changes, never removed" rules are a trigger that a superuser (session_replication_role = replica) or the
+# table owner (DISABLE TRIGGER) can switch off; this reports such a change, it cannot prevent it.
 #
-# Exit codes: 0 done; 1 refused.
+# Exit codes: 0 done; 1 refused, or the registry check found a problem (printed as JSON on standard error).
 
 from app.core.config import load_settings_or_exit
 
 load_settings_or_exit(process="maintenance")
 
+import json  # noqa: E402
 import sys  # noqa: E402
+
+from sqlalchemy import text  # noqa: E402
 
 from app.db.init_db import PARTITION_MONTHS_AHEAD, USAGE_EVENTS_RETENTION_MONTHS  # noqa: E402
 from app.db.partitions import drop_expired_usage_partitions, ensure_usage_event_partitions  # noqa: E402
@@ -41,6 +48,17 @@ def main() -> int:
     ensure_usage_event_partitions(engine=engine, future_months=PARTITION_MONTHS_AHEAD)
     drop_expired_usage_partitions(engine=engine, retention_months=USAGE_EVENTS_RETENTION_MONTHS)
     print("partition maintenance done", flush=True)
+    return verify_registry(engine)
+
+
+def verify_registry(engine, *, out=sys.stdout, err=sys.stderr) -> int:
+    with engine.connect() as connection:
+        result = connection.execute(text("SELECT public.resource_registry_verify()")).scalar_one()
+        connection.rollback()
+    if result.get("ok") is not True:
+        print("registry check failed: " + json.dumps(result, sort_keys=True), file=err, flush=True)
+        return 1
+    print(f"registry check passed ({result['entries']} entries)", file=out, flush=True)
     return 0
 
 

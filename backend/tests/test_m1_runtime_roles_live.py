@@ -302,7 +302,7 @@ def test_the_start_check_answers_only_for_the_transactions_own_tenant(deployment
         finally:
             conn.close()
         head = answers[0][0]
-        assert head == "ea1d4b7c2f01" and all(row[0] == head and row[2] is True for row in answers), answers
+        assert head == "eb2e5c8d3a12" and all(row[0] == head and row[2] is True for row in answers), answers
         if role == "ms_maintenance":
             assert [row[1] for row in answers] == [None, None], answers
         else:
@@ -424,7 +424,7 @@ def test_a_runtime_start_refuses_a_schema_that_is_not_at_its_revision_in_every_e
             result = fx.run_python(["-c", START_API_CHECK], env, timeout=300)
             assert result.returncode == 1, result.stdout[-2000:] + result.stderr[-2000:]
             assert "the database schema is at an older schema" in result.stderr, result.stderr[-2000:]
-            assert "this release needs revision ea1d4b7c2f01" in result.stderr  # the head (audit AA)
+            assert "this release needs revision eb2e5c8d3a12" in result.stderr  # the head (audit AA)
         with fx.connect(deployment["db"]).cursor() as cur:
             cur.execute("SELECT version_num FROM alembic_version")
             assert cur.fetchone()[0] == "e5e8a1b6f345"  # the runtime start migrated nothing
@@ -438,7 +438,7 @@ def test_a_runtime_start_refuses_a_schema_that_is_not_at_its_revision_in_every_e
         assert result.returncode == 1 and "revision f0000000beef" in result.stderr, result.stderr[-2000:]
     finally:
         with fx.connect(deployment["db"]).cursor() as cur:
-            cur.execute("UPDATE alembic_version SET version_num = 'ea1d4b7c2f01'")  # back to the head
+            cur.execute("UPDATE alembic_version SET version_num = 'eb2e5c8d3a12'")  # back to the head
 
 
 def test_the_maintenance_job_runs_as_ms_maintenance_and_is_audited(deployment):
@@ -461,6 +461,43 @@ def test_the_maintenance_job_runs_as_ms_maintenance_and_is_audited(deployment):
                             _production(deployment, MAINTENANCE_DATABASE_URL=_url(*deployment["logins"]["app"],
                                                                                   deployment["db"])), timeout=300)
     assert refused.returncode == 1 and "runs as" in refused.stderr, refused.stderr[-2000:]
+
+
+def test_the_maintenance_job_reports_a_registry_entry_changed_behind_the_trigger(deployment):
+    """Audit AA F3 (MS-D151, eb2e5c8d3a12): a superuser with session_replication_role = replica changes an initial
+    registry entry's definition (the trigger does not run); the maintenance job recomputes the hashes and exits 1
+    with the finding, and passes again once the entry is back."""
+    login = _url(*deployment["logins"]["maintenance"], deployment["db"])
+
+    def tamper(definition_sql: str) -> None:
+        conn = fx.connect(deployment["db"], autocommit=False)
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SET LOCAL session_replication_role = replica")
+                cur.execute("UPDATE resource_registry_entries SET definition_json = " + definition_sql + " "
+                            "WHERE registry_kind = 'RESOURCE_KIND' AND code = 'API' AND version_no = 1")
+                assert cur.rowcount == 1
+            conn.commit()
+        finally:
+            conn.close()
+
+    with fx.connect(deployment["db"]).cursor() as cur:
+        cur.execute("SELECT definition_json::text FROM resource_registry_entries WHERE registry_kind = "
+                    "'RESOURCE_KIND' AND code = 'API' AND version_no = 1")
+        original = cur.fetchone()[0]
+    tamper("definition_json || '{\"tampered\": true}'")
+    try:
+        found = fx.run_python(["-m", "app.maintenance"], _production(deployment, MAINTENANCE_DATABASE_URL=login),
+                              timeout=300)
+        assert found.returncode == 1, found.stdout[-2000:] + found.stderr[-2000:]
+        assert "partition maintenance done" in found.stdout  # the partitions are still maintained
+        assert "registry check failed" in found.stderr and '"hash_mismatch": [' in found.stderr, found.stderr[-2000:]
+        assert '"initial_missing_or_changed": ["API"]' in found.stderr, found.stderr[-2000:]
+    finally:
+        tamper("'" + original.replace("'", "''") + "'::jsonb")
+    passed = fx.run_python(["-m", "app.maintenance"], _production(deployment, MAINTENANCE_DATABASE_URL=login),
+                           timeout=300)
+    assert passed.returncode == 0 and "registry check passed (6 entries)" in passed.stdout, passed.stderr[-2000:]
 
 
 def test_forced_row_level_security_applies_to_the_table_owner_too(deployment):

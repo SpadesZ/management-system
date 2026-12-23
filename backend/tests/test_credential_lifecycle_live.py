@@ -449,7 +449,7 @@ def test_offline_sql_upgrade_gives_the_online_result():
                 cur.execute("SELECT version_num FROM alembic_version")
                 # the head (round 3 added 8c3f5a1e9d27 after 7a4c9e2d1b68, round 5 added b5e7d2c4a961 after it, M1
                 # S3/S4 added e1a4c7d2b901..e5e8a1b6f345, the M1 follow-up e6f9b2c7a456, M1 S7 e7a0c3d8b567, M1 S8 e8b1d4f0a789, audit Z
-                # e9c2f5a1b890, audit AA ea1d4b7c2f01)
-                assert cur.fetchone()[0] == "ea1d4b7c2f01"
+                # e9c2f5a1b890, audit AA ea1d4b7c2f01 and eb2e5c8d3a12)
+                assert cur.fetchone()[0] == "eb2e5c8d3a12"
         finally:
             conn.close()

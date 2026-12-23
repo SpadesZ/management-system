@@ -110,9 +110,11 @@ def test_the_provenance_migration_follows_the_credential_version_migration_and_i
     # e6f9b2c7a456 (MS-D131, W L-1/L-3/L-5) follows them; M1 S7 e7a0c3d8b567 (MS-D30, plan 25.4), then M1 S8
     # e8b1d4f0a789 (registry and resource contract, plan 25.2/25.3), then audit Z e9c2f5a1b890 (MS-D146, the start
     # check answers only for the transaction's tenant), then audit AA ea1d4b7c2f01 (MS-D149/D150, the MS-D30 report
-    # per tenant, runtime roles cannot claim an attribution), which is head.
+    # per tenant, runtime roles cannot claim an attribution), then audit AA eb2e5c8d3a12 (MS-D151..D154, registry
+    # check, Unicode blank checks, subjects of the own tenant), which is head.
     script = _script_directory()
-    assert script.get_current_head() == "ea1d4b7c2f01"
+    assert script.get_current_head() == "eb2e5c8d3a12"
+    assert script.get_revision("eb2e5c8d3a12").down_revision == "ea1d4b7c2f01"
     assert script.get_revision("ea1d4b7c2f01").down_revision == "e9c2f5a1b890"
     assert script.get_revision("e9c2f5a1b890").down_revision == "e8b1d4f0a789"
     assert script.get_revision("e8b1d4f0a789").down_revision == "e7a0c3d8b567"

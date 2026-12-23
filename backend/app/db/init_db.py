@@ -110,7 +110,8 @@ LEGACY_SCHEMA_MARKERS = (
     # M1 follow-up (MS-D131, W L-1/L-3/L-5): the runtime start check function
     # M1 S8 (plan 25.3): the controlled registry
     # M1 audit Z-3 (MS-D146): the start check that answers only for the transaction's tenant
-    # M1 audit AA (MS-D149, MS-D150): the per-tenant attribution count
+    # M1 audit AA (MS-D149..D154): the per-tenant attribution count, then the registry check
+    ("eb2e5c8d3a12", "function", "tenants", "resource_registry_verify"),
     ("ea1d4b7c2f01", "function", "tenants", "usage_attribution_counts_scope"),
     ("e9c2f5a1b890", "function", "tenants", "ms_runtime_tenant_start_facts"),
     ("e8b1d4f0a789", "table", "resource_registry_entries", None),

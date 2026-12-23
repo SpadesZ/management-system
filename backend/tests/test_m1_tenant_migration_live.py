@@ -26,7 +26,8 @@ pytestmark = pytest.mark.live
 
 TOTAL_ROWS = 100_000
 NEW_REVISIONS = ["e1a4c7d2b901", "e2b5d8e3c012", "e3c6e9f4d123", "e4d7f0a5e234", "e5e8a1b6f345", "e6f9b2c7a456",
-                 "e7a0c3d8b567", "e8b1d4f0a789", "e9c2f5a1b890", "ea1d4b7c2f01"]
+                 "e7a0c3d8b567", "e8b1d4f0a789", "e9c2f5a1b890", "ea1d4b7c2f01",
+                 "eb2e5c8d3a12"]
 HEAD = NEW_REVISIONS[-1]
 # sha256 of the M1 S3/S4 migrations as committed in e6ee10f: the follow-up only adds e6f9b2c7a456 (MS-BE-020).
 M1_S3S4_MIGRATIONS = {
